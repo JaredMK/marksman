@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Backyard Ball</title>
+<style>
+:root{--bg:#0e1710;--panel:#17241b;--text:#eef3ee;--muted:#9fb3a4;--btn:#2a3b2f;--on:#e9c46a;--go:#2a9d8f;--p0:#e76f51;--p1:#4ea8de}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--text);font:14px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#app{display:flex;flex-direction:column;height:100%;max-width:520px;margin:0 auto}
+#hud{padding:6px 10px 4px;background:var(--panel)}
+#scoreRow{display:flex;justify-content:space-between;font-weight:700;font-size:15px}
+#info{color:var(--muted);font-size:12px;margin-top:2px}
+#prompt{font-size:13px;min-height:2.6em;margin-top:3px}
+#prompt .warn{color:var(--on)}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#bar{padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--panel);display:flex;flex-direction:column;gap:5px}
+.row{display:flex;gap:5px;align-items:center}
+.lbl{color:var(--muted);font-size:11px;width:44px;flex:none}
+button{flex:1;min-height:38px;border:0;border-radius:8px;background:var(--btn);color:var(--text);font:inherit;font-weight:600;padding:0 4px}
+button.on{background:var(--on);color:#1b1b1b}
+button.go{background:var(--go)}
+button:disabled{opacity:.35}
+button .ok{color:#8fd694}
+button.on .ok{color:#246b2b}
+#overlay{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0b130d;text-align:center;padding:24px;z-index:10}
+#overlay.show{display:flex}
+#overlay h1{font-size:30px}
+#overlay p{color:var(--muted);max-width:320px}
+#overlay button{flex:none;min-width:180px;min-height:48px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud"><div id="scoreRow"></div><div id="info"></div><div id="prompt"></div></div>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="bar"></div>
+</div>
+<div id="overlay"></div>
+<script>
+'use strict';
+/* =====================================================================
+   CONFIG — every tunable lives here. Units: yards, seconds.
+   ===================================================================== */
+const CONFIG = {
+  field: { width: 30, length: 60, endZone: 8, startYard: 20, minLos: 5 },
+  downs: 4,
+  tdsToWin: 3,
+  gridYards: 1,                  // waypoint snap
+  playDuration: 4.0,             // seconds before the whistle
+  dt: 1 / 60,                    // fixed sim timestep
+  endPause: 0.8,                 // pause after play ends before result shows
+  speed: {
+    qb: 6.0,
+    runner: 7.5,                 // A/B/C offensive players
+    defender: 7.0,
+    carrierMult: 0.95,           // ball carrier speed multiplier
+    ball: 18,                    // pass speed
+    pitch: 14,                   // handoff/pitch ball speed
+  },
+  playerRadius: 0.75,
+  tackleRadius: 1.4,             // defender-to-carrier distance that ends play
+  block: {
+    contactDist: 1.5,
+    fullThreshold: 0.55,         // approach quality (speed% * head-on-ness) needed for a full block
+    fullTime: 1.2,               // defender frozen this long on a full block
+    blockerHold: 0.8,            // blocker frozen fullTime * this (engaged)
+    partialTime: 1.0,            // defender slowed this long on a partial block
+    partialSlow: 0.4,            // speed multiplier while slowed
+    cooldown: 0.6,               // same pair can't re-block for this long after
+  },
+  pass: {
+    catchRadius: 1.6,            // defender this close to the ball on arrival = contested
+    receiverReach: 1.5,          // receiver must be this close to the throw point
+    intChance: 0.25,             // contested ball → interception chance
+    minRelease: 0.35,            // earliest throw
+    maxHold: 3.0,                // QB throws by this time no matter what
+  },
+  zone: { minRadius: 2, maxRadius: 12, defaultRadius: 5, leash: 3 },
+  defense: { pursueAfterPath: true },   // path defenders chase the ball after their path ends
+  formation: {
+    qbMinBehind: 2, qbMaxBehind: 5, qbJitterX: 3,
+    offMinBehind: 1, offMaxBehind: 6,
+    defMinAhead: 2, defMaxAhead: 12,
+    minSpacing: 3, sideMargin: 2,
+  },
+  ui: { selectRadius: 1.8, throwPickRadius: 3, fieldMargin: 1.2 },
+};
+
+/* =====================================================================
+   Utils
+   ===================================================================== */
+const rand = (a, b) => a + Math.random() * (b - a);
+const randInt = (a, b) => Math.floor(rand(a, b + 1));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const snap = v => Math.round(v / CONFIG.gridYards) * CONFIG.gridYards;
+const FIELD_TOP = () => CONFIG.field.length + CONFIG.field.endZone;
+const snapPt = p => ({ x: clamp(snap(p.x), 0, CONFIG.field.width), y: clamp(snap(p.y), 0, FIELD_TOP()) });
+const OFF_LABELS = ['QB', 'A', 'B', 'C'];
+const DEF_LABELS = ['1', '2', '3', '4'];
+const PNAME = i => 'P' + (i + 1);
+const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th');
+
+/* =====================================================================
+   Formations (random, legal-ish spacing)
+   ===================================================================== */
+function genFormation(n, first, cand) {
+  const F = CONFIG.formation;
+  for (let tries = 0; tries < 300; tries++) {
+    const pts = first ? [first()] : [];
+    while (pts.length < n) {
+      let placed = false;
+      for (let k = 0; k < 80 && !placed; k++) {
+        const p = cand();
+        if (pts.every(q => dist(p, q) >= F.minSpacing)) { pts.push(p); placed = true; }
+      }
+      if (!placed) break;
+    }
+    if (pts.length === n) return pts;
+  }
+  throw new Error('formation gen failed');
+}
+function genOffFormation(los) {
+  const F = CONFIG.formation, W = CONFIG.field.width;
+  return genFormation(4,
+    () => ({ x: snap(W / 2 + rand(-F.qbJitterX, F.qbJitterX)), y: Math.max(0, los - randInt(F.qbMinBehind, F.qbMaxBehind)) }),
+    () => ({ x: snap(rand(F.sideMargin, W - F.sideMargin)), y: Math.max(0, los - randInt(F.offMinBehind, F.offMaxBehind)) }));
+}
+function genDefFormation(los) {
+  const F = CONFIG.formation, W = CONFIG.field.width;
+  return genFormation(4, null,
+    () => ({ x: snap(rand(F.sideMargin, W - F.sideMargin)), y: Math.min(FIELD_TOP() - 1, los + randInt(F.defMinAhead, F.defMaxAhead)) }));
+}
+
+/* =====================================================================
+   Plans — plain data, so an AI or a network peer can produce them later
+   ===================================================================== */
+function makeOffPlan(form) {
+  return { players: form.map((p, i) => ({ x: p.x, y: p.y, role: OFF_LABELS[i], route: [], hold: false })),
+           playType: null, target: -1, throwPoint: null, carrier: -1 };
+}
+function makeDefPlan(form) {
+  return { players: form.map((p, i) => ({ x: p.x, y: p.y, role: DEF_LABELS[i], mode: null, path: [], zone: null })) };
+}
+function offMissing(plan) {
+  const m = [];
+  const noRoute = plan.players.slice(1).filter(p => !p.route.length && !p.hold).map(p => p.role);
+  if (noRoute.length) m.push('route for ' + noRoute.join(', '));
+  if (!plan.playType) m.push('play type');
+  else if (plan.playType === 'pass') {
+    if (plan.target < 0) m.push('receiver');
+    else if (!plan.throwPoint) m.push('throw spot');
+  } else if (plan.playType === 'handoff' && plan.carrier < 0) m.push('ball carrier');
+  else if (plan.playType === 'keep' && !plan.players[0].route.length) m.push('QB route');
+  return m;
+}
+function defMissing(plan) {
+  const m = plan.players.filter(p => !(p.mode === 'path' && p.path.length) && !(p.mode === 'zone' && p.zone)).map(p => p.role);
+  return m.length ? ['assignment for ' + m.join(', ')] : [];
+}
+// nearest point on [start, ...route]; seg = index in route where the point would be inserted
+function projectToRoute(start, route, p) {
+  const pts = [start, ...route];
+  let best = null;
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k];
+    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1e-9;
+    const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L2, 0, 1);
+    const q = { x: a.x + dx * t, y: a.y + dy * t };
+    const d = dist(q, p);
+    if (!best || d < best.d) best = { x: q.x, y: q.y, seg: k - 1, d };
+  }
+  return best;
+}
+
+/* =====================================================================
+   Game rules / state
+   ===================================================================== */
+const game = {};
+function newGame() {
+  Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null });
+}
+// mutates game, returns result line
+function applyResult(r) {
+  const F = CONFIG.field, off = game.offense, oldLos = game.los;
+  let text, flip = false;
+  if (r.type === 'td') { game.score[off]++; text = `TOUCHDOWN ${PNAME(off)}! (${r.who})`; flip = true; }
+  else if (r.type === 'int') { text = `INTERCEPTED by ${r.by}!`; flip = true; }
+  else if (r.type === 'incomplete') { text = `Incomplete — ${r.why}.`; game.down++; }
+  else {
+    const nl = clamp(Math.round(r.y), F.minLos, F.length - 1), g = nl - oldLos;
+    const verb = { tackle: 'Tackled', sack: 'Sacked', oob: 'Out of bounds', whistle: 'Whistle — down' }[r.type];
+    text = `${verb} at the ${nl} — ${g > 0 ? 'gain of ' + g : g < 0 ? 'loss of ' + -g : 'no gain'}`;
+    game.los = nl; game.down++;
+  }
+  if (!flip && game.down > CONFIG.downs) { text += ' Turnover on downs.'; flip = true; }
+  if (game.score[off] >= CONFIG.tdsToWin) game.winner = off;
+  if (flip) { game.offense = 1 - off; game.down = 1; game.los = F.startYard; }
+  return text;
+}
+
+/* =====================================================================
+   Simulation — fixed timestep, no rendering. createSim(plans) → stepSim()
+   ===================================================================== */
+function createSim(off, def, los, rng = Math.random) {
+  const S = CONFIG.speed;
+  const o = off.players.map((p, i) => ({ i, role: p.role, x: p.x, y: p.y, path: p.route.map(w => ({ ...w })), pi: 0,
+    speed: i === 0 ? S.qb : S.runner, stun: 0, slow: 0, vx: 0, vy: 0 }));
+  const d = def.players.map((p, i) => ({ i, role: p.role, x: p.x, y: p.y, mode: p.mode,
+    path: p.mode === 'path' ? p.path.map(w => ({ ...w })) : [], pi: 0, zone: p.zone ? { ...p.zone } : null,
+    speed: S.defender, stun: 0, slow: 0, vx: 0, vy: 0 }));
+  const s = { t: 0, los, off: o, def: d, playType: off.playType, carrier: o[0],
+    ball: { state: 'held', x: o[0].x, y: o[0].y, h: 0 }, target: null, ti: -1, tp: null,
+    cd: new Map(), done: false, result: null, frames: [], rng };
+  if (off.playType === 'pass') {
+    const r = o[off.target], tp = off.throwPoint;
+    r.path.splice(tp.seg, 0, { x: tp.x, y: tp.y });
+    s.target = r; s.ti = tp.seg; s.tp = { x: tp.x, y: tp.y };
+  } else if (off.playType === 'handoff') {
+    s.ball.state = 'pitch'; s.ball.to = o[off.carrier];
+  }
+  s.frames.push(snapshot(s));
+  return s;
+}
+
+function followPath(e, budget) {
+  while (budget > 1e-9 && e.pi < e.path.length) {
+    const w = e.path[e.pi], dx = w.x - e.x, dy = w.y - e.y, dd = Math.hypot(dx, dy);
+    if (dd <= budget) { e.x = w.x; e.y = w.y; budget -= dd; e.pi++; }
+    else { e.x += dx / dd * budget; e.y += dy / dd * budget; budget = 0; }
+  }
+  return budget;
+}
+function moveToward(e, tx, ty, budget) {
+  const dx = tx - e.x, dy = ty - e.y, dd = Math.hypot(dx, dy);
+  if (dd <= budget) { e.x = tx; e.y = ty; } else { e.x += dx / dd * budget; e.y += dy / dd * budget; }
+}
+function receiverETA(s) {
+  const r = s.target;
+  if (r.pi > s.ti) return 0;
+  let d = Math.hypot(r.path[r.pi].x - r.x, r.path[r.pi].y - r.y);
+  for (let j = r.pi; j < s.ti; j++) d += dist(r.path[j], r.path[j + 1]);
+  return d / r.speed + Math.max(0, r.stun);
+}
+function endPlay(s, r) { s.done = true; s.result = r; }
+
+function stepSim(s, dt) {
+  if (s.done) return;
+  s.t += dt;
+  for (const e of s.off) moveOff(s, e, dt);
+  updateBall(s, dt);
+  if (!s.done) for (const d of s.def) moveDef(s, d, dt);
+  if (!s.done) resolveContacts(s);
+  if (!s.done) checkEnd(s);
+  s.frames.push(snapshot(s));
+}
+
+function moveOff(s, e, dt) {
+  const C = CONFIG, ox = e.x, oy = e.y;
+  if (e.stun > 0) e.stun -= dt;
+  else {
+    const spd = e.speed * (e === s.carrier ? C.speed.carrierMult : 1);
+    const left = followPath(e, spd * dt);
+    const qbHolding = s.playType === 'pass' && e === s.off[0];
+    // carriers keep running upfield once their route ends
+    if (left > 0 && e === s.carrier && s.ball.state === 'held' && !qbHolding) e.y += left;
+  }
+  if (e !== s.carrier) { e.x = clamp(e.x, 0, C.field.width); e.y = clamp(e.y, 0, FIELD_TOP()); }
+  e.vx = (e.x - ox) / dt; e.vy = (e.y - oy) / dt;
+}
+
+function updateBall(s, dt) {
+  const C = CONFIG, b = s.ball;
+  if (b.state === 'held') {
+    b.x = s.carrier.x; b.y = s.carrier.y;
+    if (s.playType === 'pass' && s.carrier === s.off[0] && s.t >= C.pass.minRelease) {
+      const flight = Math.hypot(s.tp.x - b.x, s.tp.y - b.y) / C.speed.ball;
+      if (flight >= receiverETA(s) || s.t >= C.pass.maxHold) {
+        b.state = 'air'; b.sx = b.x; b.sy = b.y; b.total = Math.max(0.01, flight * C.speed.ball); s.carrier = null;
+      }
+    }
+  } else if (b.state === 'pitch') {
+    const t = b.to;
+    moveToward(b, t.x, t.y, C.speed.pitch * dt);
+    if (dist(b, t) < 0.3) { b.state = 'held'; s.carrier = t; }
+  } else if (b.state === 'air') {
+    moveToward(b, s.tp.x, s.tp.y, C.speed.ball * dt);
+    const rem = dist(b, s.tp);
+    b.h = Math.sin(Math.PI * clamp(1 - rem / b.total, 0, 1));
+    if (rem < 1e-6) resolveCatch(s);
+  }
+}
+
+function resolveCatch(s) {
+  const C = CONFIG, r = s.target, tp = s.tp, b = s.ball;
+  b.h = 0;
+  if (dist(r, tp) > C.pass.receiverReach) return endPlay(s, { type: 'incomplete', why: 'nobody there' });
+  const cover = s.def.filter(d => d.stun <= 0 && dist(d, tp) <= C.pass.catchRadius);
+  if (cover.length) {
+    if (s.rng() < C.pass.intChance) return endPlay(s, { type: 'int', by: 'defender ' + cover[0].role });
+    return endPlay(s, { type: 'incomplete', why: 'broken up by ' + cover[0].role });
+  }
+  s.carrier = r; b.state = 'held';
+}
+
+function moveDef(s, d, dt) {
+  const C = CONFIG, ox = d.x, oy = d.y;
+  if (d.stun > 0) d.stun -= dt;
+  else {
+    let budget = d.speed * dt * (d.slow > 0 ? C.block.partialSlow : 1);
+    if (d.slow > 0) d.slow -= dt;
+    if (d.mode === 'path' && d.pi < d.path.length) budget = followPath(d, budget);
+    if (budget > 0) { const t = defTarget(s, d); if (t) moveToward(d, t.x, t.y, budget); }
+  }
+  d.x = clamp(d.x, 0, C.field.width); d.y = clamp(d.y, 0, FIELD_TOP());
+  d.vx = (d.x - ox) / dt; d.vy = (d.y - oy) / dt;
+}
+function defTarget(s, d) {
+  if (d.mode === 'zone') {
+    const z = d.zone, inside = (p, extra = 0) => Math.hypot(p.x - z.x, p.y - z.y) <= z.r + extra;
+    if (s.carrier && inside(s.carrier, CONFIG.zone.leash)) return s.carrier;
+    if (s.ball.state === 'air' && inside(s.tp)) return s.tp;
+    let best = null, bd = 1e9;
+    for (const o of s.off) if (inside(o)) { const dd = dist(o, d); if (dd < bd) { bd = dd; best = o; } }
+    return best || z;
+  }
+  if (d.mode === 'path' && CONFIG.defense.pursueAfterPath) {
+    if (s.carrier) return s.carrier;
+    if (s.ball.state === 'air') return s.tp;
+  }
+  return null;
+}
+
+function resolveContacts(s) {
+  const C = CONFIG;
+  for (const o of s.off) for (const d of s.def) {
+    const dd = dist(o, d);
+    if (o === s.carrier) {
+      if (dd <= C.tackleRadius && d.stun <= 0) {
+        const sack = s.playType === 'pass' && o === s.off[0];
+        return endPlay(s, { type: sack ? 'sack' : 'tackle', y: o.y, who: o.role, by: d.role });
+      }
+    } else if (dd <= C.block.contactDist) tryBlock(s, o, d);
+    if (dd < 2 * C.playerRadius) separate(o, d, dd);
+  }
+}
+function tryBlock(s, o, d) {
+  const B = CONFIG.block, key = o.i * 10 + d.i;
+  if ((s.cd.get(key) || 0) > s.t || d.stun > 0) return;
+  const v = Math.hypot(o.vx, o.vy);
+  let q = 0;
+  if (v > 0.05) {
+    const nx = d.x - o.x, ny = d.y - o.y, n = Math.hypot(nx, ny) || 1;
+    q = (v / o.speed) * ((o.vx * nx + o.vy * ny) / (v * n));
+  }
+  if (q >= B.fullThreshold) {
+    d.stun = B.fullTime; o.stun = B.fullTime * B.blockerHold;
+    s.cd.set(key, s.t + B.fullTime + B.cooldown);
+  } else {
+    d.slow = B.partialTime;
+    s.cd.set(key, s.t + B.partialTime + B.cooldown);
+  }
+}
+function separate(a, b, dd) {
+  const overlap = 2 * CONFIG.playerRadius - dd;
+  let nx = 0, ny = 1;
+  if (dd > 1e-6) { nx = (b.x - a.x) / dd; ny = (b.y - a.y) / dd; }
+  a.x -= nx * overlap / 2; a.y -= ny * overlap / 2;
+  b.x += nx * overlap / 2; b.y += ny * overlap / 2;
+}
+function checkEnd(s) {
+  const C = CONFIG, c = s.carrier;
+  if (c) {
+    if (c.y >= C.field.length) return endPlay(s, { type: 'td', y: C.field.length, who: c.role });
+    if (c.x < 0 || c.x > C.field.width) return endPlay(s, { type: 'oob', y: c.y, who: c.role });
+  }
+  const inFlight = s.ball.state === 'air' || s.ball.state === 'pitch';
+  if ((s.t >= C.playDuration && !inFlight) || s.t >= C.playDuration + 2) {
+    if (c) endPlay(s, { type: 'whistle', y: c.y, who: c.role });
+    else endPlay(s, { type: 'incomplete', why: 'time' });
+  }
+}
+function snapshot(s) {
+  return {
+    o: s.off.map(e => [e.x, e.y, e.stun > 0 ? 1 : 0]),
+    d: s.def.map(e => [e.x, e.y, e.stun > 0 ? 1 : e.slow > 0 ? 2 : 0]),
+    b: [s.ball.x, s.ball.y, s.ball.h || 0, s.ball.state === 'air' ? 1 : 0],
+    c: s.carrier ? s.carrier.i : -1,
+  };
+}
+
+/* =====================================================================
+   UI state / flow (pass-and-play)
+   ===================================================================== */
+const ui = { phase: 'title', sel: 1, mode: 'route', msg: '', cam: 10, frameIdx: 0 };
+
+function startDown() {
+  const los = game.los;
+  ui.playLos = los;
+  ui.offForms = [0, 1, 2].map(() => genOffFormation(los));
+  ui.defForms = [0, 1, 2].map(() => genDefFormation(los));
+  ui.offFormIdx = 0; ui.offPlan = makeOffPlan(ui.offForms[0]);
+  ui.defFormIdx = 0; ui.defPlan = makeDefPlan(ui.defForms[0]);
+  ui.sim = null;
+  showHandoff(`Pass to ${PNAME(game.offense)}`, 'OFFENSE — plan your play', () => enterPlan('offPlan'));
+}
+function showHandoff(title, sub, next) {
+  ui.phase = 'handoff'; ui.handoff = { title, sub, next }; updateUI();
+}
+function enterPlan(ph) {
+  ui.phase = ph; ui.msg = '';
+  ui.sel = ph === 'offPlan' ? 1 : 0;
+  ui.mode = ph === 'offPlan' ? 'route' : 'path';
+  updateUI();
+}
+function startPlay() {
+  ui.sim = createSim(ui.offPlan, ui.defPlan, ui.playLos);
+  ui.phase = 'play'; ui.endHold = 0; acc = 0;
+  updateUI();
+}
+function finishPlay() {
+  ui.resultText = applyResult(ui.sim.result);
+  ui.phase = 'result'; updateUI();
+}
+
+const actions = {
+  ready() { ui.handoff.next(); },
+  form(v) {
+    if (ui.phase === 'offPlan') { ui.offFormIdx = v; ui.offPlan = makeOffPlan(ui.offForms[v]); ui.mode = 'route'; }
+    else { ui.defFormIdx = v; ui.defPlan = makeDefPlan(ui.defForms[v]); }
+    ui.msg = '';
+  },
+  sel(v) {
+    ui.sel = v; ui.msg = '';
+    if (ui.phase === 'offPlan') ui.mode = 'route';
+    else { const m = ui.defPlan.players[v].mode; if (m) ui.mode = m; }
+  },
+  pass() { const p = ui.offPlan; p.playType = 'pass'; p.carrier = -1; p.target = -1; p.throwPoint = null; ui.mode = 'pickTarget'; },
+  handoff() { const p = ui.offPlan; p.playType = 'handoff'; p.target = -1; p.throwPoint = null; p.carrier = -1; ui.mode = 'pickCarrier'; },
+  keep() { const p = ui.offPlan; p.playType = 'keep'; p.target = -1; p.throwPoint = null; p.carrier = 0; ui.sel = 0; ui.mode = 'route'; },
+  undo() {
+    if (ui.phase === 'offPlan') {
+      const p = ui.offPlan, pl = p.players[ui.sel];
+      if (pl.hold) { pl.hold = false; return; }
+      pl.route.pop();
+      if (p.target === ui.sel && p.throwPoint && p.throwPoint.seg >= pl.route.length) p.throwPoint = null;
+      if (p.target === ui.sel && !pl.route.length) p.target = -1;
+    } else {
+      const d = ui.defPlan.players[ui.sel];
+      if (d.mode === 'path') { d.path.pop(); if (!d.path.length) d.mode = null; }
+      else if (d.mode === 'zone') { d.zone = null; d.mode = null; }
+    }
+  },
+  stay() {
+    const p = ui.offPlan, pl = p.players[ui.sel];
+    pl.route = []; pl.hold = true;
+    if (p.target === ui.sel) { p.target = -1; p.throwPoint = null; }
+  },
+  path() { ui.mode = 'path'; },
+  zone() { ui.mode = 'zone'; },
+  lock() {
+    if (ui.phase === 'offPlan') {
+      if (offMissing(ui.offPlan).length) return;
+      showHandoff(`Pass to ${PNAME(1 - game.offense)}`, 'DEFENSE — you can see their lineup, not their routes', () => enterPlan('defPlan'));
+    } else {
+      if (defMissing(ui.defPlan).length) return;
+      showHandoff('Both players watch', `${ordinal(game.down)} down from the ${game.los}. Tap to SNAP.`, startPlay);
+    }
+  },
+  replay() { ui.phase = 'replay'; ui.replayT = 0; },
+  next() { if (game.winner != null) ui.phase = 'gameover'; else startDown(); },
+  newgame() { newGame(); startDown(); },
+};
+
+/* ---------- Input ---------- */
+function onTap(p) {
+  if (ui.phase === 'offPlan') tapOffense(p);
+  else if (ui.phase === 'defPlan') tapDefense(p);
+  updateUI();
+}
+function hitPlayer(players, p) {
+  let best = -1, bd = CONFIG.ui.selectRadius;
+  players.forEach((q, i) => { const d = dist(q, p); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function tapOffense(p) {
+  const plan = ui.offPlan, hit = hitPlayer(plan.players, p);
+  ui.msg = '';
+  if (ui.mode === 'pickTarget') {
+    if (hit <= 0) { ui.msg = 'Tap a receiver (A, B or C).'; return; }
+    if (!plan.players[hit].route.length) { ui.msg = `Draw a route for ${plan.players[hit].role} first.`; return; }
+    plan.target = hit; plan.throwPoint = null; ui.sel = hit; ui.mode = 'pickThrow'; return;
+  }
+  if (ui.mode === 'pickThrow') {
+    const r = plan.players[plan.target], pr = projectToRoute(r, r.route, p);
+    if (!pr || pr.d > CONFIG.ui.throwPickRadius) { ui.msg = 'Tap closer to the route.'; return; }
+    plan.throwPoint = { x: pr.x, y: pr.y, seg: pr.seg }; ui.mode = 'route'; return;
+  }
+  if (ui.mode === 'pickCarrier') {
+    if (hit <= 0) { ui.msg = 'Tap A, B or C to take the handoff.'; return; }
+    plan.carrier = hit; ui.sel = hit; ui.mode = 'route'; return;
+  }
+  if (hit >= 0) { ui.sel = hit; return; }
+  const pl = plan.players[ui.sel];
+  pl.hold = false; pl.route.push(snapPt(p));
+}
+function tapDefense(p) {
+  if (ui.mode !== 'path') return;
+  const plan = ui.defPlan, hit = hitPlayer(plan.players, p);
+  if (hit >= 0) { actions.sel(hit); return; }
+  const d = plan.players[ui.sel];
+  if (d.mode !== 'path') { d.mode = 'path'; d.zone = null; d.path = []; }
+  d.path.push(snapPt(p));
+}
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let ptr = null;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  ptr = { id: e.pointerId, sx: e.offsetX, sy: e.offsetY, moved: false, zone: false };
+  if (ui.phase === 'defPlan' && ui.mode === 'zone') {
+    const d = ui.defPlan.players[ui.sel], c = snapPt(toField(e.offsetX, e.offsetY));
+    d.mode = 'zone'; d.path = []; d.zone = { x: c.x, y: c.y, r: CONFIG.zone.defaultRadius };
+    ptr.zone = true;
+  }
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptr || ptr.id !== e.pointerId) return;
+  if (Math.hypot(e.offsetX - ptr.sx, e.offsetY - ptr.sy) > 10) ptr.moved = true;
+  if (ptr.zone && ptr.moved) {
+    const z = ui.defPlan.players[ui.sel].zone, p = toField(e.offsetX, e.offsetY);
+    z.r = clamp(dist(z, p), CONFIG.zone.minRadius, CONFIG.zone.maxRadius);
+  }
+});
+cv.addEventListener('pointerup', e => {
+  if (!ptr || ptr.id !== e.pointerId) return;
+  if (ptr.zone) {
+    // auto-advance to next unassigned defender
+    const ps = ui.defPlan.players, nxt = ps.findIndex(d => !d.mode);
+    if (nxt >= 0) ui.sel = nxt;
+    updateUI();
+  } else if (!ptr.moved) onTap(toField(e.offsetX, e.offsetY));
+  ptr = null;
+});
+cv.addEventListener('pointercancel', () => { ptr = null; });
+
+/* ---------- DOM (HUD, toolbar, overlay) ---------- */
+const $ = id => document.getElementById(id);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]');
+  if (!b || b.disabled) return;
+  const v = b.dataset.v;
+  actions[b.dataset.a](v === undefined ? undefined : +v);
+  updateUI();
+});
+const btn = (a, label, { v, on, dis, cls } = {}) =>
+  `<button data-a="${a}"${v !== undefined ? ` data-v="${v}"` : ''} class="${on ? 'on' : ''} ${cls || ''}"${dis ? ' disabled' : ''}>${label}</button>`;
+
+function updateUI() {
+  const off = game.offense, def = 1 - off, col = i => `var(--p${i})`;
+  $('scoreRow').innerHTML = `<span style="color:${col(0)}">P1 ${game.score[0]}</span>` +
+    `<span style="font-weight:500;font-size:12px;color:var(--muted)">first to ${CONFIG.tdsToWin} TDs</span>` +
+    `<span style="color:${col(1)}">P2 ${game.score[1]}</span>`;
+  $('info').innerHTML = `<b style="color:${col(off)}">${PNAME(off)} offense</b> · ${ordinal(game.down)} down · ball on the ${game.los} · ${CONFIG.field.length - game.los} to goal`;
+
+  let prompt = '', bar = '';
+  const ph = ui.phase;
+  if (ph === 'offPlan') {
+    const p = ui.offPlan, sel = p.players[ui.sel], miss = offMissing(p);
+    prompt = {
+      route: `Tap field to add waypoints for <b>${sel.role}</b>. Tap a player to select.`,
+      pickTarget: 'PASS: tap the receiver.',
+      pickThrow: `PASS: tap a spot on <b>${p.players[p.target]?.role}</b>'s route where the ball arrives.`,
+      pickCarrier: 'HANDOFF: tap the ball carrier.',
+    }[ui.mode];
+    if (ui.msg) prompt += ` <span class="warn">${ui.msg}</span>`;
+    else if (miss.length) prompt += ` <span class="warn">Needs: ${miss.join('; ')}.</span>`;
+    bar += `<div class="row"><span class="lbl">Form</span>${[0, 1, 2].map(i => btn('form', i + 1, { v: i, on: ui.offFormIdx === i })).join('')}</div>`;
+    bar += `<div class="row"><span class="lbl">Player</span>${p.players.map((pl, i) => {
+      const ok = pl.route.length || pl.hold || (i === 0 && p.playType !== 'keep');
+      return btn('sel', `${pl.role}${ok ? ' <span class="ok">✓</span>' : ''}`, { v: i, on: ui.sel === i });
+    }).join('')}</div>`;
+    bar += `<div class="row"><span class="lbl">Play</span>${btn('pass', 'Pass', { on: p.playType === 'pass' })}${btn('handoff', 'Handoff', { on: p.playType === 'handoff' })}${btn('keep', 'QB Keep', { on: p.playType === 'keep' })}</div>`;
+    bar += `<div class="row">${btn('undo', 'Undo')}${btn('stay', 'Stay/Block')}${btn('lock', 'Lock in', { dis: miss.length > 0, cls: 'go' })}</div>`;
+  } else if (ph === 'defPlan') {
+    const p = ui.defPlan, miss = defMissing(p), sel = p.players[ui.sel];
+    prompt = ui.mode === 'path'
+      ? `PATH: tap field to add waypoints for defender <b>${sel.role}</b>.`
+      : `ZONE: touch the zone center for <b>${sel.role}</b> and drag to size it.`;
+    if (miss.length) prompt += ` <span class="warn">Needs: ${miss.join('; ')}.</span>`;
+    bar += `<div class="row"><span class="lbl">Form</span>${[0, 1, 2].map(i => btn('form', i + 1, { v: i, on: ui.defFormIdx === i })).join('')}</div>`;
+    bar += `<div class="row"><span class="lbl">Defender</span>${p.players.map((d, i) =>
+      btn('sel', `${d.role}${d.mode ? ' <span class="ok">' + (d.mode === 'zone' ? 'Z' : '✓') + '</span>' : ''}`, { v: i, on: ui.sel === i })).join('')}</div>`;
+    bar += `<div class="row"><span class="lbl">Type</span>${btn('path', 'Path', { on: ui.mode === 'path' })}${btn('zone', 'Zone', { on: ui.mode === 'zone' })}${btn('undo', 'Undo')}</div>`;
+    bar += `<div class="row">${btn('lock', 'Lock in', { dis: miss.length > 0, cls: 'go' })}</div>`;
+  } else if (ph === 'play') {
+    prompt = 'Hut!';
+  } else if (ph === 'result' || ph === 'replay') {
+    prompt = `<b>${ui.resultText}</b>`;
+    bar += `<div class="row">${btn('replay', 'Replay', { dis: ph === 'replay' })}${btn('next', game.winner != null ? 'Final score' : 'Next down', { cls: 'go' })}</div>`;
+  }
+  $('prompt').innerHTML = prompt;
+  $('bar').innerHTML = bar;
+
+  const ov = $('overlay');
+  if (ph === 'handoff') {
+    ov.innerHTML = `<h1>${ui.handoff.title}</h1><p>${ui.handoff.sub}</p>${btn('ready', 'Tap when ready', { cls: 'go' })}`;
+  } else if (ph === 'gameover') {
+    const w = game.winner;
+    ov.innerHTML = `<h1 style="color:var(--p${w})">${PNAME(w)} wins!</h1><p>${game.score[0]} – ${game.score[1]}</p>${btn('newgame', 'New game', { cls: 'go' })}`;
+  } else if (ph === 'title') {
+    ov.innerHTML = `<h1>Backyard Ball</h1><p>2-player pass-and-play. Plan in secret, then watch it unfold. First to ${CONFIG.tdsToWin} TDs.</p>${btn('newgame', 'Start', { cls: 'go' })}`;
+  }
+  ov.classList.toggle('show', ph === 'handoff' || ph === 'gameover' || ph === 'title');
+}
+
+/* =====================================================================
+   Rendering — reads ui/game/frames; never mutates sim state
+   ===================================================================== */
+const view = { s: 10, ox: 0, w: 0, h: 0, dpr: 1 };
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  view.w = r.width; view.h = r.height; view.dpr = dpr;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  const W = CONFIG.field.width, m = CONFIG.ui.fieldMargin;
+  view.s = view.w / (W + 2 * m);
+  view.ox = (view.w - W * view.s) / 2;
+}
+new ResizeObserver(resize).observe(document.getElementById('stage'));
+const fx = x => view.ox + x * view.s;
+const fy = y => view.h - (y - ui.cam) * view.s;
+function toField(px, py) { return { x: (px - view.ox) / view.s, y: ui.cam + (view.h - py) / view.s }; }
+
+function camTarget(focusY, frac) {
+  const vh = view.h / view.s, lo = -1.5, hi = FIELD_TOP() + 1.5 - vh;
+  return hi < lo ? (lo + hi) / 2 : clamp(focusY - frac * vh, lo, hi);
+}
+
+const COLORS = ['#e76f51', '#4ea8de'];
+function drawField() {
+  const F = CONFIG.field, W = F.width, s = view.s;
+  ctx.fillStyle = '#1f4d2b'; ctx.fillRect(0, 0, view.w, view.h);
+  for (let y = 0; y < F.length; y += 5) {
+    ctx.fillStyle = (y / 5) % 2 ? '#2f7a40' : '#2b7139';
+    ctx.fillRect(fx(0), fy(y + 5), W * s, 5 * s);
+  }
+  ctx.fillStyle = COLORS[game.offense] + '55';
+  ctx.fillRect(fx(0), fy(FIELD_TOP()), W * s, F.endZone * s);
+  ctx.fillStyle = '#2b7139'; ctx.globalAlpha = 0.6;
+  ctx.fillRect(fx(0), fy(FIELD_TOP()), W * s, F.endZone * s); ctx.globalAlpha = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
+  ctx.font = `${Math.round(s * 1.3)}px system-ui`; ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let y = 0; y <= F.length; y += 5) {
+    ctx.beginPath(); ctx.moveTo(fx(0), fy(y)); ctx.lineTo(fx(W), fy(y)); ctx.stroke();
+    if (y % 10 === 0 && y > 0 && y < F.length) { ctx.fillText(y, fx(2.2), fy(y)); ctx.fillText(y, fx(W - 2.2), fy(y)); }
+  }
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(fx(0), fy(F.length)); ctx.lineTo(fx(W), fy(F.length)); ctx.stroke();
+  ctx.lineWidth = 2; ctx.strokeRect(fx(0), fy(FIELD_TOP()), W * s, FIELD_TOP() * s);
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.font = `bold ${Math.round(s * 1.8)}px system-ui`;
+  ctx.fillText('END ZONE', fx(W / 2), fy(F.length + F.endZone / 2));
+  // line of scrimmage
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+  ctx.beginPath(); ctx.moveTo(fx(0), fy(ui.playLos)); ctx.lineTo(fx(W), fy(ui.playLos)); ctx.stroke(); ctx.setLineDash([]);
+}
+
+function drawPath(from, pts, color, width, alpha) {
+  if (!pts.length) return;
+  ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(fx(from.x), fy(from.y));
+  for (const p of pts) ctx.lineTo(fx(p.x), fy(p.y));
+  ctx.stroke();
+  for (const p of pts.slice(0, -1)) { ctx.beginPath(); ctx.arc(fx(p.x), fy(p.y), width + 1, 0, 7); ctx.fill(); }
+  const a = pts.length > 1 ? pts[pts.length - 2] : from, b = pts[pts.length - 1];
+  const ang = Math.atan2(-(b.y - a.y), b.x - a.x), L = 9;
+  ctx.beginPath(); ctx.moveTo(fx(b.x), fy(b.y));
+  ctx.lineTo(fx(b.x) - L * Math.cos(ang - 0.5), fy(b.y) - L * Math.sin(ang - 0.5));
+  ctx.lineTo(fx(b.x) - L * Math.cos(ang + 0.5), fy(b.y) - L * Math.sin(ang + 0.5));
+  ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function drawZone(z, color, alpha) {
+  ctx.globalAlpha = alpha; ctx.fillStyle = color + '33'; ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.arc(fx(z.x), fy(z.y), z.r * view.s, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+function drawX(p, color, alpha) {
+  const r = 7; ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(fx(p.x) - r, fy(p.y) - r); ctx.lineTo(fx(p.x) + r, fy(p.y) + r);
+  ctx.moveTo(fx(p.x) + r, fy(p.y) - r); ctx.lineTo(fx(p.x) - r, fy(p.y) + r); ctx.stroke(); ctx.globalAlpha = 1;
+}
+function drawPlayer(x, y, color, label, { sel, dim, state, ring } = {}) {
+  const r = CONFIG.playerRadius * view.s * 1.25, X = fx(x), Y = fy(y);
+  ctx.globalAlpha = dim ? 0.55 : 1;
+  if (sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X, Y, r + 5, 0, 7); ctx.stroke(); }
+  if (ring) { ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X, Y, r + 3, 0, 7); ctx.stroke(); }
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = state === 1 ? '#fff' : state === 2 ? '#ffd166' : 'rgba(0,0,0,.5)'; ctx.lineWidth = state ? 3 : 1.5; ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(r * 0.95)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, X, Y + 1);
+  ctx.globalAlpha = 1;
+}
+function drawBall(x, y, h = 0) {
+  const k = 1 + h * 0.8, X = fx(x) + 6, Y = fy(y) - 6 - h * 10;
+  if (h > 0) { ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(fx(x), fy(y), 4, 2, 0, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#8b4a1c'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(h > 0 ? fx(x) : X, h > 0 ? fy(y) - h * 10 : Y, 5 * k, 3.2 * k, -0.5, 0, 7); ctx.fill(); ctx.stroke();
+}
+
+function drawOffPlan(p, color, alpha, showSel) {
+  p.players.forEach((pl, i) => {
+    drawPath(pl, pl.route, color === '#fff' ? '#fff' : '#fff', showSel && ui.sel === i ? 3.5 : 2, alpha * (showSel && ui.sel !== i ? 0.6 : 1));
+  });
+  if (p.playType === 'pass' && p.target > 0 && p.throwPoint) {
+    const qb = p.players[0];
+    ctx.globalAlpha = alpha; ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(fx(qb.x), fy(qb.y)); ctx.lineTo(fx(p.throwPoint.x), fy(p.throwPoint.y)); ctx.stroke(); ctx.setLineDash([]);
+    drawX(p.throwPoint, '#ffd166', alpha);
+  }
+}
+function drawDefPlan(p, color, alpha, showSel) {
+  p.players.forEach((d, i) => {
+    const a = alpha * (showSel && ui.sel !== i ? 0.6 : 1);
+    if (d.mode === 'zone' && d.zone) drawZone(d.zone, color, a);
+    if (d.mode === 'path') drawPath(d, d.path, color, showSel && ui.sel === i ? 3.5 : 2, a);
+  });
+}
+
+function draw() {
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  const offC = COLORS[game.offense], defC = COLORS[1 - game.offense];
+  const ph = ui.phase;
+  if (ph === 'title' || ph === 'gameover') { ctx.fillStyle = '#0b130d'; ctx.fillRect(0, 0, view.w, view.h); return; }
+  if (ph === 'handoff' && !ui.sim) { /* hidden by overlay anyway */ }
+  drawField();
+  const live = ui.sim && (ph === 'play' || ph === 'result' || ph === 'replay' || (ph === 'handoff' && ui.sim));
+  if (ph === 'offPlan') {
+    drawOffPlan(ui.offPlan, offC, 1, true);
+    const p = ui.offPlan;
+    p.players.forEach((pl, i) => {
+      drawPlayer(pl.x, pl.y, offC, pl.role, { sel: ui.sel === i, ring: i === p.target });
+      if (pl.hold) { ctx.fillStyle = '#fff'; ctx.font = '10px system-ui'; ctx.fillText('STAY', fx(pl.x), fy(pl.y) + 18); }
+    });
+    const carrier = p.playType === 'keep' ? 0 : p.playType === 'handoff' ? p.carrier : 0;
+    if (carrier >= 0) drawBall(p.players[carrier].x, p.players[carrier].y);
+  } else if (ph === 'defPlan') {
+    ui.offPlan.players.forEach(pl => drawPlayer(pl.x, pl.y, offC, pl.role, { dim: true }));
+    drawDefPlan(ui.defPlan, defC, 1, true);
+    ui.defPlan.players.forEach((d, i) => drawPlayer(d.x, d.y, defC, d.role, { sel: ui.sel === i }));
+  } else if (live) {
+    drawDefPlan(ui.defPlan, defC, 0.25, false);
+    drawOffPlan(ui.offPlan, offC, 0.25, false);
+    const f = ui.sim.frames[clamp(ui.frameIdx, 0, ui.sim.frames.length - 1)];
+    f.d.forEach((e, i) => drawPlayer(e[0], e[1], defC, DEF_LABELS[i], { state: e[2] }));
+    f.o.forEach((e, i) => drawPlayer(e[0], e[1], offC, OFF_LABELS[i], { state: e[2], ring: f.c === i }));
+    drawBall(f.b[0], f.b[1], f.b[2]);
+  }
+}
+
+/* ---------- Main loop ---------- */
+let last = performance.now(), acc = 0;
+function loop(now) {
+  const dtR = Math.min(0.1, (now - last) / 1000); last = now;
+  const ph = ui.phase;
+  let focus = ui.playLos ?? CONFIG.field.startYard, frac = 0.3;
+  if (ph === 'play') {
+    acc += dtR;
+    while (acc >= CONFIG.dt && !ui.sim.done) { stepSim(ui.sim, CONFIG.dt); acc -= CONFIG.dt; }
+    ui.frameIdx = ui.sim.frames.length - 1;
+    if (ui.sim.done && (ui.endHold += dtR) > CONFIG.endPause) finishPlay();
+  } else if (ph === 'replay') {
+    ui.replayT += dtR;
+    const n = ui.sim.frames.length;
+    ui.frameIdx = Math.min(n - 1, Math.floor(ui.replayT / CONFIG.dt));
+    if (ui.replayT > n * CONFIG.dt + CONFIG.endPause) { ui.phase = 'result'; updateUI(); }
+  }
+  if (ui.sim && (ph === 'play' || ph === 'replay' || ph === 'result')) {
+    const f = ui.sim.frames[clamp(ui.frameIdx, 0, ui.sim.frames.length - 1)];
+    focus = f.b[1]; frac = 0.4;
+  }
+  const tgt = camTarget(focus, frac);
+  ui.cam += (tgt - ui.cam) * Math.min(1, dtR * 5);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+newGame();
+resize();
+ui.cam = camTarget(CONFIG.field.startYard, 0.3);
+updateUI();
+requestAnimationFrame(loop);
+// exposed for debugging / future AI hooks
+window.BB = { CONFIG, game, ui, createSim, stepSim, actions };
+</script>
+</body>
+</html>
