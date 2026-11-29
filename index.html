@@ -5,795 +5,1267 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Backyard Ball</title>
 <style>
-:root{--bg:#0e1710;--panel:#17241b;--text:#eef3ee;--muted:#9fb3a4;--btn:#2a3b2f;--on:#e9c46a;--go:#2a9d8f;--p0:#e76f51;--p1:#4ea8de}
+:root{--bg:#0d1510;--panel:#16221a;--text:#f0f5f0;--muted:#9db3a3;--btn:#2a3c30;--on:#f2c94c;--go:#27ae7a;--p0:#ff7a59;--p1:#4cb2ff}
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;background:var(--bg);color:var(--text);font:14px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--text);font:14px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 #app{display:flex;flex-direction:column;height:100%;max-width:520px;margin:0 auto}
-#hud{padding:6px 10px 4px;background:var(--panel)}
-#scoreRow{display:flex;justify-content:space-between;font-weight:700;font-size:15px}
-#info{color:var(--muted);font-size:12px;margin-top:2px}
-#prompt{font-size:13px;min-height:2.6em;margin-top:3px}
-#prompt .warn{color:var(--on)}
-#stage{flex:1;position:relative;min-height:0}
+#hud{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--panel)}
+.team{display:flex;align-items:center;gap:6px;font-weight:800;font-size:15px;min-width:64px}
+.team .pts{font-size:22px}
+#t0{color:var(--p0)}#t1{color:var(--p1);justify-content:flex-end}
+.team.poss .nm::after{content:" \25CF";font-size:10px;vertical-align:middle}
+#mid{flex:1;text-align:center}
+#down{font-weight:700}
+#spot{color:var(--muted);font-size:12px}
+#mute{flex:none;width:34px;min-height:34px;font-size:15px}
+#main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+#stage{flex:1;position:relative;min-height:0;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
-#bar{padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--panel);display:flex;flex-direction:column;gap:5px}
+#hint{position:absolute;left:8px;right:8px;top:6px;padding:5px 9px;border-radius:8px;background:rgba(10,18,12,.72);font-size:12.5px;pointer-events:none;text-align:center}
+#hint:empty{display:none}
+#banner{position:absolute;left:10px;right:10px;top:12%;text-align:center;pointer-events:none;display:none}
+#banner.show{display:block;animation:pop .35s cubic-bezier(.2,1.6,.4,1)}
+#banner h2{font-size:34px;font-weight:900;letter-spacing:.5px;text-shadow:0 2px 0 #000,0 0 18px rgba(0,0,0,.7)}
+#banner div{font-size:14px;font-weight:600;text-shadow:0 1px 3px #000}
+#banner .why{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:8px;background:rgba(10,18,12,.8);color:var(--on);font-size:13px}
+#callout{position:absolute;left:10px;right:10px;bottom:10px;padding:8px 10px;border-radius:10px;background:rgba(10,18,12,.85);border:1px solid var(--on);font-size:13.5px;font-weight:600;text-align:center;pointer-events:none;display:none}
+#callout.show{display:block}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+#panel{padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:var(--panel);display:flex;flex-direction:column;gap:6px}
 .row{display:flex;gap:5px;align-items:center}
-.lbl{color:var(--muted);font-size:11px;width:44px;flex:none}
-button{flex:1;min-height:38px;border:0;border-radius:8px;background:var(--btn);color:var(--text);font:inherit;font-weight:600;padding:0 4px}
+.lbl{flex:none;min-width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;font-weight:800;color:#111;padding:0 6px}
+.sep{flex:none;width:1px;height:26px;background:#3a4f40;margin:0 2px}
+.muted{color:var(--muted);font-size:12px}
+button{flex:1;min-height:42px;border:0;border-radius:9px;background:var(--btn);color:var(--text);font:inherit;font-weight:650;padding:0 3px;touch-action:manipulation}
+button:active{filter:brightness(1.25)}
 button.on{background:var(--on);color:#1b1b1b}
-button.go{background:var(--go)}
-button:disabled{opacity:.35}
-button .ok{color:#8fd694}
-button.on .ok{color:#246b2b}
-#overlay{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0b130d;text-align:center;padding:24px;z-index:10}
-#overlay.show{display:flex}
-#overlay h1{font-size:30px}
-#overlay p{color:var(--muted);max-width:320px}
-#overlay button{flex:none;min-width:180px;min-height:48px}
+button.go{background:var(--go);color:#fff}
+button.sm{flex:none;padding:0 12px}
+button:disabled{opacity:.38}
+button.form{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;min-height:86px}
+button.form svg{width:100%;height:54px}
+#status{flex:1;font-size:12.5px;color:var(--on);text-align:center;line-height:1.2}
+#status.ok{color:#8fe0a8}
+#tlWrap{display:none;align-items:center;gap:8px}
+#tlWrap.show{display:flex}
+#tlPlay{flex:none;width:42px}
+#tl{position:relative;flex:1;height:42px;touch-action:none}
+#tl .track{position:absolute;left:0;right:0;top:18px;height:6px;border-radius:3px;background:#34493b}
+#tlFill{position:absolute;left:0;top:18px;height:6px;border-radius:3px;background:var(--on)}
+#tl .tick{position:absolute;top:8px;width:4px;height:26px;margin-left:-2px;border-radius:2px;display:none}
+#tlThrow{background:#fff}#tlCatch{background:var(--go)}#tlKey{background:var(--on)}
+#tlThumb{position:absolute;top:7px;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+#tlTime{flex:none;width:36px;text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px}
+#tlSet{flex:none;display:none;padding:0 10px}
+#cover{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0b130d;text-align:center;padding:24px;z-index:10}
+#cover.show{display:flex}
+#cover h1{font-size:30px}
+#cover p{color:var(--muted);max-width:320px;font-size:15px}
+#cover button{flex:none;min-width:200px;min-height:52px;font-size:16px}
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="hud"><div id="scoreRow"></div><div id="info"></div><div id="prompt"></div></div>
-  <div id="stage"><canvas id="cv"></canvas></div>
-  <div id="bar"></div>
+  <div id="hud">
+    <div class="team" id="t0"><span class="nm">P1</span><span class="pts" id="s0">0</span></div>
+    <div id="mid"><div id="down"></div><div id="spot"></div></div>
+    <div class="team" id="t1"><span class="pts" id="s1">0</span><span class="nm">P2</span></div>
+    <button id="mute" data-a="mute" aria-label="Sound">&#9834;</button>
+  </div>
+  <div id="main">
+    <div id="stage"><canvas id="cv"></canvas><div id="hint"></div><div id="banner"></div><div id="callout"></div></div>
+    <div id="panel">
+      <div id="pTop"></div>
+      <div id="tlWrap"><button id="tlPlay" data-a="tlPlay">&#9654;</button>
+        <div id="tl"><div class="track"></div><div id="tlFill"></div><div class="tick" id="tlThrow"></div><div class="tick" id="tlCatch"></div><div class="tick" id="tlKey"></div><div id="tlThumb"></div></div>
+        <span id="tlTime">0.0s</span><button id="tlSet" data-a="throwHere">Throw here</button></div>
+      <div id="pBot"></div>
+    </div>
+    <div id="cover"></div>
+  </div>
 </div>
-<div id="overlay"></div>
 <script>
 'use strict';
 /* =====================================================================
    CONFIG — every tunable lives here. Units: yards, seconds.
    ===================================================================== */
 const CONFIG = {
-  field: { width: 30, length: 60, endZone: 8, startYard: 20, minLos: 5 },
-  downs: 4,
-  tdsToWin: 3,
-  gridYards: 1,                  // waypoint snap
-  playDuration: 4.0,             // seconds before the whistle
-  dt: 1 / 60,                    // fixed sim timestep
-  endPause: 0.8,                 // pause after play ends before result shows
-  speed: {
-    qb: 6.0,
-    runner: 7.5,                 // A/B/C offensive players
-    defender: 7.0,
-    carrierMult: 0.95,           // ball carrier speed multiplier
-    ball: 18,                    // pass speed
-    pitch: 14,                   // handoff/pitch ball speed
-  },
-  playerRadius: 0.75,
-  tackleRadius: 1.4,             // defender-to-carrier distance that ends play
-  block: {
-    contactDist: 1.5,
-    fullThreshold: 0.55,         // approach quality (speed% * head-on-ness) needed for a full block
-    fullTime: 1.2,               // defender frozen this long on a full block
-    blockerHold: 0.8,            // blocker frozen fullTime * this (engaged)
-    partialTime: 1.0,            // defender slowed this long on a partial block
-    partialSlow: 0.4,            // speed multiplier while slowed
-    cooldown: 0.6,               // same pair can't re-block for this long after
-  },
+  field: { width: 26, length: 60, endZone: 8, startYard: 20, minLos: 5 },
+  rules: { downs: 4, tdsToWin: 3, firstDownAt: 40 },   // crossing firstDownAt earns a fresh set of downs (null = score-or-bust)
+  sim:   { dt: 1 / 60, maxTime: 10, timelineMax: 4 },
+  speed: { qb: 6.6, off: 7.6, def: 7.6, carrierMult: 0.92, backpedal: 0.68 },
+  accel: { qb: 12, off: 15, def: 14 },
+  move:  { radius: 0.5, lookahead: 0.9, cornerMin: 0.25, sameTeamSpace: 1.0 },
+  qb:    { dropback: 2.5, pressureRadius: 2.4 },
+  handoff: { time: 0.2, range: 5, pitchSpeed: 18 },
   pass: {
-    catchRadius: 1.6,            // defender this close to the ball on arrival = contested
-    receiverReach: 1.5,          // receiver must be this close to the throw point
-    intChance: 0.25,             // contested ball → interception chance
-    minRelease: 0.35,            // earliest throw
-    maxHold: 3.0,                // QB throws by this time no matter what
+    speed: 21, lob: 0.001, minFlight: 0.3,  // flight time = d/speed + lob*d² — deep balls hang
+    arcBase: 0.3, arcPerYd: 0.09,          // arc height
+    releaseH: 2.0, catchH: 1.4,
+    errBase: 0.2, errPerYd: 0.04, errPressure: 1.6,   // throw scatter radius
+    catchReach: 1.5, defReach: 1.4,        // who can play the ball at the catch point
+    deflectRadius: 0.9, deflectHeight: 2.7, deflectChance: 0.55,   // tips in the throwing lane
+    contestBase: 0.4, contestPerYd: 0.5,  // contested catch chance = base + perYd × (yards the receiver is closer to the ball)
+    undercutBonus: 0.3,                    // a defender between QB and receiver plays the ball as if this much closer
+    intBase: 0.25, intPerYd: 0.5,          // on a failed contest: chance it's picked rather than broken up
   },
-  zone: { minRadius: 2, maxRadius: 12, defaultRadius: 5, leash: 3 },
-  defense: { pursueAfterPath: true },   // path defenders chase the ball after their path ends
-  formation: {
-    qbMinBehind: 2, qbMaxBehind: 5, qbJitterX: 3,
-    offMinBehind: 1, offMaxBehind: 6,
-    defMinAhead: 2, defMaxAhead: 12,
-    minSpacing: 3, sideMargin: 2,
+  cover: {
+    manLag: 0.2, manCushion: 0.8, manTurnGap: 1.5, manKeepCushion: 4.5,
+    manReact: 0.32, zoneReact: 0.16, otherReact: 0.5, otherBreakRadius: 6,
+    zoneLag: 0.28, zoneBreak: 2.5,
+    runReactMan: 0.65, runReactZone: 0.35, rallyReact: 0.3,
+    keepRead: 0.5, spyCushion: 3.5,
+    rushCount: 0.45,                       // "one-Mississippi": nobody crosses the line of scrimmage before this
   },
-  ui: { selectRadius: 1.8, throwPickRadius: 3, fieldMargin: 1.2 },
+  block: {
+    contact: 1.35, holdBase: 1.9, holdVar: 0.25,   // seconds a square block holds before the shed
+    pushMax: 0.45, pushMin: 0.08,                  // defender's speed fraction while pushing a bad/good block
+    missBelow: 0.22, whiffStun: 0.45, shedStun: 0.5, autoRange: 9,
+  },
+  tackle:  { radius: 1.15, breakChance: 0.1, missStun: 0.7 },
+  carrier: { evadeRange: 6, evade: 1.3 },
+  zone:    { min: 2.5, max: 10, def: 5 },
+  fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.9, decisiveHold: 1.8 },
+  ui:      { hit: 2.1, handle: 1.5, margin: 0.8 },
 };
 
 /* =====================================================================
    Utils
    ===================================================================== */
-const rand = (a, b) => a + Math.random() * (b - a);
-const randInt = (a, b) => Math.floor(rand(a, b + 1));
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const snap = v => Math.round(v / CONFIG.gridYards) * CONFIG.gridYards;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const hyp = Math.hypot;
+const dist = (a, b) => hyp(a.x - b.x, a.y - b.y);
 const FIELD_TOP = () => CONFIG.field.length + CONFIG.field.endZone;
-const snapPt = p => ({ x: clamp(snap(p.x), 0, CONFIG.field.width), y: clamp(snap(p.y), 0, FIELD_TOP()) });
 const OFF_LABELS = ['QB', 'A', 'B', 'C'];
 const DEF_LABELS = ['1', '2', '3', '4'];
 const PNAME = i => 'P' + (i + 1);
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th');
+function rngMake(seed) {
+  let a = seed >>> 0;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+/* ---------- paths ---------- */
+function buildPath(raw) {
+  const pts = [raw[0]];
+  for (let i = 1; i < raw.length; i++) if (dist(raw[i], pts[pts.length - 1]) > 0.05) pts.push(raw[i]);
+  const cum = [0], corners = [];
+  for (let i = 1; i < pts.length; i++) cum[i] = cum[i - 1] + dist(pts[i], pts[i - 1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a1 = Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x), a2 = Math.atan2(pts[i + 1].y - pts[i].y, pts[i + 1].x - pts[i].x);
+    let da = Math.abs(a2 - a1); if (da > Math.PI) da = 2 * Math.PI - da;
+    if (da > 0.35) corners.push({ s: cum[i], f: clamp(1 - da / Math.PI * 1.1, CONFIG.move.cornerMin, 1) });
+  }
+  return { pts, cum, len: cum[cum.length - 1], corners };
+}
+function pathAt(P, s) {
+  if (s <= 0 || P.pts.length < 2) return P.pts[0];
+  if (s >= P.len) return P.pts[P.pts.length - 1];
+  let i = 1; while (P.cum[i] < s) i++;
+  const t = (s - P.cum[i - 1]) / (P.cum[i] - P.cum[i - 1] || 1), a = P.pts[i - 1], b = P.pts[i];
+  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
+}
+function smoothPts(pts) {            // Catmull-Rom through the control points
+  if (pts.length < 3) return pts;
+  const out = [pts[0]], n = pts.length;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[Math.max(i - 1, 0)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(i + 2, n - 1)];
+    const segs = Math.max(2, Math.ceil(dist(p1, p2) / 0.6));
+    for (let k = 1; k <= segs; k++) {
+      const t = k / segs, t2 = t * t, t3 = t2 * t;
+      out.push({
+        x: 0.5 * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y: 0.5 * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+      });
+    }
+  }
+  return out;
+}
+function rdp(pts, eps) {             // Ramer-Douglas-Peucker simplify
+  if (pts.length < 3) return pts.slice();
+  const a = pts[0], b = pts[pts.length - 1], dx = b.x - a.x, dy = b.y - a.y, L = hyp(dx, dy) || 1e-9;
+  let mi = 0, md = 0;
+  for (let i = 1; i < pts.length - 1; i++) { const d = Math.abs((pts[i].x - a.x) * dy - (pts[i].y - a.y) * dx) / L; if (d > md) { md = d; mi = i; } }
+  if (md <= eps) return [a, b];
+  return rdp(pts.slice(0, mi + 1), eps).slice(0, -1).concat(rdp(pts.slice(mi), eps));
+}
+// full point list (start included) for a route / blitz assignment
+function resolveRoute(start, a) {
+  const pts = [{ x: start.x, y: start.y }, ...a.pts];
+  return a.smooth ? smoothPts(pts) : pts;
+}
 
 /* =====================================================================
-   Formations (random, legal-ish spacing)
+   Formations & route presets
    ===================================================================== */
-function genFormation(n, first, cand) {
-  const F = CONFIG.formation;
-  for (let tries = 0; tries < 300; tries++) {
-    const pts = first ? [first()] : [];
-    while (pts.length < n) {
-      let placed = false;
-      for (let k = 0; k < 80 && !placed; k++) {
-        const p = cand();
-        if (pts.every(q => dist(p, q) >= F.minSpacing)) { pts.push(p); placed = true; }
-      }
-      if (!placed) break;
-    }
-    if (pts.length === n) return pts;
+// [dx from center, dy from line of scrimmage]; first offensive spot is the QB
+const OFF_FORMS = [
+  { name: 'Spread',     pts: [[0, -4], [-10, -1], [10, -1], [5, -1.5]] },
+  { name: 'Trips',      pts: [[0, -4], [5, -1], [8, -2], [11, -1]] },
+  { name: 'Bunch',      pts: [[0, -4], [6, -1], [4.5, -2.3], [7.5, -2.3]] },
+  { name: 'Backfield',  pts: [[0, -3.5], [-9, -1], [9, -1], [-2.5, -5]] },
+  { name: 'Twin backs', pts: [[0, -3.5], [-3, -5], [3, -5], [9.5, -1]] },
+  { name: 'Wall',       pts: [[0, -4], [-2.5, -1], [2.5, -1], [10, -1]] },
+];
+const DEF_FORMS = [
+  { name: 'Box',        pts: [[-6, 3], [6, 3], [-5, 10], [5, 10]] },
+  { name: 'Press',      pts: [[-9, 1.5], [0, 2], [9, 1.5], [0, 11]] },
+  { name: 'Deep shell', pts: [[0, 2], [-8, 9], [0, 13], [8, 9]] },
+  { name: 'Diamond',    pts: [[0, 1.5], [-7, 5], [7, 5], [0, 12]] },
+  { name: 'Blitz look', pts: [[-3.5, 1.5], [3.5, 1.5], [-9, 4], [9, 4]] },
+  { name: 'Umbrella',   pts: [[-9, 6], [-3, 8], [3, 8], [9, 6]] },
+];
+function placeForm(f, los, mirror, jit = () => 0) {
+  const W = CONFIG.field.width;
+  return { name: f.name, pts: f.pts.map(([dx, dy], i) => ({
+    x: clamp(W / 2 + (mirror ? -dx : dx) + (i || dy > 0 ? jit() : 0), 1.5, W - 1.5),
+    y: clamp(los + dy, -6, FIELD_TOP() - 1.5) })) };
+}
+function genForms(list, los, rng = Math.random) {
+  const idx = list.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  return idx.slice(0, 3).map(i => placeForm(list[i], los, rng() < 0.5, () => Math.round((rng() - 0.5) * 2) * 0.5));
+}
+const ROUTES = ['go', 'slant', 'out', 'post', 'curl', 'flat'];
+function presetRoute(name, p, los, flip) {
+  const W = CONFIG.field.width, inn = (p.x < W / 2 ? 1 : -1) * (flip ? -1 : 1), out = -inn, up = d => Math.max(p.y + 1.5, los + d);
+  let pts, smooth = false;
+  switch (name) {
+    case 'go':     pts = [[p.x + (flip ? out * -2.5 : 0), los + 22]]; break;
+    case 'slant':  pts = [[p.x, up(3)], [p.x + inn * 8, up(3) + 7]]; break;
+    case 'out':    pts = [[p.x, up(6)], [p.x + out * 7, up(6)]]; break;
+    case 'post':   pts = [[p.x, up(8)], [p.x + inn * 7, up(8) + 10]]; break;
+    case 'curl':   pts = [[p.x, up(8)], [p.x + inn * 1.2, up(8) - 1.8]]; break;
+    case 'flat':   pts = [[p.x + out * 3, p.y + 0.6], [p.x + out * 8, los + 1.5]]; smooth = true; break;
+    case 'dive':   pts = [[p.x, los + 8]]; break;
+    case 'sweepL': pts = [[p.x - 5, p.y + 0.5], [p.x - 9, los + 5]]; smooth = true; break;
+    case 'sweepR': pts = [[p.x + 5, p.y + 0.5], [p.x + 9, los + 5]]; smooth = true; break;
   }
-  throw new Error('formation gen failed');
-}
-function genOffFormation(los) {
-  const F = CONFIG.formation, W = CONFIG.field.width;
-  return genFormation(4,
-    () => ({ x: snap(W / 2 + rand(-F.qbJitterX, F.qbJitterX)), y: Math.max(0, los - randInt(F.qbMinBehind, F.qbMaxBehind)) }),
-    () => ({ x: snap(rand(F.sideMargin, W - F.sideMargin)), y: Math.max(0, los - randInt(F.offMinBehind, F.offMaxBehind)) }));
-}
-function genDefFormation(los) {
-  const F = CONFIG.formation, W = CONFIG.field.width;
-  return genFormation(4, null,
-    () => ({ x: snap(rand(F.sideMargin, W - F.sideMargin)), y: Math.min(FIELD_TOP() - 1, los + randInt(F.defMinAhead, F.defMaxAhead)) }));
+  return { type: 'route', preset: name, flip: !!flip, smooth, pts: pts.map(([x, y]) => ({ x: clamp(x, 1, W - 1), y: clamp(y, -6, FIELD_TOP() - 1) })) };
 }
 
 /* =====================================================================
    Plans — plain data, so an AI or a network peer can produce them later
+   offense assign: {type:'route',pts,smooth,preset} | {type:'block',target:idx|null} | null (QB: auto)
+   defense assign: {type:'man',target} | {type:'zone',x,y,r} | {type:'blitz',pts,smooth}
    ===================================================================== */
 function makeOffPlan(form) {
-  return { players: form.map((p, i) => ({ x: p.x, y: p.y, role: OFF_LABELS[i], route: [], hold: false })),
-           playType: null, target: -1, throwPoint: null, carrier: -1 };
+  return { players: form.pts.map((p, i) => ({ x: p.x, y: p.y, role: OFF_LABELS[i], assign: null })),
+           playType: 'pass', ballTo: -1, throwTime: null, throwAuto: true };
 }
 function makeDefPlan(form) {
-  return { players: form.map((p, i) => ({ x: p.x, y: p.y, role: DEF_LABELS[i], mode: null, path: [], zone: null })) };
+  return { players: form.pts.map((p, i) => ({ x: p.x, y: p.y, role: DEF_LABELS[i], assign: null })) };
 }
-function offMissing(plan) {
-  const m = [];
-  const noRoute = plan.players.slice(1).filter(p => !p.route.length && !p.hold).map(p => p.role);
-  if (noRoute.length) m.push('route for ' + noRoute.join(', '));
-  if (!plan.playType) m.push('play type');
-  else if (plan.playType === 'pass') {
-    if (plan.target < 0) m.push('receiver');
-    else if (!plan.throwPoint) m.push('throw spot');
-  } else if (plan.playType === 'handoff' && plan.carrier < 0) m.push('ball carrier');
-  else if (plan.playType === 'keep' && !plan.players[0].route.length) m.push('QB route');
+function routeLen(p) { return p.assign && p.assign.type === 'route' ? buildPath(resolveRoute(p, p.assign)).len : 0; }
+// default release: aim for the catch to land at a sensible point of the route (after the break; at the end for a curl)
+const CATCH_FRAC = { go: 0.6, slant: 0.6, out: 0.8, post: 0.7, curl: 1, flat: 0.65 };
+function autoThrowTime(plan) {
+  const pl = plan.players[plan.ballTo], tf = routeLen(pl) / CONFIG.speed.off + 0.3;
+  return clamp((CATCH_FRAC[pl.assign.preset] || 0.7) * tf - 0.5, 0.4, 2.4);
+}
+// what still needs assigning; preview (an offense-only dry run) catches plays that can't work as drawn
+function offMissing(plan, preview) {
+  const m = [], P = plan.players, who = P.slice(1).filter(p => !p.assign).map(p => p.role);
+  if (who.length) m.push(`assign ${who.join(', ')}`);
+  const t = P[plan.ballTo];
+  if (plan.playType === 'pass') {
+    if (!t) m.push('pick who gets the ball');
+    else if (!t.assign || t.assign.type !== 'route') m.push(`${t.role} needs a route to catch it`);
+    else if (preview && !preview.events.some(e => e.type === 'catch')) m.push('pass never arrives — adjust timing');
+  } else if (plan.playType === 'handoff') {
+    if (!t) m.push('pick who gets the ball');
+    else if (!t.assign || t.assign.type !== 'route') m.push(`${t.role} needs a run path`);
+    else if (preview && !preview.events.some(e => e.type === 'handoff')) m.push(`${t.role} must pass within ${CONFIG.handoff.range} yds of the QB`);
+  } else if (!P[0].assign) m.push('draw the QB run');
   return m;
 }
 function defMissing(plan) {
-  const m = plan.players.filter(p => !(p.mode === 'path' && p.path.length) && !(p.mode === 'zone' && p.zone)).map(p => p.role);
-  return m.length ? ['assignment for ' + m.join(', ')] : [];
-}
-// nearest point on [start, ...route]; seg = index in route where the point would be inserted
-function projectToRoute(start, route, p) {
-  const pts = [start, ...route];
-  let best = null;
-  for (let k = 1; k < pts.length; k++) {
-    const a = pts[k - 1], b = pts[k];
-    const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1e-9;
-    const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / L2, 0, 1);
-    const q = { x: a.x + dx * t, y: a.y + dy * t };
-    const d = dist(q, p);
-    if (!best || d < best.d) best = { x: q.x, y: q.y, seg: k - 1, d };
-  }
-  return best;
+  const who = plan.players.filter(p => !p.assign).map(p => p.role);
+  return who.length ? [`assign ${who.join(', ')}`] : [];
 }
 
 /* =====================================================================
    Game rules / state
    ===================================================================== */
 const game = {};
-function newGame() {
-  Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null });
-}
-// mutates game, returns result line
-function applyResult(r) {
-  const F = CONFIG.field, off = game.offense, oldLos = game.los;
-  let text, flip = false;
-  if (r.type === 'td') { game.score[off]++; text = `TOUCHDOWN ${PNAME(off)}! (${r.who})`; flip = true; }
-  else if (r.type === 'int') { text = `INTERCEPTED by ${r.by}!`; flip = true; }
-  else if (r.type === 'incomplete') { text = `Incomplete — ${r.why}.`; game.down++; }
+function newGame() { Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null }); }
+function applyResult(r) {            // mutates game, returns banner text
+  const F = CONFIG.field, off = game.offense, old = game.los;
+  let head, sub = '', flip = false;
+  if (r.type === 'td') { game.score[off]++; head = 'TOUCHDOWN!'; sub = `${PNAME(off)} scores`; flip = true; }
+  else if (r.type === 'int') { head = 'INTERCEPTED!'; sub = `${PNAME(1 - off)} takes over`; flip = true; }
+  else if (r.type === 'incomplete') { head = 'Incomplete'; game.down++; }
   else {
-    const nl = clamp(Math.round(r.y), F.minLos, F.length - 1), g = nl - oldLos;
-    const verb = { tackle: 'Tackled', sack: 'Sacked', oob: 'Out of bounds', whistle: 'Whistle — down' }[r.type];
-    text = `${verb} at the ${nl} — ${g > 0 ? 'gain of ' + g : g < 0 ? 'loss of ' + -g : 'no gain'}`;
+    const nl = clamp(Math.round(r.y), F.minLos, F.length - 1), g = nl - old;
+    const gs = g > 0 ? `Gain of ${g}` : g < 0 ? `Loss of ${-g}` : 'No gain';
+    head = r.type === 'sack' ? `SACK! ${gs}` : gs;
+    sub = `${r.type === 'oob' ? 'Out of bounds' : 'Down'} at the ${nl}`;
     game.los = nl; game.down++;
+    const fd = CONFIG.rules.firstDownAt;
+    if (fd && old < fd && nl >= fd) { game.down = 1; sub += ' · FIRST DOWN'; }
   }
-  if (!flip && game.down > CONFIG.downs) { text += ' Turnover on downs.'; flip = true; }
-  if (game.score[off] >= CONFIG.tdsToWin) game.winner = off;
+  if (!flip && game.down > CONFIG.rules.downs) { sub = (sub ? sub + ' · ' : '') + 'Turnover on downs'; flip = true; }
+  if (game.score[off] >= CONFIG.rules.tdsToWin) game.winner = off;
   if (flip) { game.offense = 1 - off; game.down = 1; game.los = F.startYard; }
-  return text;
+  return { head, sub };
 }
 
 /* =====================================================================
-   Simulation — fixed timestep, no rendering. createSim(plans) → stepSim()
+   Simulation — fixed timestep, no DOM. runPlay(plans) → frames + events
    ===================================================================== */
-function createSim(off, def, los, rng = Math.random) {
-  const S = CONFIG.speed;
-  const o = off.players.map((p, i) => ({ i, role: p.role, x: p.x, y: p.y, path: p.route.map(w => ({ ...w })), pi: 0,
-    speed: i === 0 ? S.qb : S.runner, stun: 0, slow: 0, vx: 0, vy: 0 }));
-  const d = def.players.map((p, i) => ({ i, role: p.role, x: p.x, y: p.y, mode: p.mode,
-    path: p.mode === 'path' ? p.path.map(w => ({ ...w })) : [], pi: 0, zone: p.zone ? { ...p.zone } : null,
-    speed: S.defender, stun: 0, slow: 0, vx: 0, vy: 0 }));
-  const s = { t: 0, los, off: o, def: d, playType: off.playType, carrier: o[0],
-    ball: { state: 'held', x: o[0].x, y: o[0].y, h: 0 }, target: null, ti: -1, tp: null,
-    cd: new Map(), done: false, result: null, frames: [], rng };
-  if (off.playType === 'pass') {
-    const r = o[off.target], tp = off.throwPoint;
-    r.path.splice(tp.seg, 0, { x: tp.x, y: tp.y });
-    s.target = r; s.ti = tp.seg; s.tp = { x: tp.x, y: tp.y };
-  } else if (off.playType === 'handoff') {
-    s.ball.state = 'pitch'; s.ball.to = o[off.carrier];
-  }
-  s.frames.push(snapshot(s));
+function mkEnt(team, i, p, max, acc) {
+  return { team, i, role: p.role, x: p.x, y: p.y, vx: 0, vy: 0, dvx: 0, dvy: 0, max, acc, stun: 0, slow: 0,
+           eng: null, engN: 0, path: null, ps: 0, pathDone: false, home: { x: p.x, y: p.y }, cool: {}, hist: [] };
+}
+function createSim(off, def, los, opts = {}) {
+  const C = CONFIG, pv = opts.preview || null;      // 'off' = offense alone, 'def' = defense vs a frozen offense
+  const s = { t: 0, step: 0, los, preview: pv, rng: rngMake(opts.seed ?? 12345), events: [], frames: [], engs: [],
+              done: false, result: null, thrown: false, pitched: false, caught: false, runner: null, runSince: Infinity,
+              blockFor: new Map(), prot: null };
+  s.off = off.players.map((p, i) => {
+    const e = mkEnt('o', i, p, i ? C.speed.off : C.speed.qb, i ? C.accel.off : C.accel.qb), a = pv === 'def' ? null : p.assign;
+    if (a && a.type === 'route' && a.pts.length) e.path = buildPath(resolveRoute(p, a));
+    if (a && a.type === 'block') { e.mode = 'block'; e.blockTarget = a.target; }
+    return e;
+  });
+  s.def = pv === 'off' ? [] : def.players.map((p, i) => {
+    const e = mkEnt('d', i, p, C.speed.def, C.accel.def);
+    e.assign = p.assign || { type: 'none' };
+    if (e.assign.type === 'blitz' && e.assign.pts && e.assign.pts.length) e.path = buildPath(resolveRoute(p, e.assign));
+    return e;
+  });
+  const qb = s.qb = s.off[0], tgt = off.ballTo > 0 ? s.off[off.ballTo] : null;
+  let pt = pv === 'def' ? 'none' : off.playType;
+  if (pt === 'pass' && !(tgt && off.throwTime != null)) pt = 'drop';
+  if (pt === 'handoff' && !tgt) pt = 'none';
+  s.playType = pt;
+  if ((pt === 'pass' || pt === 'drop') && !qb.path) qb.path = buildPath([{ x: qb.x, y: qb.y }, { x: qb.x, y: qb.y - C.qb.dropback }]);
+  if (pt === 'pass') { s.target = tgt; s.throwTime = off.throwTime; }
+  if (pt === 'handoff') s.recipient = tgt;
+  if (pt === 'keep') { s.runner = qb; s.runSince = C.cover.keepRead; }
+  s.ball = { state: 'held', holder: qb, x: qb.x, y: qb.y, h: 1 };
+  s.maxT = pv ? C.sim.timelineMax + 0.5 : C.sim.maxTime;
+  record(s);
   return s;
 }
+function runPlay(off, def, los, opts) {
+  const s = createSim(off, def, los, opts);
+  while (!s.done) stepSim(s);
+  return { frames: s.frames, events: s.events, result: s.result, dur: s.t, dt: CONFIG.sim.dt, los };
+}
+function endPlay(s, r) { if (s.done) return; s.done = true; r.t = s.t; s.result = r; }
+const ev = (s, type, o) => s.events.push(Object.assign({ t: s.t, type }, o));
 
-function followPath(e, budget) {
-  while (budget > 1e-9 && e.pi < e.path.length) {
-    const w = e.path[e.pi], dx = w.x - e.x, dy = w.y - e.y, dd = Math.hypot(dx, dy);
-    if (dd <= budget) { e.x = w.x; e.y = w.y; budget -= dd; e.pi++; }
-    else { e.x += dx / dd * budget; e.y += dy / dd * budget; budget = 0; }
+/* ---------- steering ---------- */
+function goTo(e, x, y, arrive) {
+  const dx = x - e.x, dy = y - e.y, dd = hyp(dx, dy);
+  if (dd < 0.05) { e.dvx = e.dvy = 0; return; }
+  let sp = e.max; if (arrive) sp = Math.min(sp, Math.sqrt(2 * e.acc * 0.6 * dd));
+  e.dvx = dx / dd * sp; e.dvy = dy / dd * sp;
+}
+function follow(e, stopAtEnd) {      // carrot-on-a-path with corner braking
+  const P = e.path, M = CONFIG.move;
+  for (let g = 0; g < 40 && e.ps < P.len; g++) {
+    const c = pathAt(P, e.ps), q = pathAt(P, e.ps + 0.15);
+    if (hyp(q.x - e.x, q.y - e.y) <= hyp(c.x - e.x, c.y - e.y) + 0.02) e.ps += 0.15; else break;
   }
-  return budget;
+  let v = e.max;
+  for (const c of P.corners) if (c.s > e.ps) v = Math.min(v, Math.sqrt((e.max * c.f) ** 2 + 2 * e.acc * 0.7 * (c.s - e.ps)));
+  if (stopAtEnd) v = Math.min(v, Math.sqrt(2 * e.acc * 0.7 * Math.max(0, P.len - e.ps)) + 0.4);
+  const t = pathAt(P, e.ps + M.lookahead), dx = t.x - e.x, dy = t.y - e.y, dd = hyp(dx, dy);
+  if (e.ps >= P.len - 0.2 && dd < 0.5) e.pathDone = true;
+  if (dd < 0.05) { e.dvx = e.dvy = 0; return; }
+  e.dvx = dx / dd * v; e.dvy = dy / dd * v;
 }
-function moveToward(e, tx, ty, budget) {
-  const dx = tx - e.x, dy = ty - e.y, dd = Math.hypot(dx, dy);
-  if (dd <= budget) { e.x = tx; e.y = ty; } else { e.x += dx / dd * budget; e.y += dy / dd * budget; }
-}
-function receiverETA(s) {
-  const r = s.target;
-  if (r.pi > s.ti) return 0;
-  let d = Math.hypot(r.path[r.pi].x - r.x, r.path[r.pi].y - r.y);
-  for (let j = r.pi; j < s.ti; j++) d += dist(r.path[j], r.path[j + 1]);
-  return d / r.speed + Math.max(0, r.stun);
-}
-function endPlay(s, r) { s.done = true; s.result = r; }
-
-function stepSim(s, dt) {
-  if (s.done) return;
-  s.t += dt;
-  for (const e of s.off) moveOff(s, e, dt);
-  updateBall(s, dt);
-  if (!s.done) for (const d of s.def) moveDef(s, d, dt);
-  if (!s.done) resolveContacts(s);
-  if (!s.done) checkEnd(s);
-  s.frames.push(snapshot(s));
-}
-
-function moveOff(s, e, dt) {
-  const C = CONFIG, ox = e.x, oy = e.y;
-  if (e.stun > 0) e.stun -= dt;
-  else {
-    const spd = e.speed * (e === s.carrier ? C.speed.carrierMult : 1);
-    const left = followPath(e, spd * dt);
-    const qbHolding = s.playType === 'pass' && e === s.off[0];
-    // carriers keep running upfield once their route ends
-    if (left > 0 && e === s.carrier && s.ball.state === 'held' && !qbHolding) e.y += left;
+function integrate(e, dt) {
+  if (!e.eng) {
+    const cap = e.max * (e.slow > 0 ? 0.6 : 1), dl = hyp(e.dvx, e.dvy);
+    if (dl > cap) { e.dvx *= cap / dl; e.dvy *= cap / dl; }
+    let ax = e.dvx - e.vx, ay = e.dvy - e.vy; const m = hyp(ax, ay), lim = e.acc * dt;
+    if (m > lim) { ax *= lim / m; ay *= lim / m; }
+    e.vx += ax; e.vy += ay;
   }
-  if (e !== s.carrier) { e.x = clamp(e.x, 0, C.field.width); e.y = clamp(e.y, 0, FIELD_TOP()); }
-  e.vx = (e.x - ox) / dt; e.vy = (e.y - oy) / dt;
+  e.x += e.vx * dt; e.y += e.vy * dt;
 }
-
-function updateBall(s, dt) {
-  const C = CONFIG, b = s.ball;
-  if (b.state === 'held') {
-    b.x = s.carrier.x; b.y = s.carrier.y;
-    if (s.playType === 'pass' && s.carrier === s.off[0] && s.t >= C.pass.minRelease) {
-      const flight = Math.hypot(s.tp.x - b.x, s.tp.y - b.y) / C.speed.ball;
-      if (flight >= receiverETA(s) || s.t >= C.pass.maxHold) {
-        b.state = 'air'; b.sx = b.x; b.sy = b.y; b.total = Math.max(0.01, flight * C.speed.ball); s.carrier = null;
-      }
-    }
-  } else if (b.state === 'pitch') {
-    const t = b.to;
-    moveToward(b, t.x, t.y, C.speed.pitch * dt);
-    if (dist(b, t) < 0.3) { b.state = 'held'; s.carrier = t; }
-  } else if (b.state === 'air') {
-    moveToward(b, s.tp.x, s.tp.y, C.speed.ball * dt);
-    const rem = dist(b, s.tp);
-    b.h = Math.sin(Math.PI * clamp(1 - rem / b.total, 0, 1));
-    if (rem < 1e-6) resolveCatch(s);
+function lagged(o, sec) {
+  const n = o.hist.length; if (!n) return [o.x, o.y, o.vx, o.vy];
+  return o.hist[Math.max(0, n - 1 - Math.round(sec / CONFIG.sim.dt))];
+}
+function predict(r, tau) {           // where will this player be in tau seconds if nobody interferes?
+  const g = Object.assign({}, r, { eng: null }), dt = CONFIG.sim.dt;
+  for (let k = Math.round(tau / dt); k > 0; k--) {
+    if (g.path && !g.pathDone) follow(g, true); else g.dvx = g.dvy = 0;
+    integrate(g, dt);
   }
+  return { x: g.x, y: g.y };
 }
 
-function resolveCatch(s) {
-  const C = CONFIG, r = s.target, tp = s.tp, b = s.ball;
-  b.h = 0;
-  if (dist(r, tp) > C.pass.receiverReach) return endPlay(s, { type: 'incomplete', why: 'nobody there' });
-  const cover = s.def.filter(d => d.stun <= 0 && dist(d, tp) <= C.pass.catchRadius);
-  if (cover.length) {
-    if (s.rng() < C.pass.intChance) return endPlay(s, { type: 'int', by: 'defender ' + cover[0].role });
-    return endPlay(s, { type: 'incomplete', why: 'broken up by ' + cover[0].role });
+/* ---------- offense AI ---------- */
+function offenseAI(s, e) {
+  e.blocking = false;
+  if (e.stun > 0) { e.dvx = e.dvy = 0; return; }
+  const b = s.ball;
+  if (b.state === 'held' && b.holder === e) {
+    if (s.runner === e) return runnerAI(s, e);
+    return e.path && !e.pathDone ? follow(e, true) : void (e.dvx = e.dvy = 0);
   }
-  s.carrier = r; b.state = 'held';
+  if (b.state === 'air' && s.target === e) return chaseBall(s, e);
+  const downfield = s.runner && s.runner !== e && s.t > s.runSince + 0.2 && (s.caught || !e.path || e.pathDone);
+  if (e.i > 0 && (e.mode === 'block' || downfield)) return blockerAI(s, e);
+  if (e.path && !e.pathDone) follow(e, true); else e.dvx = e.dvy = 0;
+}
+function chaseBall(s, e) {
+  const b = s.ball, rem = b.t0 + b.T - s.t, dx = b.tx - e.x, dy = b.ty - e.y, d = hyp(dx, dy);
+  if (d < 0.15) { e.dvx = e.vx * 0.5; e.dvy = e.vy * 0.5; return; }
+  const sp = clamp(d / Math.max(rem, 0.08), 0, e.max);
+  e.dvx = dx / d * sp; e.dvy = dy / d * sp;
+}
+function runnerAI(s, e) {            // follow the designed path if any, then head upfield; lean away from defenders
+  const C = CONFIG, W = C.field.width, onPath = e.path && !e.pathDone;
+  let gx = 0, gy = 1, sp = e.max * C.speed.carrierMult, k = 1;
+  if (onPath) { follow(e, false); const l = hyp(e.dvx, e.dvy); if (l > 0.01) { gx = e.dvx / l; gy = e.dvy / l; sp = Math.min(sp, l); } k = 0.5; }
+  let lat = 0;
+  for (const d of s.def) {
+    if (d.stun > 0) continue;
+    const rx = d.x - e.x, ry = d.y - e.y, dd = hyp(rx, ry);
+    if (dd > C.carrier.evadeRange) continue;
+    const fwd = rx * gx + ry * gy, side = rx * gy - ry * gx;
+    let w = (1 - dd / C.carrier.evadeRange) ** 2; if (d.eng) w *= 0.35; if (fwd < -0.5) w *= 0.25;
+    lat += (Math.abs(side) < 0.3 ? (e.x < W / 2 ? 1 : -1) : -Math.sign(side)) * w;
+  }
+  lat = clamp(lat * C.carrier.evade * k, -1.2, 1.2);
+  let vx = gx + gy * lat, vy = gy - gx * lat;
+  if (e.x < 2) vx += (2 - e.x) * 0.5; if (e.x > W - 2) vx -= (e.x - (W - 2)) * 0.5;
+  if (!onPath) vy = Math.max(vy, 0.35);
+  const l = hyp(vx, vy) || 1; e.dvx = vx / l * sp; e.dvy = vy / l * sp;
+}
+// who blocks whom this step: named targets first, then the most dangerous free defenders go to the nearest free blocker
+function assignBlocks(s) {
+  const C = CONFIG, b = s.ball, run = s.runner || s.playType === 'handoff';
+  const prot = s.prot = s.runner || (s.playType === 'handoff' ? s.recipient : b.state === 'held' ? b.holder : s.target);
+  s.blockFor.clear();
+  if (!prot) return;
+  const free = [], taken = new Set(), threats = [];
+  for (const e of s.off) {
+    if (!e.blocking || e.eng || e.stun > 0 || e === prot) continue;
+    const d = e.blockTarget != null ? s.def[e.blockTarget] : null;
+    if (d && d.stun <= 0 && !d.eng) { s.blockFor.set(e.i, d); taken.add(d.i); } else free.push(e);
+  }
+  for (const d of s.def) {
+    if (d.stun > 0 || d.eng || taken.has(d.i)) continue;
+    const dp = dist(d, prot);
+    if (!run) {                       // pass protection: only pick up defenders who are actually rushing
+      const cl = (d.vx * (prot.x - d.x) + d.vy * (prot.y - d.y)) / (dp || 1);
+      if (dp > C.block.autoRange || (cl < 2.5 && dp > 3.5)) continue;
+      threats.push({ d, eta: dp / Math.max(cl, 2) });
+    } else if (d.y >= prot.y - 2.5 && dp <= C.block.autoRange + 4) threats.push({ d, eta: hyp(d.x - prot.x, d.y - prot.y - 3) });
+  }
+  threats.sort((a, c) => a.eta - c.eta);
+  for (const th of threats) {
+    if (!free.length) break;
+    let bi = 0; for (let k = 1; k < free.length; k++) if (dist(free[k], th.d) < dist(free[bi], th.d)) bi = k;
+    s.blockFor.set(free[bi].i, th.d); free.splice(bi, 1);
+  }
+  if (threats.length) for (const e of free) s.blockFor.set(e.i, threats[0].d);   // spare blockers double the biggest threat
+}
+function blockerAI(s, e) {
+  e.blocking = true;
+  if (e.eng) return;
+  const D = s.blockFor.get(e.i), prot = s.prot, run = s.runner || s.playType === 'handoff';
+  if (!D || !prot) { if (!run) goTo(e, e.home.x, e.home.y, true); else e.dvx = e.dvy = 0; return; }
+  // cut him off: the first spot on the defender's line to the ball that the blocker can reach before he does
+  const ux = prot.x - D.x, uy = prot.y - D.y, ul = hyp(ux, uy) || 1;
+  let px = prot.x - ux / ul * 1.2, py = prot.y - uy / ul * 1.2;
+  for (let u = Math.min(1, 0.9 / ul); u < 1; u += 0.1) {
+    const qx = D.x + ux * u, qy = D.y + uy * u;
+    if (hyp(qx - e.x, qy - e.y) / e.max <= u * ul / D.max + 0.05) { px = qx; py = qy; break; }
+  }
+  goTo(e, px, py, false);
 }
 
-function moveDef(s, d, dt) {
-  const C = CONFIG, ox = d.x, oy = d.y;
-  if (d.stun > 0) d.stun -= dt;
-  else {
-    let budget = d.speed * dt * (d.slow > 0 ? C.block.partialSlow : 1);
-    if (d.slow > 0) d.slow -= dt;
-    if (d.mode === 'path' && d.pi < d.path.length) budget = followPath(d, budget);
-    if (budget > 0) { const t = defTarget(s, d); if (t) moveToward(d, t.x, t.y, budget); }
+/* ---------- defense AI ---------- */
+function defenseAI(s, d) {
+  if (d.stun > 0) { d.dvx = d.dvy = 0; return; }
+  const C = CONFIG.cover, b = s.ball, A = d.assign;
+  // defenders already breaking on the throw keep coming; everyone else needs a beat to recognise the runner
+  const react = s.caught ? (d.breakAt != null && d.breakAt <= s.runSince ? 0 : C.rallyReact) : A.type === 'blitz' ? 0.05 : A.type === 'zone' ? C.runReactZone : C.runReactMan;
+  if (s.runner && b.state === 'held' && s.t >= s.runSince + react) return pursue(d, s.runner);
+  if (b.state === 'air' && d.breakAt != null && s.t >= d.breakAt) return goTo(d, b.tx, b.ty, true);
+  if (A.type === 'blitz') {
+    if (d.path && !d.pathDone) return follow(d, false);
+    if (b.state === 'held') return pursue(d, b.holder);
+    if (b.state === 'air') return goTo(d, b.tx, b.ty, true);
+    if (b.state === 'pitch') return pursue(d, s.recipient);
   }
-  d.x = clamp(d.x, 0, C.field.width); d.y = clamp(d.y, 0, FIELD_TOP());
-  d.vx = (d.x - ox) / dt; d.vy = (d.y - oy) / dt;
+  if (A.type === 'man') return manAI(s, d);
+  if (A.type === 'zone') return zoneAI(s, d);
+  d.dvx = d.dvy = 0;
 }
-function defTarget(s, d) {
-  if (d.mode === 'zone') {
-    const z = d.zone, inside = (p, extra = 0) => Math.hypot(p.x - z.x, p.y - z.y) <= z.r + extra;
-    if (s.carrier && inside(s.carrier, CONFIG.zone.leash)) return s.carrier;
-    if (s.ball.state === 'air' && inside(s.tp)) return s.tp;
-    let best = null, bd = 1e9;
-    for (const o of s.off) if (inside(o)) { const dd = dist(o, d); if (dd < bd) { bd = dd; best = o; } }
-    return best || z;
-  }
-  if (d.mode === 'path' && CONFIG.defense.pursueAfterPath) {
-    if (s.carrier) return s.carrier;
-    if (s.ball.state === 'air') return s.tp;
-  }
-  return null;
+function pursue(d, c) {              // lead pursuit
+  const dd = dist(d, c), tl = Math.min(dd / d.max, 0.8) * 0.9;
+  goTo(d, c.x + c.vx * tl, c.y + c.vy * tl, false);
 }
-
-function resolveContacts(s) {
-  const C = CONFIG;
-  for (const o of s.off) for (const d of s.def) {
-    const dd = dist(o, d);
-    if (o === s.carrier) {
-      if (dd <= C.tackleRadius && d.stun <= 0) {
-        const sack = s.playType === 'pass' && o === s.off[0];
-        return endPlay(s, { type: sack ? 'sack' : 'tackle', y: o.y, who: o.role, by: d.role });
-      }
-    } else if (dd <= C.block.contactDist) tryBlock(s, o, d);
-    if (dd < 2 * C.playerRadius) separate(o, d, dd);
-  }
-}
-function tryBlock(s, o, d) {
-  const B = CONFIG.block, key = o.i * 10 + d.i;
-  if ((s.cd.get(key) || 0) > s.t || d.stun > 0) return;
-  const v = Math.hypot(o.vx, o.vy);
-  let q = 0;
-  if (v > 0.05) {
-    const nx = d.x - o.x, ny = d.y - o.y, n = Math.hypot(nx, ny) || 1;
-    q = (v / o.speed) * ((o.vx * nx + o.vy * ny) / (v * n));
-  }
-  if (q >= B.fullThreshold) {
-    d.stun = B.fullTime; o.stun = B.fullTime * B.blockerHold;
-    s.cd.set(key, s.t + B.fullTime + B.cooldown);
+function shadow(d, a, lag) {         // stay with an attacker: backpedal while he closes the cushion, then turn and run
+  const C = CONFIG.cover, h = lagged(a, lag), gapY = d.y - a.y;
+  let vx, vy, cap = d.max;
+  if (gapY > C.manTurnGap && a.vy > 1) {
+    vx = h[2] + 3 * (h[0] - d.x); vy = gapY < C.manKeepCushion ? h[3] : 0; cap = d.max * CONFIG.speed.backpedal;
   } else {
-    d.slow = B.partialTime;
-    s.cd.set(key, s.t + B.partialTime + B.cooldown);
+    const oy = gapY > 0 ? C.manCushion : 0;
+    vx = h[2] + 3.5 * (h[0] - d.x); vy = h[3] + 3.5 * (h[1] + oy - d.y);
+  }
+  const l = hyp(vx, vy); if (l > cap) { vx *= cap / l; vy *= cap / l; }
+  d.dvx = vx; d.dvy = vy;
+}
+function manAI(s, d) {
+  const C = CONFIG.cover, a = s.off[d.assign.target];
+  if (a.i === 0) { const h = lagged(a, C.manLag); return goTo(d, h[0], h[1] + C.spyCushion, true); }   // QB spy
+  shadow(d, a, C.manLag);
+}
+function zoneAI(s, d) {              // sit in the zone; pick up the nearest threat inside it, pass him off at the edge
+  const C = CONFIG.cover, z = d.assign;
+  let T = null, best = 1e9;
+  for (const o of s.off) { if (o.i === 0 || hyp(o.x - z.x, o.y - z.y) > z.r) continue; const dd = dist(o, d); if (dd < best) { best = dd; T = o; } }
+  if (!T) return goTo(d, z.x, z.y, true);
+  shadow(d, T, C.zoneLag);
+  const rx = d.x - z.x, ry = d.y - z.y, rl = hyp(rx, ry);
+  if (rl >= z.r) { const out = (d.dvx * rx + d.dvy * ry) / rl; if (out > 0) { d.dvx -= out * rx / rl; d.dvy -= out * ry / rl; } }
+}
+
+/* ---------- blocking ---------- */
+function updateEngagements(s) {
+  const B = CONFIG.block;
+  for (let k = s.engs.length - 1; k >= 0; k--) {
+    const g = s.engs[k], b = g.b, d = g.d;
+    if (s.t >= g.tEnd || d.stun > 0 || b.stun > 0) {
+      s.engs.splice(k, 1); b.eng = null; if (--d.engN <= 0) { d.engN = 0; d.eng = null; }
+      if (s.t >= g.tEnd) { b.stun = B.shedStun; b.cool[d.i] = s.t + 1.2; ev(s, 'shed', { b: b.i, d: d.i, held: s.t - g.t0 }); }
+      continue;
+    }
+    let wx = d.dvx, wy = d.dvy; const wl = hyp(wx, wy);
+    if (wl < 0.5) { d.vx = d.vy = b.vx = b.vy = 0; continue; }
+    wx /= wl; wy /= wl;
+    const push = d.max * lerp(B.pushMax, B.pushMin, g.q) / (d.engN > 1 ? 2.5 : 1);
+    d.vx = wx * push; d.vy = wy * push;
+    let bx = d.vx + (d.x + wx * B.contact * 0.8 - b.x) * 6, by = d.vy + (d.y + wy * B.contact * 0.8 - b.y) * 6;
+    const bl = hyp(bx, by); if (bl > b.max) { bx *= b.max / bl; by *= b.max / bl; }
+    b.vx = bx; b.vy = by;
   }
 }
-function separate(a, b, dd) {
-  const overlap = 2 * CONFIG.playerRadius - dd;
-  let nx = 0, ny = 1;
-  if (dd > 1e-6) { nx = (b.x - a.x) / dd; ny = (b.y - a.y) / dd; }
-  a.x -= nx * overlap / 2; a.y -= ny * overlap / 2;
-  b.x += nx * overlap / 2; b.y += ny * overlap / 2;
-}
-function checkEnd(s) {
-  const C = CONFIG, c = s.carrier;
-  if (c) {
-    if (c.y >= C.field.length) return endPlay(s, { type: 'td', y: C.field.length, who: c.role });
-    if (c.x < 0 || c.x > C.field.width) return endPlay(s, { type: 'oob', y: c.y, who: c.role });
+function tryEngage(s, o, d, dx, dy, dd) {
+  const B = CONFIG.block, prot = s.prot || s.qb;
+  let wx = d.dvx, wy = d.dvy, wl = hyp(wx, wy);
+  if (wl < 0.5) { wx = prot.x - d.x; wy = prot.y - d.y; wl = hyp(wx, wy) || 1; }
+  wx /= wl; wy /= wl;
+  const nx = dx / (dd || 1), ny = dy / (dd || 1);                      // blocker → defender
+  const front = clamp((1 - (nx * wx + ny * wy)) / 2, 0, 1);            // 1 = squarely in the defender's way
+  const mom = clamp((o.vx * nx + o.vy * ny) / o.max, 0, 1);            // momentum into the block
+  const q = 0.8 * front + 0.2 * mom;
+  if (q < B.missBelow) {
+    o.stun = B.whiffStun; d.slow = 0.3; o.cool[d.i] = s.t + 1.5; ev(s, 'missBlock', { b: o.i, d: d.i });
+    return;
   }
-  const inFlight = s.ball.state === 'air' || s.ball.state === 'pitch';
-  if ((s.t >= C.playDuration && !inFlight) || s.t >= C.playDuration + 2) {
-    if (c) endPlay(s, { type: 'whistle', y: c.y, who: c.role });
-    else endPlay(s, { type: 'incomplete', why: 'time' });
+  const hold = B.holdBase * (0.3 + 0.9 * q) * (1 + (s.rng() * 2 - 1) * B.holdVar);
+  const g = { b: o, d, t0: s.t, tEnd: s.t + hold, q };
+  if (d.eng) for (const g2 of s.engs) if (g2.d === d) g2.tEnd += hold * 0.5;   // double team
+  s.engs.push(g); o.eng = g; if (!d.eng) d.eng = g; d.engN++;
+  ev(s, 'engage', { b: o.i, d: d.i, q });
+}
+function collide(s) {
+  const C = CONFIG, R2 = 2 * C.move.radius, W = C.field.width;
+  const holder = s.ball.state === 'held' ? s.ball.holder : null;
+  for (const o of s.off) for (const d of s.def) {
+    const dx = d.x - o.x, dy = d.y - o.y, dd = hyp(dx, dy);
+    if (o.blocking && !o.eng && o.stun <= 0 && d.stun <= 0 && dd <= C.block.contact && (o.cool[d.i] || 0) <= s.t) tryEngage(s, o, d, dx, dy, dd);
+    if (o === holder || (o.eng && o.eng.d === d)) continue;
+    if (dd < R2 && dd > 1e-6) { const p = (R2 - dd) / 2; o.x -= dx / dd * p; o.y -= dy / dd * p; d.x += dx / dd * p; d.y += dy / dd * p; }
+  }
+  for (const team of [s.off, s.def]) for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) {
+    const a = team[i], b = team[j], dx = b.x - a.x, dy = b.y - a.y, dd = hyp(dx, dy);
+    if (dd < C.move.sameTeamSpace && dd > 1e-6) { const p = (C.move.sameTeamSpace - dd) / 4; a.x -= dx / dd * p; a.y -= dy / dd * p; b.x += dx / dd * p; b.y += dy / dd * p; }
+  }
+  for (const e of s.off.concat(s.def)) if (e !== holder) { e.x = clamp(e.x, 0.3, W - 0.3); e.y = clamp(e.y, -7, FIELD_TOP() - 0.3); }
+}
+
+/* ---------- ball ---------- */
+function updateBall(s) {
+  const C = CONFIG, P = C.pass, b = s.ball, dt = C.sim.dt;
+  if (b.state === 'held') {
+    b.x = b.holder.x; b.y = b.holder.y; b.h = 1;
+    if (s.playType === 'pass' && !s.thrown && b.holder === s.qb && s.t >= s.throwTime) throwBall(s);
+    else if (s.playType === 'handoff' && !s.pitched && s.t >= C.handoff.time && dist(s.qb, s.recipient) <= C.handoff.range) { s.pitched = true; b.state = 'pitch'; b.holder = null; }
+  }
+  if (b.state === 'pitch') {
+    const r = s.recipient, dx = r.x - b.x, dy = r.y - b.y, dd = hyp(dx, dy), st = C.handoff.pitchSpeed * dt;
+    if (dd <= st + 0.5) { b.state = 'held'; b.holder = r; b.x = r.x; b.y = r.y; s.runner = r; s.runSince = s.t; ev(s, 'handoff', { who: r.i }); }
+    else { b.x += dx / dd * st; b.y += dy / dd * st; b.h = 1.2; }
+  } else if (b.state === 'air') {
+    const u = clamp((s.t - b.t0) / b.T, 0, 1);
+    b.x = lerp(b.fx, b.tx, u); b.y = lerp(b.fy, b.ty, u); b.h = lerp(P.releaseH, P.catchH, u) + 4 * b.H * u * (1 - u);
+    if (u < 0.9 && !s.preview) for (const d of s.def) {
+      if (d.stun > 0 || d.eng || d.tipTried || b.h > P.deflectHeight || hyp(d.x - b.x, d.y - b.y) > P.deflectRadius) continue;
+      d.tipTried = true;
+      if (s.rng() < P.deflectChance) { ev(s, 'tip', { by: d.i }); return endPlay(s, { type: 'incomplete', why: 'tipped', byI: d.i }); }
+    }
+    if (u >= 1) resolveCatch(s);
   }
 }
-function snapshot(s) {
-  return {
-    o: s.off.map(e => [e.x, e.y, e.stun > 0 ? 1 : 0]),
-    d: s.def.map(e => [e.x, e.y, e.stun > 0 ? 1 : e.slow > 0 ? 2 : 0]),
-    b: [s.ball.x, s.ball.y, s.ball.h || 0, s.ball.state === 'air' ? 1 : 0],
-    c: s.carrier ? s.carrier.i : -1,
+const flightTime = d => Math.max(CONFIG.pass.minFlight, d / CONFIG.pass.speed + CONFIG.pass.lob * d * d);
+function throwBall(s) {
+  const C = CONFIG, P = C.pass, b = s.ball, q = s.qb, r = s.target;
+  let p = { x: r.x, y: r.y }, tau = flightTime(dist(q, r));
+  for (let k = 0; k < 6; k++) { p = predict(r, tau); tau = flightTime(dist(q, p)); }   // lead the receiver
+  let pressure = false, ex = 0, ey = 0;
+  const d0 = dist(q, p);
+  if (!s.preview) {
+    for (const d of s.def) if (d.stun <= 0 && !d.eng && dist(d, q) <= C.qb.pressureRadius) pressure = true;
+    const er = (P.errBase + P.errPerYd * d0 + (pressure ? P.errPressure : 0)) * Math.sqrt(s.rng()), an = s.rng() * Math.PI * 2;
+    ex = Math.cos(an) * er; ey = Math.sin(an) * er;
+  }
+  Object.assign(b, { state: 'air', holder: null, fx: q.x, fy: q.y, tx: p.x + ex, ty: p.y + ey, T: tau, t0: s.t, H: P.arcBase + P.arcPerYd * d0 });
+  s.thrown = true;
+  ev(s, 'throw', { to: r.i, x: b.tx, y: b.ty, T: tau, pressure });
+  const K = C.cover;
+  for (const d of s.def) {           // who breaks on the ball, and how quickly they read it
+    const A = d.assign, dc = hyp(d.x - b.tx, d.y - b.ty);
+    d.breakAt = A.type === 'man' && A.target === r.i ? s.t + K.manReact
+      : A.type === 'zone' && hyp(A.x - b.tx, A.y - b.ty) <= A.r + K.zoneBreak ? s.t + K.zoneReact
+      : dc <= K.otherBreakRadius ? s.t + K.otherReact : null;
+  }
+}
+function resolveCatch(s) {
+  const C = CONFIG, P = C.pass, b = s.ball, r = s.target, W = C.field.width;
+  b.h = P.catchH;
+  const dOff = hyp(r.x - b.x, r.y - b.y), offIn = dOff <= P.catchReach && r.stun <= 0 && !r.eng;
+  const defs = s.def.filter(d => d.stun <= 0 && !d.eng && hyp(d.x - b.x, d.y - b.y) <= P.defReach)
+    .sort((a, c) => hyp(a.x - b.x, a.y - b.y) - hyp(c.x - b.x, c.y - b.y));
+  if (b.x < 0 || b.x > W || b.y > FIELD_TOP()) return endPlay(s, { type: 'incomplete', why: 'out of bounds' });
+  if (!offIn && !defs.length) return endPlay(s, { type: 'incomplete', why: 'nobody', missBy: dOff });
+  if (!offIn) { ev(s, 'int', { by: defs[0].i }); return endPlay(s, { type: 'int', byI: defs[0].i, jumped: true, missBy: dOff }); }
+  let near = null, nd = 1e9;
+  for (const d of s.def) { const dd = dist(d, r); if (d.stun <= 0 && dd < nd) { nd = dd; near = d; } }
+  let contested = false;
+  if (defs.length) {
+    const D = defs[0], fl = hyp(b.tx - b.fx, b.ty - b.fy) || 1, fx = (b.tx - b.fx) / fl, fy = (b.ty - b.fy) / fl;
+    const rel = (D.x - r.x) * fx + (D.y - r.y) * fy;                   // <0: defender has undercut the route
+    const dDef = hyp(D.x - b.x, D.y - b.y) - (rel < -0.3 ? P.undercutBonus : 0);
+    const adv = dDef - dOff;                                           // separation, in the offense's favor
+    const pCatch = clamp(P.contestBase + P.contestPerYd * adv, 0.05, 0.95) * Math.pow(0.75, defs.length - 1);
+    if (s.rng() >= pCatch) {
+      if (s.rng() < clamp(P.intBase - P.intPerYd * adv, 0.08, 0.75)) { ev(s, 'int', { by: D.i }); return endPlay(s, { type: 'int', byI: D.i, jumped: rel < -0.3, adv }); }
+      ev(s, 'breakup', { by: D.i });
+      return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, adv });
+    }
+    contested = true;
+  }
+  b.state = 'held'; b.holder = r; s.runner = r; s.runSince = s.t; s.caught = true; r.path = null;
+  ev(s, 'catch', { who: r.i, x: r.x, y: r.y, sep: nd, nearI: near ? near.i : -1, contested, defI: contested ? defs[0].i : -1 });
+}
+function checkTackle(s) {
+  const C = CONFIG, b = s.ball; if (b.state !== 'held' || s.preview) return;
+  const c = b.holder;
+  for (const d of s.def) {
+    if (d.stun > 0 || d.eng || (d.tklCool || 0) > s.t || dist(d, c) > C.tackle.radius) continue;
+    const pocket = s.playType === 'pass' && !s.thrown;
+    if (!pocket && s.rng() < C.tackle.breakChance) { d.stun = C.tackle.missStun; d.tklCool = s.t + 1; c.slow = 0.25; ev(s, 'brokenTackle', { by: d.i, who: c.i }); continue; }
+    ev(s, pocket ? 'sack' : 'tackle', { by: d.i, who: c.i });
+    return endPlay(s, { type: pocket ? 'sack' : 'tackle', y: c.y, who: c.i, byI: d.i });
+  }
+}
+function checkBounds(s) {
+  const C = CONFIG, b = s.ball; if (b.state !== 'held') return;
+  const c = b.holder;
+  if (c.y >= C.field.length) { ev(s, 'td', { who: c.i }); return endPlay(s, { type: 'td', y: C.field.length, who: c.i }); }
+  if (c.x < 0 || c.x > C.field.width) return endPlay(s, { type: 'oob', y: c.y, who: c.i });
+}
+function record(s) {
+  const b = s.ball, f = e => [e.x, e.y, e.stun > 0 ? 1 : e.eng ? 2 : 0];
+  s.frames.push({ o: s.off.map(f), d: s.def.map(f), b: [b.x, b.y, b.h, b.state === 'air' ? 1 : b.state === 'pitch' ? 2 : 0], c: b.state === 'held' ? b.holder.i : -1 });
+  for (const o of s.off) o.hist.push([o.x, o.y, o.vx, o.vy]);
+}
+function stepSim(s) {
+  const dt = CONFIG.sim.dt;
+  s.t += dt; s.step++;
+  assignBlocks(s);
+  for (const e of s.off) offenseAI(s, e);
+  const held = s.t < CONFIG.cover.rushCount;
+  for (const d of s.def) { defenseAI(s, d); if (held && d.y <= s.los + 0.7 && d.dvy < 0) d.dvy = 0; }
+  updateEngagements(s);
+  for (const e of s.off) { integrate(e, dt); if (e.stun > 0) e.stun -= dt; if (e.slow > 0) e.slow -= dt; }
+  for (const e of s.def) { integrate(e, dt); if (e.stun > 0) e.stun -= dt; if (e.slow > 0) e.slow -= dt; }
+  collide(s);
+  updateBall(s);
+  if (!s.done) checkTackle(s);
+  if (!s.done) checkBounds(s);
+  if (!s.done && s.t >= s.maxT) {
+    const b = s.ball;
+    endPlay(s, b.state === 'held' ? { type: 'tackle', y: b.holder.y, who: b.holder.i, byI: -1 } : { type: 'incomplete', why: 'time' });
+  }
+  record(s);
+}
+
+/* ---------- post-play analysis: why did it work / fail? ---------- */
+function analyze(run) {
+  const E = run.events, r = run.result, O = i => OFF_LABELS[i], D = i => 'Defender ' + DEF_LABELS[i];
+  const last = (t, f = () => true) => { for (let i = E.length - 1; i >= 0; i--) if (E[i].type === t && f(E[i])) return E[i]; return null; };
+  const whyFree = di => {
+    const sh = last('shed', e => e.d === di), ms = last('missBlock', e => e.d === di);
+    if (sh) return { t: sh.t, text: `${D(di)} shed ${O(sh.b)}'s block after ${sh.held.toFixed(1)}s`, focus: [['d', di], ['o', sh.b]] };
+    if (ms) return { t: ms.t, text: `${O(ms.b)} missed the block on ${D(di)}`, focus: [['d', di], ['o', ms.b]] };
+    return null;
   };
+  const c = last('catch'), th = last('throw'), gain = r.y != null ? r.y - run.los : 0;
+  const pres = th && th.pressure ? ' QB threw under pressure.' : '';
+  if (r.type === 'sack') return whyFree(r.byI) || { t: r.t, text: `${D(r.byI)} came free — nobody blocked the rush`, focus: [['d', r.byI]] };
+  if (r.type === 'int') return { t: r.t, focus: [['d', r.byI], ['o', th.to]],
+    text: r.missBy != null ? `${D(r.byI)} was sitting on it — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.${pres}` : r.jumped ? `${D(r.byI)} jumped the route in front of ${O(th.to)}` : `${D(r.byI)} out-fought ${O(th.to)} for the ball` };
+  if (r.type === 'incomplete') {
+    if (r.why === 'tipped') return { t: r.t, text: `${D(r.byI)} tipped it in the throwing lane`, focus: [['d', r.byI]] };
+    if (r.why === 'breakup') return { t: r.t, text: `${D(r.byI)} broke it up — ${O(th.to)} had no separation`, focus: [['d', r.byI], ['o', th.to]] };
+    if (r.why === 'nobody') return { t: r.t, text: `Timing off — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.${pres}`, focus: [['o', th.to]] };
+    return { t: r.t, text: th ? `Thrown ${r.why}.${pres}` : 'Play broke down', focus: th ? [['o', th.to]] : [] };
+  }
+  if (c) {
+    const f = [['o', c.who]]; if (c.nearI >= 0) f.push(['d', c.nearI]);
+    const text = c.contested ? `${O(c.who)} won a contested catch over ${D(c.defI)}`
+      : c.sep >= 3.5 ? `${O(c.who)} was wide open — nearest defender ${c.sep.toFixed(1)} yds away`
+      : `${O(c.who)} got open by ${c.sep.toFixed(1)} yds`;
+    return { t: c.t, text, focus: f };
+  }
+  // runs
+  const kb = E.filter(e => e.type === 'engage').sort((a, b) => b.q - a.q)[0];
+  if (r.type === 'tackle' && r.byI >= 0 && gain < 5) return whyFree(r.byI) || { t: r.t, text: `${D(r.byI)} was unblocked and made the stop`, focus: [['d', r.byI], ['o', r.who]] };
+  if (kb) return { t: kb.t + 0.25, text: `${O(kb.b)}'s block on ${D(kb.d)} opened the lane`, focus: [['o', kb.b], ['d', kb.d]] };
+  return { t: r.t, text: r.type === 'td' || gain >= 8 ? `Nobody could get an angle on ${O(r.who)}` : r.byI >= 0 ? `${D(r.byI)} ran it down` : 'Play over', focus: [['o', r.who]] };
 }
+
+const lineToGain = los => { const fd = CONFIG.rules.firstDownAt; return fd && los < fd ? fd : CONFIG.field.length; };
+const BB = { lineToGain, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, makeOffPlan, makeDefPlan, placeForm, genForms,
+             OFF_FORMS, DEF_FORMS, presetRoute, autoThrowTime, offMissing, defMissing, rngMake };
+(typeof window !== 'undefined' ? window : globalThis).BB = BB;
 
 /* =====================================================================
-   UI state / flow (pass-and-play)
+   UI — everything below needs a browser
    ===================================================================== */
-const ui = { phase: 'title', sel: 1, mode: 'route', msg: '', cam: 10, frameIdx: 0 };
+if (typeof document !== 'undefined') (function initUI() {
+const $ = id => document.getElementById(id);
+const COLORS = ['#ff7a59', '#4cb2ff'];
+const ui = { phase: 'title', sel: 1, scrub: 0, cam: 10, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null };
+BB.ui = ui;
 
+/* ---------- sound (tiny WebAudio synth) ---------- */
+const SFX = (() => {
+  let ac = null, muted = false;
+  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } if (ac && ac.state === 'suspended') ac.resume(); return ac; };
+  function tone(f, d, { type = 'sine', vol = 0.14, to = 0, delay = 0 } = {}) {
+    const a = ctx(); if (!a || muted) return;
+    const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + d + 0.02);
+  }
+  function noise(d, { vol = 0.2, freq = 800, to = 0, q = 1, delay = 0 } = {}) {
+    const a = ctx(); if (!a || muted) return;
+    const t = a.currentTime + delay, n = Math.floor(a.sampleRate * d), buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+    const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = buf; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    src.connect(f); f.connect(g); g.connect(a.destination); src.start(t);
+  }
+  const S = {
+    tap: () => tone(700, 0.04, { type: 'triangle', vol: 0.05 }),
+    lock: () => { tone(520, 0.07, { type: 'triangle', vol: 0.1 }); tone(780, 0.1, { type: 'triangle', vol: 0.1, delay: 0.07 }); },
+    snap: () => { tone(180, 0.08, { type: 'square', vol: 0.12 }); tone(240, 0.1, { type: 'square', vol: 0.12, delay: 0.12 }); },
+    throw: () => noise(0.25, { freq: 500, to: 2400, q: 2, vol: 0.18 }),
+    handoff: () => noise(0.08, { freq: 900, q: 1, vol: 0.12 }),
+    catch: () => { noise(0.06, { freq: 1800, vol: 0.25 }); tone(880, 0.12, { type: 'triangle', vol: 0.12 }); },
+    block: () => noise(0.09, { freq: 260, q: 0.8, vol: 0.22 }),
+    tip: () => noise(0.05, { freq: 2600, vol: 0.25 }),
+    tackle: () => { noise(0.18, { freq: 140, q: 0.7, vol: 0.4 }); tone(90, 0.16, { vol: 0.25, to: 50 }); },
+    sack: () => { noise(0.22, { freq: 120, q: 0.7, vol: 0.45 }); tone(220, 0.3, { type: 'sawtooth', vol: 0.1, to: 80, delay: 0.05 }); },
+    incomplete: () => { tone(330, 0.12, { type: 'triangle' }); tone(247, 0.2, { type: 'triangle', delay: 0.12 }); },
+    int: () => { tone(440, 0.12, { type: 'sawtooth', vol: 0.1 }); tone(311, 0.12, { type: 'sawtooth', vol: 0.1, delay: 0.12 }); tone(220, 0.3, { type: 'sawtooth', vol: 0.1, delay: 0.24 }); },
+    td: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, { type: 'triangle', vol: 0.15, delay: i * 0.11 })); noise(1.1, { freq: 1200, q: 0.4, vol: 0.12, delay: 0.1 }); },
+    whistle: () => { tone(2100, 0.28, { type: 'square', vol: 0.05 }); tone(2180, 0.28, { type: 'square', vol: 0.05 }); },
+  };
+  return { play(n) { try { S[n] && S[n](); } catch (e) {} }, toggle() { muted = !muted; return muted; } };
+})();
+
+/* ---------- flow ---------- */
+function cover(title, sub, btn, next) { ui.phase = 'cover'; ui.cover = { title, sub, btn, next }; updateUI(); }
 function startDown() {
-  const los = game.los;
-  ui.playLos = los;
-  ui.offForms = [0, 1, 2].map(() => genOffFormation(los));
-  ui.defForms = [0, 1, 2].map(() => genDefFormation(los));
-  ui.offFormIdx = 0; ui.offPlan = makeOffPlan(ui.offForms[0]);
-  ui.defFormIdx = 0; ui.defPlan = makeDefPlan(ui.defForms[0]);
-  ui.sim = null;
-  showHandoff(`Pass to ${PNAME(game.offense)}`, 'OFFENSE — plan your play', () => enterPlan('offPlan'));
+  const los = ui.los = game.los;
+  ui.offForms = genForms(OFF_FORMS, los); ui.defForms = genForms(DEF_FORMS, los);
+  ui.offPick = 0; ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0;
+  cover(`${PNAME(game.offense)}: offense`, 'Pick your formation in secret. Both lineups are revealed before anyone draws a play.', 'Ready', () => setPhase('formOff'));
 }
-function showHandoff(title, sub, next) {
-  ui.phase = 'handoff'; ui.handoff = { title, sub, next }; updateUI();
-}
-function enterPlan(ph) {
-  ui.phase = ph; ui.msg = '';
-  ui.sel = ph === 'offPlan' ? 1 : 0;
-  ui.mode = ph === 'offPlan' ? 'route' : 'path';
+function setPhase(ph) {
+  ui.phase = ph; ui.undo = []; ui.scrub = 0; ui.pvPlay = false;
+  if (ph === 'planOff') ui.sel = 1;
+  if (ph === 'planDef') ui.sel = 0;
+  if (ph === 'planOff' || ph === 'planDef') planChanged(false);
   updateUI();
 }
-function startPlay() {
-  ui.sim = createSim(ui.offPlan, ui.defPlan, ui.playLos);
-  ui.phase = 'play'; ui.endHold = 0; acc = 0;
-  updateUI();
+function snap() {
+  ui.run = runPlay(ui.offPlan, ui.defPlan, ui.los, { seed: (Math.random() * 2 ** 31) | 0 });
+  ui.an = analyze(ui.run);
+  ui.pb = { t: 0, playing: true, live: true, hold: 0, didHold: true };
+  ui.endWait = CONFIG.fx.endPause;
+  setPhase('play'); SFX.play('snap');
 }
 function finishPlay() {
-  ui.resultText = applyResult(ui.sim.result);
+  ui.result = applyResult(ui.run.result);
   ui.phase = 'result'; updateUI();
 }
 
+/* ---------- plan editing ---------- */
+const curPlan = () => ui.phase === 'planOff' ? ui.offPlan : ui.defPlan;
+function pushUndo() { ui.undo.push(JSON.stringify({ plan: curPlan(), sel: ui.sel })); if (ui.undo.length > 40) ui.undo.shift(); }
+function planChanged(rebuild = true) {
+  if (ui.phase === 'planOff') {
+    const p = ui.offPlan;
+    if (p.playType === 'pass' && p.ballTo > 0 && p.throwAuto) p.throwTime = autoThrowTime(p);
+    ui.preview = runPlay(p, null, ui.los, { preview: 'off' });
+  } else if (ui.phase === 'planDef') ui.preview = runPlay(ui.offPlan, ui.defPlan, ui.los, { preview: 'def' });
+  if (rebuild) updateUI(); else updateTimeline();
+}
+function advance(list, from, was) {     // after a first assignment, hop to the next player who still needs one
+  if (was) return;
+  const n = list.findIndex((p, i) => i >= from && !p.assign);
+  if (n >= 0) ui.sel = n;
+}
 const actions = {
-  ready() { ui.handoff.next(); },
-  form(v) {
-    if (ui.phase === 'offPlan') { ui.offFormIdx = v; ui.offPlan = makeOffPlan(ui.offForms[v]); ui.mode = 'route'; }
-    else { ui.defFormIdx = v; ui.defPlan = makeDefPlan(ui.defForms[v]); }
-    ui.msg = '';
-  },
-  sel(v) {
-    ui.sel = v; ui.msg = '';
-    if (ui.phase === 'offPlan') ui.mode = 'route';
-    else { const m = ui.defPlan.players[v].mode; if (m) ui.mode = m; }
-  },
-  pass() { const p = ui.offPlan; p.playType = 'pass'; p.carrier = -1; p.target = -1; p.throwPoint = null; ui.mode = 'pickTarget'; },
-  handoff() { const p = ui.offPlan; p.playType = 'handoff'; p.target = -1; p.throwPoint = null; p.carrier = -1; ui.mode = 'pickCarrier'; },
-  keep() { const p = ui.offPlan; p.playType = 'keep'; p.target = -1; p.throwPoint = null; p.carrier = 0; ui.sel = 0; ui.mode = 'route'; },
-  undo() {
-    if (ui.phase === 'offPlan') {
-      const p = ui.offPlan, pl = p.players[ui.sel];
-      if (pl.hold) { pl.hold = false; return; }
-      pl.route.pop();
-      if (p.target === ui.sel && p.throwPoint && p.throwPoint.seg >= pl.route.length) p.throwPoint = null;
-      if (p.target === ui.sel && !pl.route.length) p.target = -1;
-    } else {
-      const d = ui.defPlan.players[ui.sel];
-      if (d.mode === 'path') { d.path.pop(); if (!d.path.length) d.mode = null; }
-      else if (d.mode === 'zone') { d.zone = null; d.mode = null; }
-    }
-  },
-  stay() {
-    const p = ui.offPlan, pl = p.players[ui.sel];
-    pl.route = []; pl.hold = true;
-    if (p.target === ui.sel) { p.target = -1; p.throwPoint = null; }
-  },
-  path() { ui.mode = 'path'; },
-  zone() { ui.mode = 'zone'; },
-  lock() {
-    if (ui.phase === 'offPlan') {
-      if (offMissing(ui.offPlan).length) return;
-      showHandoff(`Pass to ${PNAME(1 - game.offense)}`, 'DEFENSE — you can see their lineup, not their routes', () => enterPlan('defPlan'));
-    } else {
-      if (defMissing(ui.defPlan).length) return;
-      showHandoff('Both players watch', `${ordinal(game.down)} down from the ${game.los}. Tap to SNAP.`, startPlay);
-    }
-  },
-  replay() { ui.phase = 'replay'; ui.replayT = 0; },
-  next() { if (game.winner != null) ui.phase = 'gameover'; else startDown(); },
+  mute() { $('mute').style.opacity = SFX.toggle() ? 0.4 : 1; },
   newgame() { newGame(); startDown(); },
+  coverGo() { ui.cover.next(); },
+  form(v) { if (ui.phase === 'formOff') ui.offPick = v; else ui.defPick = v; },
+  lockForm() {
+    SFX.play('lock');
+    if (ui.phase === 'formOff') return cover(`Pass to ${PNAME(1 - game.offense)}`, 'DEFENSE: pick your formation in secret.', 'Ready', () => setPhase('formDef'));
+    ui.offPlan = makeOffPlan(ui.offForms[ui.offPick]); ui.defPlan = makeDefPlan(ui.defForms[ui.defPick]);
+    setPhase('planDef');
+  },
+  preset(name) {
+    const p = ui.offPlan, pl = p.players[ui.sel], was = pl.assign, a = pl.assign;
+    pushUndo();
+    if (name === 'auto') pl.assign = null;
+    else if (name === 'block') pl.assign = { type: 'block', target: null };
+    else pl.assign = presetRoute(name, pl, ui.los, a && a.type === 'route' && a.preset === name ? !a.flip : false);
+    if (ui.sel > 0) advance(p.players, 1, was);
+  },
+  play(v) {
+    const p = ui.offPlan, qb = p.players[0]; pushUndo();
+    p.playType = ['pass', 'handoff', 'keep'][v];
+    const qp = qb.assign && ['dive', 'sweepL', 'sweepR'].includes(qb.assign.preset);
+    if (p.playType === 'keep') { p.ballTo = -1; if (!qb.assign) qb.assign = presetRoute('dive', qb, ui.los); ui.sel = 0; }
+    else if (qp) qb.assign = null;
+  },
+  ballTo(v) { const p = ui.offPlan; pushUndo(); p.ballTo = v; p.throwAuto = true; planChanged(false); ui.scrub = 0; ui.pvPlay = true; },
+  throwHere() { const p = ui.offPlan; pushUndo(); p.throwTime = clamp(ui.scrub, 0.3, CONFIG.sim.timelineMax - 0.2); p.throwAuto = false; },
+  dmode(v) {
+    const p = ui.defPlan, d = p.players[ui.sel], was = d.assign; pushUndo();
+    if (v === 0) {                  // man: nearest attacker nobody else is on
+      const taken = new Set(p.players.filter(q => q !== d && q.assign && q.assign.type === 'man').map(q => q.assign.target));
+      let best = -1, bd = 1e9; ui.offPlan.players.forEach((o, i) => { if (!i) return; const dd = dist(o, d) + (taken.has(i) ? 100 : 0); if (dd < bd) { bd = dd; best = i; } });
+      d.assign = { type: 'man', target: best };
+    } else if (v === 1) d.assign = { type: 'zone', x: d.x, y: d.y, r: CONFIG.zone.def };
+    else d.assign = { type: 'blitz', pts: [], smooth: true };
+    advance(p.players, 0, was);
+  },
+  undo() { const u = ui.undo.pop(); if (!u) return; const o = JSON.parse(u); if (ui.phase === 'planOff') ui.offPlan = o.plan; else ui.defPlan = o.plan; ui.sel = o.sel; },
+  lock() {
+    if (ui.phase === 'planDef') {
+      if (defMissing(ui.defPlan).length) return; SFX.play('lock');
+      cover(`Pass to ${PNAME(game.offense)}`, 'OFFENSE: both lineups are revealed. Draw your play.', 'Ready', () => setPhase('planOff'));
+    } else {
+      if (offMissing(ui.offPlan, ui.preview).length) return; SFX.play('lock');
+      cover('Both players watch', `${ordinal(game.down)} down from the ${game.los}`, 'SNAP', snap);
+    }
+  },
+  tlPlay() {
+    if (ui.phase === 'result') return actions.replay();
+    ui.pvPlay = !ui.pvPlay; if (ui.pvPlay && ui.scrub >= Math.min(CONFIG.sim.timelineMax, ui.preview.dur) - 0.05) ui.scrub = 0;
+  },
+  replay() { ui.pb = { t: 0, playing: true, live: false, hold: 0, didHold: false }; $('banner').classList.remove('show'); },
+  next() { if (game.winner != null) { ui.phase = 'over'; } else startDown(); },
 };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
+  const a = b.dataset.a, v = b.dataset.v;
+  if (a !== 'lock' && a !== 'lockForm' && a !== 'mute') SFX.play('tap');
+  actions[a](v === undefined ? undefined : isNaN(+v) ? v : +v);
+  if (ui.phase === 'planOff' || ui.phase === 'planDef') planChanged(true); else updateUI();
+});
 
-/* ---------- Input ---------- */
-function onTap(p) {
-  if (ui.phase === 'offPlan') tapOffense(p);
-  else if (ui.phase === 'defPlan') tapDefense(p);
-  updateUI();
-}
-function hitPlayer(players, p) {
-  let best = -1, bd = CONFIG.ui.selectRadius;
-  players.forEach((q, i) => { const d = dist(q, p); if (d < bd) { bd = d; best = i; } });
-  return best;
-}
-function tapOffense(p) {
-  const plan = ui.offPlan, hit = hitPlayer(plan.players, p);
-  ui.msg = '';
-  if (ui.mode === 'pickTarget') {
-    if (hit <= 0) { ui.msg = 'Tap a receiver (A, B or C).'; return; }
-    if (!plan.players[hit].route.length) { ui.msg = `Draw a route for ${plan.players[hit].role} first.`; return; }
-    plan.target = hit; plan.throwPoint = null; ui.sel = hit; ui.mode = 'pickThrow'; return;
+/* ---------- canvas input: tap to select / assign, drag to draw / adjust ---------- */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const view = { s: 10, ox: 0, w: 0, h: 0, dpr: 1 };
+const fx = x => view.ox + x * view.s, fy = y => view.h - (y - ui.cam) * view.s;
+const toField = (px, py) => ({ x: (px - view.ox) / view.s, y: ui.cam + (view.h - py) / view.s });
+const clampPt = p => ({ x: clamp(Math.round(p.x * 2) / 2, 1, CONFIG.field.width - 1), y: clamp(Math.round(p.y * 2) / 2, -6, FIELD_TOP() - 1) });
+function nearest(list, p, r) { let b = -1, bd = r; list.forEach((q, i) => { const d = dist(q, p); if (d < bd) { bd = d; b = i; } }); return b; }
+function hitHandle(plan, p) {
+  const H = CONFIG.ui.handle, order = plan.players.map((_, i) => i).sort((a, b) => (b === ui.sel) - (a === ui.sel));
+  for (const pi of order) {
+    const a = plan.players[pi].assign; if (!a) continue;
+    if (a.pts) { const wi = nearest(a.pts, p, H); if (wi >= 0) return { kind: 'handle', pi, wi }; }
+    if (a.type === 'zone' && pi === ui.sel) {
+      const d = dist(a, p);
+      if (d < H) return { kind: 'zoneMove', pi };
+      if (Math.abs(d - a.r) < 1.3) return { kind: 'zoneSize', pi };
+    }
   }
-  if (ui.mode === 'pickThrow') {
-    const r = plan.players[plan.target], pr = projectToRoute(r, r.route, p);
-    if (!pr || pr.d > CONFIG.ui.throwPickRadius) { ui.msg = 'Tap closer to the route.'; return; }
-    plan.throwPoint = { x: pr.x, y: pr.y, seg: pr.seg }; ui.mode = 'route'; return;
-  }
-  if (ui.mode === 'pickCarrier') {
-    if (hit <= 0) { ui.msg = 'Tap A, B or C to take the handoff.'; return; }
-    plan.carrier = hit; ui.sel = hit; ui.mode = 'route'; return;
-  }
-  if (hit >= 0) { ui.sel = hit; return; }
-  const pl = plan.players[ui.sel];
-  pl.hold = false; pl.route.push(snapPt(p));
+  return null;
 }
-function tapDefense(p) {
-  if (ui.mode !== 'path') return;
-  const plan = ui.defPlan, hit = hitPlayer(plan.players, p);
-  if (hit >= 0) { actions.sel(hit); return; }
-  const d = plan.players[ui.sel];
-  if (d.mode !== 'path') { d.mode = 'path'; d.zone = null; d.path = []; }
-  d.path.push(snapPt(p));
-}
-
-const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-let ptr = null;
 cv.addEventListener('pointerdown', e => {
+  if (ui.phase !== 'planOff' && ui.phase !== 'planDef') return;
   cv.setPointerCapture(e.pointerId);
-  ptr = { id: e.pointerId, sx: e.offsetX, sy: e.offsetY, moved: false, zone: false };
-  if (ui.phase === 'defPlan' && ui.mode === 'zone') {
-    const d = ui.defPlan.players[ui.sel], c = snapPt(toField(e.offsetX, e.offsetY));
-    d.mode = 'zone'; d.path = []; d.zone = { x: c.x, y: c.y, r: CONFIG.zone.defaultRadius };
-    ptr.zone = true;
-  }
+  const p = toField(e.offsetX, e.offsetY), off = ui.phase === 'planOff', plan = curPlan();
+  const g = { id: e.pointerId, sx: e.offsetX, sy: e.offsetY, p0: p, moved: false, undo: false, pts: [], kind: null };
+  g.own = nearest(plan.players, p, CONFIG.ui.hit);
+  g.opp = nearest((off ? ui.defPlan : ui.offPlan).players, p, CONFIG.ui.hit);
+  const h = hitHandle(plan, p);
+  if (h) Object.assign(g, h);
+  else if (g.own >= 0) { g.kind = 'draw'; g.pi = g.own; }
+  else if (!off && g.opp < 0) { g.kind = 'newZone'; g.pi = ui.sel; }
+  ui.ptr = g; ui.pvPlay = false;
 });
 cv.addEventListener('pointermove', e => {
-  if (!ptr || ptr.id !== e.pointerId) return;
-  if (Math.hypot(e.offsetX - ptr.sx, e.offsetY - ptr.sy) > 10) ptr.moved = true;
-  if (ptr.zone && ptr.moved) {
-    const z = ui.defPlan.players[ui.sel].zone, p = toField(e.offsetX, e.offsetY);
-    z.r = clamp(dist(z, p), CONFIG.zone.minRadius, CONFIG.zone.maxRadius);
+  const g = ui.ptr; if (!g || g.id !== e.pointerId) return;
+  if (!g.moved && hyp(e.offsetX - g.sx, e.offsetY - g.sy) > 9) g.moved = true;
+  if (!g.moved || !g.kind) return;
+  const p = toField(e.offsetX, e.offsetY), pl = curPlan().players[g.pi], Z = CONFIG.zone;
+  if (g.kind === 'draw') { const l = g.pts[g.pts.length - 1] || pl; if (dist(l, p) > 0.5) g.pts.push({ x: clamp(p.x, 0.8, CONFIG.field.width - 0.8), y: clamp(p.y, -6, FIELD_TOP() - 1) }); return; }
+  if (!g.undo) { pushUndo(); g.undo = true; }
+  if (g.kind === 'handle') pl.assign.pts[g.wi] = clampPt(p);
+  else if (g.kind === 'zoneMove') { const q = clampPt(p); pl.assign.x = q.x; pl.assign.y = q.y; }
+  else if (g.kind === 'zoneSize') pl.assign.r = clamp(dist(pl.assign, p), Z.min, Z.max);
+  else if (g.kind === 'newZone') { if (!g.z) { g.z = true; pl.assign = { type: 'zone', x: g.p0.x, y: g.p0.y, r: Z.min }; } pl.assign.r = clamp(dist(g.p0, p), Z.min, Z.max); }
+  planChanged(false);
+});
+function pointerEnd(e) {
+  const g = ui.ptr; if (!g || g.id !== e.pointerId) return;
+  ui.ptr = null;
+  const off = ui.phase === 'planOff', plan = curPlan();
+  let len = 0; for (let i = 1; i < g.pts.length; i++) len += dist(g.pts[i], g.pts[i - 1]);
+  if (g.moved && g.kind === 'draw' && len >= 2) {            // freehand → simplified control points → smooth curve
+    pushUndo();
+    const pts = rdp(g.pts, 0.6).slice(0, 12), pl = plan.players[g.pi];
+    pl.assign = off ? { type: 'route', preset: 'custom', smooth: true, pts } : { type: 'blitz', smooth: true, pts };
+    ui.sel = g.pi;
+  } else if (g.moved && g.kind && g.kind !== 'draw') ui.sel = g.pi;
+  else if (!g.moved || g.kind === 'draw') {                  // tap
+    if (g.own >= 0) { ui.sel = g.own; SFX.play('tap'); }
+    else if (g.opp >= 0) {
+      const pl = plan.players[ui.sel], was = pl.assign;
+      if (off && ui.sel === 0) ui.flash = 'The QB can\'t block — select A, B or C first.';
+      else { pushUndo(); pl.assign = off ? { type: 'block', target: g.opp } : { type: 'man', target: g.opp }; advance(plan.players, off ? 1 : 0, was); SFX.play('tap'); }
+    }
   }
-});
-cv.addEventListener('pointerup', e => {
-  if (!ptr || ptr.id !== e.pointerId) return;
-  if (ptr.zone) {
-    // auto-advance to next unassigned defender
-    const ps = ui.defPlan.players, nxt = ps.findIndex(d => !d.mode);
-    if (nxt >= 0) ui.sel = nxt;
-    updateUI();
-  } else if (!ptr.moved) onTap(toField(e.offsetX, e.offsetY));
-  ptr = null;
-});
-cv.addEventListener('pointercancel', () => { ptr = null; });
+  planChanged(true);
+}
+cv.addEventListener('pointerup', pointerEnd);
+cv.addEventListener('pointercancel', pointerEnd);
 
-/* ---------- DOM (HUD, toolbar, overlay) ---------- */
-const $ = id => document.getElementById(id);
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-a]');
-  if (!b || b.disabled) return;
-  const v = b.dataset.v;
-  actions[b.dataset.a](v === undefined ? undefined : +v);
-  updateUI();
-});
-const btn = (a, label, { v, on, dis, cls } = {}) =>
-  `<button data-a="${a}"${v !== undefined ? ` data-v="${v}"` : ''} class="${on ? 'on' : ''} ${cls || ''}"${dis ? ' disabled' : ''}>${label}</button>`;
+/* ---------- timeline scrubber ---------- */
+const tl = $('tl');
+const inPlay = () => ui.phase === 'result' || ui.phase === 'play';
+const tlMax = () => inPlay() ? ui.run.dur : CONFIG.sim.timelineMax;
+function tlSet(e) {
+  if (ui.phase === 'play') return;
+  const r = tl.getBoundingClientRect(), t = clamp((e.clientX - r.left) / r.width, 0, 1) * tlMax();
+  if (ui.phase === 'result') { ui.pb.t = t; ui.pb.playing = false; ui.pb.hold = 0; } else { ui.scrub = t; ui.pvPlay = false; }
+  updateTimeline();
+}
+tl.addEventListener('pointerdown', e => { tl.setPointerCapture(e.pointerId); ui.tlDrag = true; tlSet(e); });
+tl.addEventListener('pointermove', e => { if (ui.tlDrag) tlSet(e); });
+tl.addEventListener('pointerup', () => { ui.tlDrag = false; });
+tl.addEventListener('pointercancel', () => { ui.tlDrag = false; });
+function updateTimeline() {
+  const ph = ui.phase, max = tlMax(), t = inPlay() ? ui.pb.t : ui.scrub, pct = v => clamp(v / max, 0, 1) * 100 + '%';
+  $('tlThumb').style.left = pct(t); $('tlFill').style.width = pct(t); $('tlTime').textContent = t.toFixed(1) + 's';
+  const tick = (id, v) => { const el = $(id); el.style.display = v == null ? 'none' : 'block'; if (v != null) el.style.left = pct(v); };
+  const pass = ph === 'planOff' && ui.offPlan.playType === 'pass' && ui.offPlan.ballTo > 0;
+  const c = pass && ui.preview ? ui.preview.events.find(e => e.type === 'catch') : null;
+  tick('tlThrow', pass ? ui.offPlan.throwTime : null); tick('tlCatch', c ? c.t : null);
+  tick('tlKey', ph === 'result' && ui.an ? ui.an.t : null);
+  const set = $('tlSet'); set.style.display = pass ? 'block' : 'none';
+  if (pass) { const same = Math.abs(ui.scrub - ui.offPlan.throwTime) < 0.05; set.disabled = same || ui.scrub < 0.3; set.textContent = same ? `Throw ${ui.offPlan.throwTime.toFixed(1)}s` : 'Throw here'; }
+  $('tlPlay').disabled = ph === 'play';
+  $('tlPlay').innerHTML = (inPlay() ? ui.pb.playing : ui.pvPlay) ? '&#10073;&#10073;' : '&#9654;';
+}
 
+/* ---------- DOM: HUD, panel, cover ---------- */
+const btn = (a, label, { v, on, dis, cls } = {}) => `<button data-a="${a}"${v !== undefined ? ` data-v="${v}"` : ''} class="${on ? 'on' : ''} ${cls || ''}"${dis ? ' disabled' : ''}>${label}</button>`;
+function thumb(f, isOff) {
+  const W = CONFIG.field.width, los = ui.los, c = COLORS[isOff ? game.offense : 1 - game.offense];
+  const dots = f.pts.map(p => `<circle cx="${(p.x / W * 100).toFixed(1)}" cy="${(isOff ? 14 + (los - p.y) * 6.5 : 56 - (p.y - los) * 3.6).toFixed(1)}" r="5" fill="${c}"/>`).join('');
+  return `<svg viewBox="0 0 100 60" preserveAspectRatio="none"><rect width="100" height="60" rx="6" fill="#2b7139"/><line x1="0" x2="100" y1="${isOff ? 9 : 58}" y2="${isOff ? 9 : 58}" stroke="#f2c94c" stroke-width="2" stroke-dasharray="5 4"/>${dots}</svg>`;
+}
 function updateUI() {
-  const off = game.offense, def = 1 - off, col = i => `var(--p${i})`;
-  $('scoreRow').innerHTML = `<span style="color:${col(0)}">P1 ${game.score[0]}</span>` +
-    `<span style="font-weight:500;font-size:12px;color:var(--muted)">first to ${CONFIG.tdsToWin} TDs</span>` +
-    `<span style="color:${col(1)}">P2 ${game.score[1]}</span>`;
-  $('info').innerHTML = `<b style="color:${col(off)}">${PNAME(off)} offense</b> · ${ordinal(game.down)} down · ball on the ${game.los} · ${CONFIG.field.length - game.los} to goal`;
-
-  let prompt = '', bar = '';
-  const ph = ui.phase;
-  if (ph === 'offPlan') {
-    const p = ui.offPlan, sel = p.players[ui.sel], miss = offMissing(p);
-    prompt = {
-      route: `Tap field to add waypoints for <b>${sel.role}</b>. Tap a player to select.`,
-      pickTarget: 'PASS: tap the receiver.',
-      pickThrow: `PASS: tap a spot on <b>${p.players[p.target]?.role}</b>'s route where the ball arrives.`,
-      pickCarrier: 'HANDOFF: tap the ball carrier.',
-    }[ui.mode];
-    if (ui.msg) prompt += ` <span class="warn">${ui.msg}</span>`;
-    else if (miss.length) prompt += ` <span class="warn">Needs: ${miss.join('; ')}.</span>`;
-    bar += `<div class="row"><span class="lbl">Form</span>${[0, 1, 2].map(i => btn('form', i + 1, { v: i, on: ui.offFormIdx === i })).join('')}</div>`;
-    bar += `<div class="row"><span class="lbl">Player</span>${p.players.map((pl, i) => {
-      const ok = pl.route.length || pl.hold || (i === 0 && p.playType !== 'keep');
-      return btn('sel', `${pl.role}${ok ? ' <span class="ok">✓</span>' : ''}`, { v: i, on: ui.sel === i });
-    }).join('')}</div>`;
-    bar += `<div class="row"><span class="lbl">Play</span>${btn('pass', 'Pass', { on: p.playType === 'pass' })}${btn('handoff', 'Handoff', { on: p.playType === 'handoff' })}${btn('keep', 'QB Keep', { on: p.playType === 'keep' })}</div>`;
-    bar += `<div class="row">${btn('undo', 'Undo')}${btn('stay', 'Stay/Block')}${btn('lock', 'Lock in', { dis: miss.length > 0, cls: 'go' })}</div>`;
-  } else if (ph === 'defPlan') {
-    const p = ui.defPlan, miss = defMissing(p), sel = p.players[ui.sel];
-    prompt = ui.mode === 'path'
-      ? `PATH: tap field to add waypoints for defender <b>${sel.role}</b>.`
-      : `ZONE: touch the zone center for <b>${sel.role}</b> and drag to size it.`;
-    if (miss.length) prompt += ` <span class="warn">Needs: ${miss.join('; ')}.</span>`;
-    bar += `<div class="row"><span class="lbl">Form</span>${[0, 1, 2].map(i => btn('form', i + 1, { v: i, on: ui.defFormIdx === i })).join('')}</div>`;
-    bar += `<div class="row"><span class="lbl">Defender</span>${p.players.map((d, i) =>
-      btn('sel', `${d.role}${d.mode ? ' <span class="ok">' + (d.mode === 'zone' ? 'Z' : '✓') + '</span>' : ''}`, { v: i, on: ui.sel === i })).join('')}</div>`;
-    bar += `<div class="row"><span class="lbl">Type</span>${btn('path', 'Path', { on: ui.mode === 'path' })}${btn('zone', 'Zone', { on: ui.mode === 'zone' })}${btn('undo', 'Undo')}</div>`;
-    bar += `<div class="row">${btn('lock', 'Lock in', { dis: miss.length > 0, cls: 'go' })}</div>`;
+  const ph = ui.phase, off = game.offense;
+  $('s0').textContent = game.score[0]; $('s1').textContent = game.score[1];
+  $('t0').classList.toggle('poss', off === 0); $('t1').classList.toggle('poss', off === 1);
+  $('down').textContent = `${ordinal(game.down)} down · ${PNAME(off)} ball`;
+  const ltg = lineToGain(game.los);
+  $('spot').textContent = `Ball on the ${game.los} · ${ltg - game.los} to ${ltg < CONFIG.field.length ? '1st down' : 'goal'}`;
+  let top = '', bot = '', hint = '', showTl = false;
+  const flash = ui.flash; ui.flash = '';
+  if (ph === 'formOff' || ph === 'formDef') {
+    const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick;
+    hint = `${isOff ? 'OFFENSE' : 'DEFENSE'}: choose a formation. The other side can't see it yet.`;
+    top = `<div class="row">${opts.map((f, i) => btn('form', thumb(f, isOff) + `<span>${f.name}</span>`, { v: i, on: pick === i, cls: 'form' })).join('')}</div>`;
+    bot = `<div class="row">${btn('lockForm', 'Lock formation', { cls: 'go' })}</div>`;
+  } else if (ph === 'planOff') {
+    const p = ui.offPlan, pl = p.players[ui.sel], a = pl.assign, miss = offMissing(p, ui.preview), col = COLORS[off];
+    const isOn = n => a && (a.type === 'block' ? n === 'block' : a.preset === n);
+    let row = `<span class="lbl" style="background:${col}">${pl.role}</span>`;
+    if (ui.sel === 0) row += p.playType === 'keep'
+      ? [['dive', 'Dive'], ['sweepL', '&#8592; Sweep'], ['sweepR', 'Sweep &#8594;']].map(([n, l]) => btn('preset', l, { v: n, on: isOn(n) })).join('')
+      : btn('preset', 'Auto dropback', { v: 'auto', on: !a }) + `<span class="muted" style="flex:1.4">or drag from the QB to roll out</span>`;
+    else row += ROUTES.concat('block').map(n => btn('preset', n[0].toUpperCase() + n.slice(1), { v: n, on: isOn(n) })).join('');
+    top = `<div class="row">${row}</div><div class="row">${['Pass', 'Handoff', 'QB run'].map((l, i) => btn('play', l, { v: i, on: p.playType === ['pass', 'handoff', 'keep'][i] })).join('')}`
+      + (p.playType === 'keep' ? '' : `<span class="sep"></span><span class="muted">to</span>${[1, 2, 3].map(i => btn('ballTo', p.players[i].role, { v: i, on: p.ballTo === i })).join('')}`) + `</div>`;
+    showTl = true;
+    bot = `<div class="row">${btn('undo', 'Undo', { cls: 'sm', dis: !ui.undo.length })}<div id="status" class="${miss.length ? '' : 'ok'}">${miss.length ? 'Left: ' + miss.join(' · ') : 'Ready. Scrub the timeline to check it.'}</div>${btn('lock', 'Lock in', { cls: 'go sm', dis: miss.length > 0 })}</div>`;
+    hint = flash || (ui.sel === 0 ? (p.playType === 'keep' ? 'QB keep: pick a run or drag from the QB to draw it.' : 'QB drops back on his own. Tap A, B or C to give them jobs.')
+      : !a ? `Pick a route for ${pl.role}, drag from ${pl.role} to draw one, or tap a defender to block him.`
+      : a.type === 'block' ? (a.target == null ? `${pl.role} blocks the nearest rusher. Tap a defender to pick one.` : `${pl.role} blocks defender ${DEF_LABELS[a.target]}.`)
+      : miss.length ? `Drag the dots to reshape. Tap ${a.preset !== 'custom' ? 'the same route again to flip it' : 'a preset to replace it'}.`
+      : p.playType === 'pass' ? 'Drag the timeline to see where everyone will be. "Throw here" sets the release.' : 'Drag the timeline to preview the play.');
+  } else if (ph === 'planDef') {
+    const p = ui.defPlan, d = p.players[ui.sel], a = d.assign, miss = defMissing(p), col = COLORS[1 - off];
+    top = `<div class="row"><span class="lbl" style="background:${col}">${d.role}</span>${['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: a && a.type === l.toLowerCase() })).join('')}</div>`;
+    showTl = true;
+    bot = `<div class="row">${btn('undo', 'Undo', { cls: 'sm', dis: !ui.undo.length })}<div id="status" class="${miss.length ? '' : 'ok'}">${miss.length ? 'Left: ' + miss.join(' · ') : 'Ready.'}</div>${btn('lock', 'Lock in', { cls: 'go sm', dis: miss.length > 0 })}</div>`;
+    hint = !a ? `Defender ${d.role}: tap an attacker to cover him, drag on open grass for a zone, or drag from the defender to blitz.`
+      : a.type === 'man' ? `${d.role} shadows ${OFF_LABELS[a.target]}. Tap another attacker to switch.`
+      : a.type === 'zone' ? `${d.role} guards this zone. Drag the middle to move it, the edge to resize.`
+      : `${d.role} rushes the ball${a.pts.length ? ' along this path' : ''}. Drag from the defender to draw a path.`;
   } else if (ph === 'play') {
-    prompt = 'Hut!';
-  } else if (ph === 'result' || ph === 'replay') {
-    prompt = `<b>${ui.resultText}</b>`;
-    bar += `<div class="row">${btn('replay', 'Replay', { dis: ph === 'replay' })}${btn('next', game.winner != null ? 'Final score' : 'Next down', { cls: 'go' })}</div>`;
+    showTl = true;
+    bot = `<div class="row">${btn('replay', 'Replay', { dis: true })}${btn('next', 'Next down', { cls: 'go', dis: true })}</div>`;
+  } else if (ph === 'result') {
+    showTl = true;
+    bot = `<div class="row">${btn('replay', 'Replay')}${btn('next', game.winner != null ? 'Final score' : 'Next down', { cls: 'go' })}</div>`;
   }
-  $('prompt').innerHTML = prompt;
-  $('bar').innerHTML = bar;
-
-  const ov = $('overlay');
-  if (ph === 'handoff') {
-    ov.innerHTML = `<h1>${ui.handoff.title}</h1><p>${ui.handoff.sub}</p>${btn('ready', 'Tap when ready', { cls: 'go' })}`;
-  } else if (ph === 'gameover') {
-    const w = game.winner;
-    ov.innerHTML = `<h1 style="color:var(--p${w})">${PNAME(w)} wins!</h1><p>${game.score[0]} – ${game.score[1]}</p>${btn('newgame', 'New game', { cls: 'go' })}`;
-  } else if (ph === 'title') {
-    ov.innerHTML = `<h1>Backyard Ball</h1><p>2-player pass-and-play. Plan in secret, then watch it unfold. First to ${CONFIG.tdsToWin} TDs.</p>${btn('newgame', 'Start', { cls: 'go' })}`;
-  }
-  ov.classList.toggle('show', ph === 'handoff' || ph === 'gameover' || ph === 'title');
+  $('pTop').innerHTML = top; $('pBot').innerHTML = bot; $('hint').textContent = hint;
+  $('tlWrap').classList.toggle('show', showTl);
+  if (showTl) updateTimeline();
+  const bn = $('banner');
+  if (ph === 'result') bn.innerHTML = `<h2>${ui.result.head}</h2><div>${ui.result.sub}</div><div class="why">${ui.an.text}</div>`;
+  bn.classList.toggle('show', ph === 'result' && !ui.pb.playing);
+  const cvr = $('cover');
+  if (ph === 'cover') cvr.innerHTML = `<h1>${ui.cover.title}</h1><p>${ui.cover.sub}</p>${btn('coverGo', ui.cover.btn, { cls: 'go' })}`;
+  else if (ph === 'over') cvr.innerHTML = `<h1 style="color:${COLORS[game.winner]}">${PNAME(game.winner)} wins!</h1><p>${game.score[0]} – ${game.score[1]}</p>${btn('newgame', 'New game', { cls: 'go' })}`;
+  else if (ph === 'title') cvr.innerHTML = `<h1>Backyard Ball</h1><p>Two players, one phone. Pick a formation, draw up a play in secret, then watch it run. First to ${CONFIG.rules.tdsToWin} touchdowns.</p>${btn('newgame', 'Kick off', { cls: 'go' })}`;
+  cvr.classList.toggle('show', ph === 'cover' || ph === 'over' || ph === 'title');
 }
 
 /* =====================================================================
    Rendering — reads ui/game/frames; never mutates sim state
    ===================================================================== */
-const view = { s: 10, ox: 0, w: 0, h: 0, dpr: 1 };
 function resize() {
   const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
   view.w = r.width; view.h = r.height; view.dpr = dpr;
   cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
-  const W = CONFIG.field.width, m = CONFIG.ui.fieldMargin;
-  view.s = view.w / (W + 2 * m);
-  view.ox = (view.w - W * view.s) / 2;
+  view.s = view.w / (CONFIG.field.width + 2 * CONFIG.ui.margin);
+  view.ox = (view.w - CONFIG.field.width * view.s) / 2;
 }
-new ResizeObserver(resize).observe(document.getElementById('stage'));
-const fx = x => view.ox + x * view.s;
-const fy = y => view.h - (y - ui.cam) * view.s;
-function toField(px, py) { return { x: (px - view.ox) / view.s, y: ui.cam + (view.h - py) / view.s }; }
-
-function camTarget(focusY, frac) {
-  const vh = view.h / view.s, lo = -1.5, hi = FIELD_TOP() + 1.5 - vh;
-  return hi < lo ? (lo + hi) / 2 : clamp(focusY - frac * vh, lo, hi);
+new ResizeObserver(resize).observe($('stage'));
+function camTarget(y, frac) {
+  const vh = view.h / view.s, lo = -9, hi = FIELD_TOP() + 1 - vh;
+  return hi < lo ? (lo + hi) / 2 : clamp(y - frac * vh, lo, hi);
 }
-
-const COLORS = ['#e76f51', '#4ea8de'];
+function frameAt(run, t) {           // interpolate between fixed-step frames
+  const f = t / run.dt, n = run.frames.length - 1, i = clamp(Math.floor(f), 0, n), j = Math.min(i + 1, n), k = clamp(f - i, 0, 1);
+  const A = run.frames[i], B = run.frames[j], L = (a, b) => a.map((e, m) => [lerp(e[0], b[m][0], k), lerp(e[1], b[m][1], k), e[2]]);
+  return { o: L(A.o, B.o), d: L(A.d, B.d), b: [lerp(A.b[0], B.b[0], k), lerp(A.b[1], B.b[1], k), lerp(A.b[2], B.b[2], k), A.b[3]], c: A.c };
+}
 function drawField() {
-  const F = CONFIG.field, W = F.width, s = view.s;
-  ctx.fillStyle = '#1f4d2b'; ctx.fillRect(0, 0, view.w, view.h);
-  for (let y = 0; y < F.length; y += 5) {
-    ctx.fillStyle = (y / 5) % 2 ? '#2f7a40' : '#2b7139';
-    ctx.fillRect(fx(0), fy(y + 5), W * s, 5 * s);
-  }
-  ctx.fillStyle = COLORS[game.offense] + '55';
-  ctx.fillRect(fx(0), fy(FIELD_TOP()), W * s, F.endZone * s);
-  ctx.fillStyle = '#2b7139'; ctx.globalAlpha = 0.6;
-  ctx.fillRect(fx(0), fy(FIELD_TOP()), W * s, F.endZone * s); ctx.globalAlpha = 1;
-  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1;
-  ctx.font = `${Math.round(s * 1.3)}px system-ui`; ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const F = CONFIG.field, W = F.width, s = view.s, top = FIELD_TOP();
+  ctx.fillStyle = '#1b4426'; ctx.fillRect(0, 0, view.w, view.h);
+  for (let y = 0; y < F.length; y += 5) { ctx.fillStyle = (y / 5) % 2 ? '#2f7a40' : '#2b7139'; ctx.fillRect(fx(0), fy(y + 5), W * s, 5 * s + 0.5); }
+  ctx.fillStyle = '#24603180'; ctx.fillRect(fx(0), fy(0), W * s, F.endZone * s);
+  ctx.fillStyle = '#2b7139'; ctx.fillRect(fx(0), fy(top), W * s, F.endZone * s);
+  ctx.fillStyle = COLORS[game.offense] + '40'; ctx.fillRect(fx(0), fy(top), W * s, F.endZone * s);
+  ctx.strokeStyle = 'rgba(255,255,255,.32)'; ctx.lineWidth = 1;
+  ctx.font = `600 ${Math.round(s * 1.25)}px system-ui`; ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (let y = 0; y <= F.length; y += 5) {
     ctx.beginPath(); ctx.moveTo(fx(0), fy(y)); ctx.lineTo(fx(W), fy(y)); ctx.stroke();
-    if (y % 10 === 0 && y > 0 && y < F.length) { ctx.fillText(y, fx(2.2), fy(y)); ctx.fillText(y, fx(W - 2.2), fy(y)); }
+    if (y % 10 === 0 && y > 0 && y < F.length) { ctx.fillText(y, fx(1.6), fy(y + 1.1)); ctx.fillText(y, fx(W - 1.6), fy(y + 1.1)); }
   }
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(fx(0), fy(F.length)); ctx.lineTo(fx(W), fy(F.length)); ctx.stroke();
-  ctx.lineWidth = 2; ctx.strokeRect(fx(0), fy(FIELD_TOP()), W * s, FIELD_TOP() * s);
-  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.font = `bold ${Math.round(s * 1.8)}px system-ui`;
+  ctx.lineWidth = 2; ctx.strokeRect(fx(0), fy(top), W * s, (top + F.endZone) * s);
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.font = `800 ${Math.round(s * 1.7)}px system-ui`;
   ctx.fillText('END ZONE', fx(W / 2), fy(F.length + F.endZone / 2));
-  // line of scrimmage
-  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-  ctx.beginPath(); ctx.moveTo(fx(0), fy(ui.playLos)); ctx.lineTo(fx(W), fy(ui.playLos)); ctx.stroke(); ctx.setLineDash([]);
+  const ltg = lineToGain(ui.los);
+  if (ltg < F.length) { ctx.strokeStyle = '#5ad1ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(fx(0), fy(ltg)); ctx.lineTo(fx(W), fy(ltg)); ctx.stroke();
+    ctx.fillStyle = '#5ad1ff'; ctx.font = '700 11px system-ui'; ctx.textAlign = 'right'; ctx.fillText('1ST DOWN', fx(W) - 4, fy(ltg) - 8); ctx.textAlign = 'center'; }
+  ctx.strokeStyle = '#f2c94c'; ctx.lineWidth = 2; ctx.setLineDash([7, 5]);
+  ctx.beginPath(); ctx.moveTo(fx(0), fy(ui.los)); ctx.lineTo(fx(W), fy(ui.los)); ctx.stroke(); ctx.setLineDash([]);
 }
-
-function drawPath(from, pts, color, width, alpha) {
-  if (!pts.length) return;
-  ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
-  ctx.beginPath(); ctx.moveTo(fx(from.x), fy(from.y));
-  for (const p of pts) ctx.lineTo(fx(p.x), fy(p.y));
-  ctx.stroke();
-  for (const p of pts.slice(0, -1)) { ctx.beginPath(); ctx.arc(fx(p.x), fy(p.y), width + 1, 0, 7); ctx.fill(); }
-  const a = pts.length > 1 ? pts[pts.length - 2] : from, b = pts[pts.length - 1];
-  const ang = Math.atan2(-(b.y - a.y), b.x - a.x), L = 9;
-  ctx.beginPath(); ctx.moveTo(fx(b.x), fy(b.y));
-  ctx.lineTo(fx(b.x) - L * Math.cos(ang - 0.5), fy(b.y) - L * Math.sin(ang - 0.5));
-  ctx.lineTo(fx(b.x) - L * Math.cos(ang + 0.5), fy(b.y) - L * Math.sin(ang + 0.5));
-  ctx.closePath(); ctx.fill();
+function stroke(pts, color, w, alpha = 1, dash) {
+  if (pts.length < 2) return;
+  ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineJoin = ctx.lineCap = 'round'; if (dash) ctx.setLineDash(dash);
+  ctx.beginPath(); ctx.moveTo(fx(pts[0].x), fy(pts[0].y)); for (let i = 1; i < pts.length; i++) ctx.lineTo(fx(pts[i].x), fy(pts[i].y)); ctx.stroke();
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+}
+function arrow(a, b, color, alpha = 1, bar = false) {
+  const ang = Math.atan2(fy(b.y) - fy(a.y), fx(b.x) - fx(a.x)), X = fx(b.x), Y = fy(b.y), L = 10;
+  ctx.globalAlpha = alpha; ctx.fillStyle = ctx.strokeStyle = color;
+  if (bar) { ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(X - Math.sin(ang) * 8, Y + Math.cos(ang) * 8); ctx.lineTo(X + Math.sin(ang) * 8, Y - Math.cos(ang) * 8); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.moveTo(X + Math.cos(ang) * 4, Y + Math.sin(ang) * 4); ctx.lineTo(X - L * Math.cos(ang - 0.5), Y - L * Math.sin(ang - 0.5)); ctx.lineTo(X - L * Math.cos(ang + 0.5), Y - L * Math.sin(ang + 0.5)); ctx.closePath(); ctx.fill(); }
   ctx.globalAlpha = 1;
 }
-function drawZone(z, color, alpha) {
-  ctx.globalAlpha = alpha; ctx.fillStyle = color + '33'; ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
-  ctx.beginPath(); ctx.arc(fx(z.x), fy(z.y), z.r * view.s, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
-  ctx.globalAlpha = 1;
-}
-function drawX(p, color, alpha) {
-  const r = 7; ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(fx(p.x) - r, fy(p.y) - r); ctx.lineTo(fx(p.x) + r, fy(p.y) + r);
-  ctx.moveTo(fx(p.x) + r, fy(p.y) - r); ctx.lineTo(fx(p.x) - r, fy(p.y) + r); ctx.stroke(); ctx.globalAlpha = 1;
-}
-function drawPlayer(x, y, color, label, { sel, dim, state, ring } = {}) {
-  const r = CONFIG.playerRadius * view.s * 1.25, X = fx(x), Y = fy(y);
-  ctx.globalAlpha = dim ? 0.55 : 1;
-  if (sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X, Y, r + 5, 0, 7); ctx.stroke(); }
-  if (ring) { ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X, Y, r + 3, 0, 7); ctx.stroke(); }
+function dot(p, r, fill, strokeC) { ctx.beginPath(); ctx.arc(fx(p.x), fy(p.y), r, 0, 7); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (strokeC) { ctx.strokeStyle = strokeC; ctx.lineWidth = 2; ctx.stroke(); } }
+function drawPlayer(x, y, color, label, o = {}) {
+  const r = 0.85 * view.s, X = fx(x), Y = fy(y);
+  ctx.globalAlpha = o.ghost ? 0.45 : o.dim ? 0.6 : 1;
+  if (o.sel) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(X, Y, r + 5, 0, 7); ctx.stroke(); }
+  if (o.need) { ctx.strokeStyle = '#f2c94c'; ctx.lineWidth = 2.5; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(X, Y, r + 5 + 2 * Math.sin(performance.now() / 180), 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   ctx.fillStyle = color; ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fill();
-  ctx.strokeStyle = state === 1 ? '#fff' : state === 2 ? '#ffd166' : 'rgba(0,0,0,.5)'; ctx.lineWidth = state ? 3 : 1.5; ctx.stroke();
-  ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(r * 0.95)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.strokeStyle = o.state === 2 ? '#fff' : 'rgba(0,0,0,.55)'; ctx.lineWidth = o.state === 2 ? 3 : 1.5; if (o.ghost) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+  if (o.state === 1) { ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.round(r * (label.length > 1 ? 0.85 : 1.05))}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(label, X, Y + 1);
+  if (o.need) { ctx.fillStyle = '#f2c94c'; ctx.font = '800 13px system-ui'; ctx.fillText('?', X + r + 4, Y - r - 2); }
   ctx.globalAlpha = 1;
 }
-function drawBall(x, y, h = 0) {
-  const k = 1 + h * 0.8, X = fx(x) + 6, Y = fy(y) - 6 - h * 10;
-  if (h > 0) { ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(fx(x), fy(y), 4, 2, 0, 0, 7); ctx.fill(); }
-  ctx.fillStyle = '#8b4a1c'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.ellipse(h > 0 ? fx(x) : X, h > 0 ? fy(y) - h * 10 : Y, 5 * k, 3.2 * k, -0.5, 0, 7); ctx.fill(); ctx.stroke();
+function drawBall(x, y, h = 1, alpha = 1) {
+  const k = 0.8 + h * 0.22, X = fx(x) + (h <= 1.2 ? 7 : 0), Y = fy(y) - h * view.s * 0.55;
+  ctx.globalAlpha = alpha * 0.35; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(fx(x) + (h <= 1.2 ? 7 : 0), fy(y), 5, 2.5, 0, 0, 7); ctx.fill();
+  ctx.globalAlpha = alpha; ctx.fillStyle = '#9a5220'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.ellipse(X, Y, 6 * k, 3.8 * k, -0.6, 0, 7); ctx.fill(); ctx.stroke(); ctx.globalAlpha = 1;
 }
-
-function drawOffPlan(p, color, alpha, showSel) {
+function drawOffPlan(p, edit) {
   p.players.forEach((pl, i) => {
-    drawPath(pl, pl.route, color === '#fff' ? '#fff' : '#fff', showSel && ui.sel === i ? 3.5 : 2, alpha * (showSel && ui.sel !== i ? 0.6 : 1));
+    const a = pl.assign, sel = edit && ui.sel === i, al = edit ? (sel ? 1 : 0.7) : 0.3;
+    if (!a) return;
+    if (a.type === 'route') {
+      const pts = resolveRoute(pl, a);
+      stroke(pts, '#fff', sel ? 4 : 2.5, al); arrow(pts[pts.length - 2], pts[pts.length - 1], '#fff', al);
+      if (edit) a.pts.forEach((q, k) => dot(q, k === a.pts.length - 1 ? (sel ? 9 : 6) : (sel ? 6 : 4), sel ? '#fff' : 'rgba(255,255,255,.75)', 'rgba(0,0,0,.5)'));
+    } else if (a.type === 'block') {
+      if (a.target != null && ui.defPlan) { const d = ui.defPlan.players[a.target]; stroke([pl, d], '#fff', sel ? 4 : 2.5, al); arrow(pl, d, '#fff', al, true); }
+      else { ctx.globalAlpha = al; ctx.strokeStyle = '#fff'; ctx.lineWidth = sel ? 4 : 3; ctx.beginPath(); ctx.arc(fx(pl.x), fy(pl.y), view.s * 1.5, -Math.PI * 0.8, -Math.PI * 0.2); ctx.stroke(); ctx.globalAlpha = 1; }
+    }
   });
-  if (p.playType === 'pass' && p.target > 0 && p.throwPoint) {
-    const qb = p.players[0];
-    ctx.globalAlpha = alpha; ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
-    ctx.beginPath(); ctx.moveTo(fx(qb.x), fy(qb.y)); ctx.lineTo(fx(p.throwPoint.x), fy(p.throwPoint.y)); ctx.stroke(); ctx.setLineDash([]);
-    drawX(p.throwPoint, '#ffd166', alpha);
-  }
 }
-function drawDefPlan(p, color, alpha, showSel) {
+function drawDefPlan(p, edit) {
+  const col = COLORS[1 - game.offense];
   p.players.forEach((d, i) => {
-    const a = alpha * (showSel && ui.sel !== i ? 0.6 : 1);
-    if (d.mode === 'zone' && d.zone) drawZone(d.zone, color, a);
-    if (d.mode === 'path') drawPath(d, d.path, color, showSel && ui.sel === i ? 3.5 : 2, a);
+    const a = d.assign, sel = edit && ui.sel === i, al = edit ? (sel ? 1 : 0.65) : 0.3;
+    if (!a) return;
+    if (a.type === 'zone') {
+      ctx.globalAlpha = al; ctx.fillStyle = col + '2e'; ctx.strokeStyle = col; ctx.lineWidth = sel ? 3 : 2; ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.arc(fx(a.x), fy(a.y), a.r * view.s, 0, 7); ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      if (edit) stroke([d, a], col, 1.5, al * 0.7, [3, 4]);
+      if (sel) { dot(a, 6, '#fff', 'rgba(0,0,0,.5)'); dot({ x: a.x + a.r * 0.707, y: a.y - a.r * 0.707 }, 7, '#fff', 'rgba(0,0,0,.5)'); }
+    } else if (a.type === 'man') {
+      const o = ui.offPlan.players[a.target];
+      stroke([d, o], col, sel ? 3.5 : 2.5, al, [2, 6]); ctx.globalAlpha = al; dot(o, view.s * 0.85 + 6, null, col); ctx.globalAlpha = 1;
+    } else if (a.type === 'blitz') {
+      const pts = a.pts.length ? resolveRoute(d, a) : [d, ui.offPlan.players[0]];
+      stroke(pts, '#ff5a5a', sel ? 4 : 2.5, al, a.pts.length ? null : [8, 6]); arrow(pts[pts.length - 2], pts[pts.length - 1], '#ff5a5a', al);
+      if (edit) a.pts.forEach((q, k) => dot(q, sel ? (k === a.pts.length - 1 ? 9 : 6) : 4, sel ? '#fff' : 'rgba(255,255,255,.75)', 'rgba(0,0,0,.5)'));
+    }
   });
 }
-
 function draw() {
   ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-  const offC = COLORS[game.offense], defC = COLORS[1 - game.offense];
-  const ph = ui.phase;
-  if (ph === 'title' || ph === 'gameover') { ctx.fillStyle = '#0b130d'; ctx.fillRect(0, 0, view.w, view.h); return; }
-  if (ph === 'handoff' && !ui.sim) { /* hidden by overlay anyway */ }
+  const ph = ui.phase, offC = COLORS[game.offense], defC = COLORS[1 - game.offense];
+  if (ph === 'title' || ph === 'over' || ph === 'cover') { ctx.fillStyle = '#0b130d'; ctx.fillRect(0, 0, view.w, view.h); return; }
   drawField();
-  const live = ui.sim && (ph === 'play' || ph === 'result' || ph === 'replay' || (ph === 'handoff' && ui.sim));
-  if (ph === 'offPlan') {
-    drawOffPlan(ui.offPlan, offC, 1, true);
-    const p = ui.offPlan;
-    p.players.forEach((pl, i) => {
-      drawPlayer(pl.x, pl.y, offC, pl.role, { sel: ui.sel === i, ring: i === p.target });
-      if (pl.hold) { ctx.fillStyle = '#fff'; ctx.font = '10px system-ui'; ctx.fillText('STAY', fx(pl.x), fy(pl.y) + 18); }
-    });
-    const carrier = p.playType === 'keep' ? 0 : p.playType === 'handoff' ? p.carrier : 0;
-    if (carrier >= 0) drawBall(p.players[carrier].x, p.players[carrier].y);
-  } else if (ph === 'defPlan') {
-    ui.offPlan.players.forEach(pl => drawPlayer(pl.x, pl.y, offC, pl.role, { dim: true }));
-    drawDefPlan(ui.defPlan, defC, 1, true);
-    ui.defPlan.players.forEach((d, i) => drawPlayer(d.x, d.y, defC, d.role, { sel: ui.sel === i }));
-  } else if (live) {
-    drawDefPlan(ui.defPlan, defC, 0.25, false);
-    drawOffPlan(ui.offPlan, offC, 0.25, false);
-    const f = ui.sim.frames[clamp(ui.frameIdx, 0, ui.sim.frames.length - 1)];
+  if (ph === 'formOff') ui.offForms[ui.offPick].pts.forEach((p, i) => drawPlayer(p.x, p.y, offC, OFF_LABELS[i]));
+  else if (ph === 'formDef') ui.defForms[ui.defPick].pts.forEach((p, i) => drawPlayer(p.x, p.y, defC, DEF_LABELS[i]));
+  else if (ph === 'planOff' || ph === 'planDef') {
+    const off = ph === 'planOff', g = ui.ptr, pv = ui.preview;
+    if (off) {
+      const p = ui.offPlan;
+      ui.defPlan.players.forEach(d => drawPlayer(d.x, d.y, defC, d.role, { dim: true }));
+      drawOffPlan(p, true);
+      const th = pv && pv.events.find(e => e.type === 'throw'), ca = pv && pv.events.find(e => e.type === 'catch');
+      if (th) { const q = frameAt(pv, th.t).o[0], L = { x: th.x, y: th.y }; stroke([{ x: q[0], y: q[1] }, L], '#f2c94c', 2, 0.9, [4, 5]); dot(L, 6, '#f2c94c', '#000');
+        if (ca) { ctx.fillStyle = '#f2c94c'; ctx.font = '700 11px system-ui'; ctx.textAlign = 'left'; ctx.fillText(`catch ${ca.t.toFixed(1)}s`, fx(L.x) + 10, fy(L.y)); } }
+      p.players.forEach((pl, i) => drawPlayer(pl.x, pl.y, offC, pl.role, { sel: ui.sel === i, need: i > 0 && !pl.assign }));
+      const bi = p.playType === 'keep' ? 0 : p.ballTo; if (bi >= 0 && p.playType !== 'pass') drawBall(p.players[bi].x, p.players[bi].y); else drawBall(p.players[0].x, p.players[0].y);
+    } else {
+      ui.offPlan.players.forEach(pl => drawPlayer(pl.x, pl.y, offC, pl.role, { dim: true }));
+      drawDefPlan(ui.defPlan, true);
+      ui.defPlan.players.forEach((d, i) => drawPlayer(d.x, d.y, defC, d.role, { sel: ui.sel === i, need: !d.assign }));
+    }
+    if (g && g.kind === 'draw' && g.moved && g.pts.length) stroke([curPlan().players[g.pi], ...g.pts], '#fff', 3, 0.9);
+    if (pv && ui.scrub > 0.03) {       // ghosts: where my players are at the scrubbed time
+      const f = frameAt(pv, Math.min(ui.scrub, pv.dur));
+      (off ? f.o : f.d).forEach((e, i) => drawPlayer(e[0], e[1], off ? offC : defC, (off ? OFF_LABELS : DEF_LABELS)[i], { ghost: true }));
+      if (off) drawBall(f.b[0], f.b[1], f.b[2], 0.9);
+    }
+  } else if (ui.run) {
+    const run = ui.run, pb = ui.pb, f = frameAt(run, pb.t), review = ph === 'result';
+    drawDefPlan(ui.defPlan, false);
+    if (review) {                      // path overlays: where everyone actually went
+      const n = clamp(Math.floor(pb.t / run.dt), 0, run.frames.length - 1), trail = (key, i) => { const pts = []; for (let k = 0; k <= n; k += 3) pts.push({ x: run.frames[k][key][i][0], y: run.frames[k][key][i][1] }); pts.push({ x: f[key][i][0], y: f[key][i][1] }); return pts; };
+      f.d.forEach((_, i) => stroke(trail('d', i), defC, 2.5, 0.55));
+      f.o.forEach((_, i) => stroke(trail('o', i), offC, 2.5, 0.7));
+    } else drawOffPlan(ui.offPlan, false);
     f.d.forEach((e, i) => drawPlayer(e[0], e[1], defC, DEF_LABELS[i], { state: e[2] }));
-    f.o.forEach((e, i) => drawPlayer(e[0], e[1], offC, OFF_LABELS[i], { state: e[2], ring: f.c === i }));
+    f.o.forEach((e, i) => drawPlayer(e[0], e[1], offC, OFF_LABELS[i], { state: e[2], sel: f.c === i }));
     drawBall(f.b[0], f.b[1], f.b[2]);
+    const an = ui.an, near = an && (pb.hold > 0 || (review && Math.abs(pb.t - an.t) < 0.12));
+    if (near && an.focus.length) {     // decisive moment highlight
+      const pos = an.focus.map(([k, i]) => ({ x: f[k][i][0], y: f[k][i][1] })), pulse = 4 + 3 * Math.sin(performance.now() / 120);
+      if (pos.length > 1) stroke(pos, '#f2c94c', 2.5, 1, [5, 4]);
+      pos.forEach(q => { ctx.strokeStyle = '#f2c94c'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(fx(q.x), fy(q.y), view.s * 0.85 + 6 + pulse, 0, 7); ctx.stroke(); });
+    }
+    const co = $('callout'); if (near !== ui.calloutOn) { ui.calloutOn = near; co.classList.toggle('show', !!near); if (near) co.textContent = an.text; }
   }
+  if (ph !== 'play' && ph !== 'result' && ui.calloutOn) { ui.calloutOn = false; $('callout').classList.remove('show'); }
 }
 
-/* ---------- Main loop ---------- */
-let last = performance.now(), acc = 0;
+/* ---------- playback: interpolated, slow-mo around the big moments ---------- */
+const SND = { throw: 'throw', catch: 'catch', handoff: 'handoff', engage: 'block', tip: 'tip', brokenTackle: 'block', tackle: 'tackle', sack: 'sack', td: 'td', int: 'int', breakup: 'tip' };
+function timeScale(run, t) {
+  const F = CONFIG.fx;
+  for (const e of run.events) if ((e.type === 'catch' || e.type === 'int' || e.type === 'tip' || e.type === 'breakup') && t > e.t - F.slowPre && t < e.t + F.slowPost) return F.slowmo;
+  return t > run.dur - 0.3 ? F.slowmo : 1;
+}
+function tickPlayback(dtR) {
+  const pb = ui.pb, run = ui.run; if (!pb || !run) return;
+  if (pb.playing) {
+    if (pb.hold > 0) pb.hold -= dtR;
+    else {
+      const t0 = pb.t; let t1 = t0 + dtR * timeScale(run, t0);
+      if (!pb.didHold && ui.an && t0 < ui.an.t && t1 >= ui.an.t) { t1 = ui.an.t; pb.hold = CONFIG.fx.decisiveHold; pb.didHold = true; }
+      for (const e of run.events) if (e.t > t0 && e.t <= t1 && SND[e.type]) SFX.play(SND[e.type]);
+      if (t1 >= run.dur) { t1 = run.dur; pb.playing = false; const ty = run.result.type; if (ty === 'incomplete') SFX.play('incomplete'); else if (ty !== 'td' && ty !== 'int') SFX.play('whistle'); }
+      pb.t = t1;
+    }
+    updateTimeline();
+    if (!pb.playing && ui.phase === 'result') $('banner').classList.add('show');
+  } else if (ui.phase === 'play' && (ui.endWait -= dtR) <= 0) finishPlay();
+}
+let last = performance.now();
 function loop(now) {
   const dtR = Math.min(0.1, (now - last) / 1000); last = now;
   const ph = ui.phase;
-  let focus = ui.playLos ?? CONFIG.field.startYard, frac = 0.3;
-  if (ph === 'play') {
-    acc += dtR;
-    while (acc >= CONFIG.dt && !ui.sim.done) { stepSim(ui.sim, CONFIG.dt); acc -= CONFIG.dt; }
-    ui.frameIdx = ui.sim.frames.length - 1;
-    if (ui.sim.done && (ui.endHold += dtR) > CONFIG.endPause) finishPlay();
-  } else if (ph === 'replay') {
-    ui.replayT += dtR;
-    const n = ui.sim.frames.length;
-    ui.frameIdx = Math.min(n - 1, Math.floor(ui.replayT / CONFIG.dt));
-    if (ui.replayT > n * CONFIG.dt + CONFIG.endPause) { ui.phase = 'result'; updateUI(); }
-  }
-  if (ui.sim && (ph === 'play' || ph === 'replay' || ph === 'result')) {
-    const f = ui.sim.frames[clamp(ui.frameIdx, 0, ui.sim.frames.length - 1)];
-    focus = f.b[1]; frac = 0.4;
+  let focus = ui.los, frac = 0.3;
+  if (ph === 'play' || ph === 'result') { tickPlayback(dtR); focus = frameAt(ui.run, ui.pb.t).b[1]; frac = 0.42; }
+  else if (ph === 'formDef') frac = 0.2;
+  else if ((ph === 'planOff' || ph === 'planDef') && ui.pvPlay && ui.preview) {
+    const end = Math.min(CONFIG.sim.timelineMax, ui.preview.dur);
+    ui.scrub = Math.min(end, ui.scrub + dtR); if (ui.scrub >= end) ui.pvPlay = false; updateTimeline();
   }
   const tgt = camTarget(focus, frac);
-  ui.cam += (tgt - ui.cam) * Math.min(1, dtR * 5);
+  ui.cam += (tgt - ui.cam) * Math.min(1, dtR * 6);
   draw();
   requestAnimationFrame(loop);
 }
-
-newGame();
-resize();
-ui.cam = camTarget(CONFIG.field.startYard, 0.3);
-updateUI();
-requestAnimationFrame(loop);
-// exposed for debugging / future AI hooks
-window.BB = { CONFIG, game, ui, createSim, stepSim, actions };
+newGame(); resize(); ui.cam = camTarget(ui.los, 0.3); updateUI(); requestAnimationFrame(loop);
+})();
 </script>
 </body>
 </html>
