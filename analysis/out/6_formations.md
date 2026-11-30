@@ -1,38 +1,35 @@
-## 6. Formation value
+## Formation value after the rebuild (adjusted yards per play; interception = -15)
 
-### Offensive formations (each vs all 10 defensive formations and all 10 calls)
+### Offensive formations
 
-| Formation | Equilibrium value | Equilibrium offense | Best play on average (yards) | Avg yards, all plays | Plays it cannot run |
-| --- | --- | --- | --- | --- | --- |
-| Spread | 30 | flat 40%, maxProtect 28%, deepShot 22%, slantFlat 11% | deepShot (12.6) | 7.7 | dive, sweep, draw |
-| Trips | 36 | deepShot 100% | deepShot (22.2) | 8.4 | dive, sweep, draw |
-| Bunch | 32 | deepShot 83%, maxProtect 17% | deepShot (15.3) | 7.6 | dive, sweep, draw |
-| Backfield | 29 | sweep 40%, qbDive 34%, flat 21% | slants (8.4) | 5.3 | - |
-| Twin backs | 31 | deepShot 63%, flat 37% | deepShot (11.2) | 5.6 | - |
-| Wall | 32 | deepShot 100% | deepShot (15.9) | 5.8 | - |
-| Stack | 29 | deepShot 71%, curlFlat 29% | deepShot (8.9) | 5.7 | dive, sweep, draw |
-| Twins | 29 | goCurl 67%, flat 16%, outs 16% | deepShot (13.7) | 7.3 | dive, sweep, draw |
-| I-back | 29 | outs 50%, maxProtect 28% | mesh (6.6) | 3.8 | - |
-| Tight | 29 | flat 29%, outs 28%, slantFlat 27% | slantFlat (10.5) | 4.9 | - |
-
-### Defensive formations (each vs all 10 offensive formations and all 14 plays)
-
-| Formation | Equilibrium value | Equilibrium defense | Stingiest call on average (yards) | Avg yards allowed, all calls |
+| Formation | Equilibrium value | Equilibrium offense (calls at 10%+) | Best play on average | Cannot run |
 | --- | --- | --- | --- | --- |
-| Box | 32 | manSpy 94% | manBlitz (2.2) | 6.1 |
-| Press | 29 | manFree 77%, manSpy 12%, manBlitz 10% | manBlitz (-2.1) | 4.5 |
-| Deep shell | 30 | manFree 98% | manBlitz (2.4) | 5.5 |
-| Diamond | 31 | manFree 68%, manBlitz 32% | manBlitz (0.5) | 5.4 |
-| Blitz look | 30 | manBlitz 72%, manFree 28% | manBlitz (-0.7) | 5.5 |
-| Umbrella | 30 | manSpy 76%, prevent 19% | manBlitz (1.3) | 5.9 |
-| Spread | 29 | manBlitz 51%, prevent 19%, manFree 16%, manSpy 14% | manBlitz (-0.8) | 5.0 |
-| Tight | 31 | manBlitz 99% | manSpy (-0.4) | 5.9 |
-| Overload | 31 | manSpy 39%, manFree 34%, cover2 22% | manBlitz (2.0) | 6.3 |
-| Prevent | 31 | manFree 100% | manBlitz (4.3) | 6.2 |
+| Spread | 7.6 | flat 58%, goCurl 34% | goCurl (17.6) | dive, sweep, draw |
+| Trips | 8.5 | outs 42%, qbDive 21%, flat 19%, goCurl 18% | goCurl (15.5) | dive, sweep, draw |
+| Bunch | 7.7 | curlFlat 71%, slantFlat 19% | goCurl (15.7) | dive, sweep, draw |
+| Backfield | 5.0 | mesh 44%, slantFlat 40% | goCurl (11.1) | - |
+| Twin backs | 4.7 | mesh 41%, qbDive 32%, maxProtect 17% | goCurl (10.9) | - |
+| Wall | 8.0 | qbDive 78%, goCurl 22% | goCurl (13.1) | - |
+| Stack | 4.1 | slants 51%, slantFlat 24%, maxProtect 13% | outs (11.5) | dive, sweep, draw |
+| Twins | 7.9 | qbDive 67%, goCurl 22%, outs 11% | goCurl (19.0) | dive, sweep, draw |
+| I-back | 3.9 | mesh 63%, qbSweep 14% | goCurl (8.6) | - |
+| Tight | 8.1 | goCurl 45%, qbDive 41%, slantFlat 11% | goCurl (14.1) | - |
 
-### Does the formation change which plans work?
-- Distinct "best play" across the 10 offensive formations: 4 (deepShot, slants, mesh, slantFlat). Distinct stingiest call across the 10 defensive formations: 2 (manBlitz, manSpy).
-- Rank correlation of play quality between two offensive formations: mean 0.61 (min 0.05). Between two defensive formations (call quality): mean 0.82 (min 0.59). 1.00 would mean the formation never changes the ranking.
-- Same play vs same call, best formation minus worst formation: offense 8.3 yd on average, defense 7.1 yd.
-- Formation pairing alone (averaging over every play and call): 2.0 to 9.5 yd/play.
-- Share of the variance in expected yards: offensive play 8%, defensive call 28%, play x call interaction 22%, offensive formation 2%, defensive formation 0%, formation x play 3%, def formation x call 3%, formation x formation 0%.
+### Defensive formations
+
+| Formation | Equilibrium value | Equilibrium defense (calls at 10%+) | Stingiest call on average |
+| --- | --- | --- | --- |
+| Box | 6.7 | cover3 57%, manBlitz 31% | manBlitz (4.2) |
+| Press | 6.8 | zoneBlitz 95% | blitz2 (3.2) |
+| Deep shell | 7.2 | cover3 80%, zoneBlitz 15% | zoneBlitz (4.0) |
+| Diamond | 6.8 | cover3 58%, zoneBlitz 23%, cover2 18% | zoneBlitz (3.2) |
+| Blitz look | 5.9 | zoneBlitz 60%, blitz2 18%, manBlitz 13% | blitz2 (2.7) |
+| Umbrella | 6.3 | zoneBlitz 81%, blitz2 19% | zoneBlitz (4.3) |
+| Spread | 6.2 | zoneBlitz 82%, manBlitz 15% | blitz2 (3.6) |
+| Tight | 6.7 | zoneBlitz 73%, manBlitz 23% | manBlitz (3.6) |
+| Overload | 6.7 | cover2 40%, blitz2 34%, manBlitz 17% | blitz2 (3.9) |
+| Prevent | 8.0 | cover3 69%, zoneBlitz 19% | zoneBlitz (5.3) |
+
+- Distinct best play across the 10 offensive formations: 2 (goCurl, outs). Distinct stingiest call across the 10 defensive formations: 3 (manBlitz, blitz2, zoneBlitz).
+- Rank correlation of play quality between two offensive formations: mean 0.57; of call quality between two defensive formations: mean 0.66 (1.00 = the formation never changes the ranking).
+- Same play vs same call, best formation minus worst: offense 8.8 yd, defense 7.7 yd.

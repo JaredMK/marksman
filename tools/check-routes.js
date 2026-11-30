@@ -30,13 +30,13 @@ function distToPath(pts, q) {          // shortest distance from q to a polyline
   return best;
 }
 let fail = 0;
-function check(label, side, i, pl, a, tMax) {
+function check(label, side, i, pl, a, tMax, minMove = 3) {
   // the sim follows the smoothed curve; compare against the drawn control polyline with a little slack for corner rounding
   const pts = [{ x: pl.x, y: pl.y }, ...a.pts], n = Math.min(run.frames.length - 1, Math.round(tMax * 60));
   let maxOff = 0, line = [];
   for (let k = 0; k <= n; k++) { const e = run.frames[k][side][i], q = { x: e[0], y: e[1] }; maxOff = Math.max(maxOff, distToPath(pts, q)); if (k % 30 === 0) line.push(`${(k / 60).toFixed(1)}s (${q.x.toFixed(1)},${q.y.toFixed(1)})`); }
   const e0 = run.frames[0][side][i], e1 = run.frames[n][side][i], moved = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]);
-  const ok = moved > 3 && maxOff < 1.6;
+  const ok = moved > minMove && maxOff < 1.6;
   if (!ok) fail++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(30)} moved ${moved.toFixed(1)} yd, max ${maxOff.toFixed(2)} yd off its drawn path`);
   console.log('     ' + line.join('  '));
@@ -46,7 +46,7 @@ check(`${P[1].role} post (preset)`, 'o', 1, P[1], P[1].assign, tEnd);
 check(`${P[2].role} freehand, hooks at start`, 'o', 2, P[2], P[2].assign, tEnd);
 check(`${P[3].role} out (flipped preset)`, 'o', 3, P[3], P[3].assign, tEnd);
 const tBlitz = (run.events.find(e => e.type === 'tackle' || e.type === 'sack') || { t: tEnd }).t;
-check(`${D[0].role} drawn blitz path`, 'd', 0, D[0], D[0].assign, Math.min(tBlitz, 0.9));
+check(`${D[0].role} drawn blitz path`, 'd', 0, D[0], D[0].assign, Math.min(tBlitz, 0.9), 1.5);     // the QB keeper meets him at the line, so the play is short: he only has to be on his path
 // block assignment: an offensive player told to block engages someone
 const blk = B.makeOffPlan(B.placeForm(B.OFF_FORMS[5], los, false)), BP = blk.players;      // Wall
 BP[1].assign = { type: 'block', target: 0 }; BP[2].assign = { type: 'block', target: null }; BP[3].assign = B.presetRoute('go', BP[3], los);

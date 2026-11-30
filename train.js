@@ -144,7 +144,7 @@ async function main() {
       merge(T, batches, 0.8); total += plays * workers;
       policy = exportPolicy(T, NO, ND, total);
       const top = (q, plays, sign) => q.map((v, i) => [v, plays[i].id]).sort((a, b) => sign * (b[0] - a[0])).slice(0, 3).map(x => x[1] + ' ' + x[0]).join(', ');
-      console.log(`gen ${g + 1}/${gens}  explore ${eps.toFixed(2)}  drive TD rate ${policy.V.aL1}%  best offense: ${top(policy.offAll, A.OFF_PLAYS, 1)}  best defense: ${top(policy.defAll, A.DEF_PLAYS, -1)}`);
+      console.log(`gen ${g + 1}/${gens}  explore ${eps.toFixed(2)}  drive TD rate ${policy.V[A.vKey(B.CONFIG.field.startYard, 1)]}%  best offense: ${top(policy.offAll, A.OFF_PLAYS, 1)}  best defense: ${top(policy.defAll, A.DEF_PLAYS, -1)}`);
     }
     const html = fs.readFileSync(FILE, 'utf8'), json = JSON.stringify(policy);
     fs.writeFileSync(FILE, html.replace(/\/\*POLICY_START\*\/[\s\S]*?\/\*POLICY_END\*\//, () => '/*POLICY_START*/' + json + '/*POLICY_END*/'));

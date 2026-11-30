@@ -160,46 +160,64 @@ const CONFIG = {
   field: { width: 26, length: 60, endZone: 8, startYard: 20, minLos: 5 },
   rules: { downs: 4, tdsToWin: 3, firstDownAt: 40 },   // crossing firstDownAt earns a fresh set of downs (null = score-or-bust)
   sim:   { dt: 1 / 60, maxTime: 10, timelineMax: 4 },
-  speed: { qb: 6.6, off: 7.6, def: 7.6, carrierMult: 0.92, backpedal: 0.68 },
-  accel: { qb: 12, off: 15, def: 14 },
+  speed: { qb: 6.6, off: 7.6, def: 7.8, carrierMult: 0.9, backpedal: 0.68 },      // defenders are a touch quicker than the men they chase, and carrying the ball costs a step: without dice that is what stops every catch turning into a long gain
+  accel: { qb: 12, off: 15, def: 17 },
   move:  { radius: 0.5, lookahead: 0.9, searchAhead: 2.5, cornerMin: 0.25, sameTeamSpace: 1.0 },
   qb: {
     dropback: 2.5, pressureRadius: 2.4,
     holdAuto: 1.1, holdMin: 0.5, holdMax: 3,       // seconds before the QB starts looking to throw (Auto, and the range of the timeline's throw marker)
     readTime: 0.6, readMin: 0.15,                  // how long he stays on each read, and the soonest he can pull the trigger on one
-    cycles: 1,                                     // times he works through his reads before he tucks it and runs (reads 2 and 3 are optional)
-    giveUp: 4.5, forceIt: 0.75,                    // hard limit on looking; under pressure he accepts a tighter window
+    cycles: 3, pocket: 5,                          // after his last read he settles for a tight window or runs, unless nobody free is within `pocket` yards: then he goes through them again (at most `cycles` trips). Reads 2 and 3 are optional.
+    giveUp: 4.5,                                   // hard limit on looking
+    // No dice anywhere: the QB works out the window. "Window" = yards his man will have on the nearest defender when the ball comes down.
+    throwMargin: 1.9, marginPerYd: 0.008,           // a clean look: he throws as soon as a read has this much, plus marginPerYd for every yard the ball has to travel (a long ball needs a bigger window)
+    tightMargin: 0.9,                              // out of clean looks, the tightest window he will still try before he tucks it and runs
+    hurryDelay: 0.12, hurryFloor: -0.4,            // a free rusher inside pressureRadius: after this beat he gets rid of it to his best read, unless even that is this far underwater (then he eats it)
     scramble: { lanes: 9, ahead: 4, sideCost: 0.25, engaged: 1.6 },   // the lane he runs for: most room this far past the line, less a cost per yard sideways (blocked defenders count as farther away)
-    openSep: 2.3, openPerYd: 0.045, spotFrac: 1.0, // "open" = this much air around the receiver (more on longer throws) and nobody sitting on the landing spot
   },
-  rush: { greenDog: 0.9, count: 2.6, every: 1.0 }, // a man defender whose man stays in to block comes after this long; on the "Mississippi" count the closest free defender comes too
+  rush: { greenDog: 1.6, count: 3.0, every: 1.0,   // a man defender whose man stays in to block comes after this long; on the "Mississippi" count the closest free defender comes too
+          home: 1.9, creep: 0.3 },                 // a called blitz is timed: unblocked, the rusher reaches the QB at `home` seconds (never slower than `creep` of his speed on the way)
   handoff: { time: 0.2, range: 5, window: 1.6, pitchSpeed: 18 },   // the exchange can happen from time until window; if the carrier isn't in range by then, the QB keeps it
   pass: {
-    speed: 21, lob: 0.0014, minFlight: 0.3,  // flight time = d/speed + lob*d² — deep balls hang
+    speed: 32, lob: 0.0004, minFlight: 0.25, // flight time = d/speed + lob*d² — deep balls hang. Quick enough that a window is decided by separation at the throw, not by a foot race during the flight
+    armRange: 24, hang: 0.02,              // past the QB's arm range (scaled by his arm stat) every extra yard hangs this much longer
     arcBase: 0.3, arcPerYd: 0.09,          // arc height
     releaseH: 2.0, catchH: 1.4,
-    errBase: 0.2, errPerYd: 0.06, errPressure: 1.6,   // throw scatter radius
+    pressureShort: 2.6,                    // a hurried throw falls up to this many yards short (scaled by how close the rusher is and the QB's accuracy stat)
     catchReach: 1.5, defReach: 1.5,        // who can play the ball at the catch point
-    deflectRadius: 0.9, deflectHeight: 2.7, deflectChance: 0.55,   // tips in the throwing lane
-    contestBase: 0.4, contestPerYd: 0.5,   // contested catch chance = base + perYd × (yards the receiver is closer to the ball)
+    spotRadius: 0.8, spotGrace: 0.1,       // a defender standing this close to the landing spot more than spotGrace seconds before the ball has beaten the receiver to it
+    deflectRadius: 0.55, deflectHeight: 2.7,   // a free defender this close to the ball's path while it is still low always tips it
+    // the catch is decided by position, not chance: margin = how much closer the receiver is to the ball than the nearest defender (plus the catching-stat edge)
     undercutBonus: 0.3,                    // a defender between QB and receiver plays the ball as if this much closer
-    intBase: 0.25, intPerYd: 0.5,          // on a failed contest: chance it's picked rather than broken up
+    crowd: 0.25,                           // a second defender at the catch point costs the receiver this much margin
+    cleanMargin: 1.5, gather: 0.3,                    // at least this: caught in stride, he keeps running
+    coinBand: 0.12,                        // within this of dead even: a "50/50 ball", settled by a coin seeded from the play itself (same plans, same coin)
+    intMargin: 0.7,                        // the defender wins by this much (or undercut the route): intercepted. Wins by less: broken up
+    // between coinBand and cleanMargin: a tight-window catch, down right there
   },
   cover: {
-    manLag: 0.16, manCushion: 0.8, manTurnGap: 1.5, manKeepCushion: 4.5,
-    manReact: 0.32, zoneReact: 0.16, otherReact: 0.45, otherBreakRadius: 8,
-    zoneLag: 0.22, zoneBreak: 3.5,
-    runReactMan: 0.65, runReactZone: 0.35, rallyReact: 0.3,
-    keepRead: 0.5, spyCushion: 3.5,
+    manLag: 0.12, manCushion: 0.8, manTurnGap: 1.5, manKeepCushion: 3, manClose: 0.5, manInside: 0.9,   // a man defender on top of his receiver shades this far to the inside: he takes away the slant and gives up the out
+    manCutLag: 0.1, cutCos: 0.82, cutWindow: 0.2, cutRecover: 0.75,   // a sharp cut (direction change past cutCos within cutWindow s) adds this much lag to the man covering him, fading over cutRecover s
+    manTurn: 0.62, manTurnSpeed: 0.5,      // flipping from backpedal to a run costs the man defender this long at this fraction of his speed: a go route gets on top of him
+    manReact: 0.12, zoneReact: 0.16, otherReact: 0.45, otherBreakRadius: 8,
+    zoneLag: 0.18, zoneBreak: 3.5,
+    zoneCushion: 1.2, zoneSink: 30, zoneDrift: 0.4, zoneShade: 0.6, zoneJump: 2.5,   // a zone defender stays this far on top of the deepest receiver in his zone, carrying him up to zoneSink yards past the zone's edge; with nobody in it he drifts this fraction toward the nearest receiver
+    runReactMan: 0.9, runReactZone: 0.7, rallyReact: 0.15, scrambleReact: 0.15,   // seconds before a defender turns to a designed run / to a catch he wasn't already breaking on / to a scrambling QB
+    runReactBlitz: 0.5,                    // a called blitzer is committed to the QB: he is this late turning to a handoff, so a run away from him gets outside
+    runReactPerYd: 0.15, rallyPerYd: 0.03, runReactDepth: 4, runReactChase: 0.3,   // deeper than runReactDepth past the line, every yard adds this to how late a defender sees a run; a man defender chasing his receiver away adds runReactChase
+    keepRead: 0.55, spyCushion: 3.5,
     rushCount: 0.8,                       // "one-Mississippi": nobody crosses the line of scrimmage before this
   },
   block: {
-    contact: 1.35, holdBase: 1.9, holdVar: 0.25,   // seconds a square block holds before the shed
+    contact: 1.35, holdBase: 1.9, protHold: 3.0,   // protHold: the same for a pass-protection block, which gives ground and lasts longer
+                    // seconds a square block holds before the shed (angle and the two blocking stats scale it; no chance involved)
+    drive: 1.5, protDrive: 0.25,                   // yards per second a square run block moves its man off the spot (pass protection mostly holds its ground)
     pushMax: 0.45, pushMin: 0.08,                  // defender's speed fraction while pushing a bad/good block
     missBelow: 0.22, whiffStun: 0.45, shedStun: 0.5, autoRange: 9,
   },
-  tackle:  { radius: 1.15, breakChance: 0.08, missStun: 0.7 },
-  carrier: { evadeRange: 6, evade: 1.3 },
+  tackle:  { radius: 1.3, missStun: 0.7, fall: 1.0,   // a carrier at full speed upfield falls forward this far when he is brought down
+             offBalance: 0.7, breakEdge: 0 },      // a defender who shed a block within the last offBalance seconds misses his first tackle if the carrier's accel stat (plus breakEdge) is at least his tackling stat; once per carrier per play
+  carrier: { look: 4.5, lanes: 9, fan: 2.3, blocked: 2.2, roomCap: 5, turnCost: 0.55, stick: 0.25, pathFan: 0.5 },   // running to daylight: test `lanes` headings across `fan` radians, `look` yards ahead; a blocked defender counts as `blocked` times farther away
   zone:    { min: 2.5, max: 10, def: 5 },
   fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8,
              outro: { tackle: 1.4, int: 1.9, inc: 1.3, td: 3.0, oob: 0.5 } },   // seconds of on-field reaction after the whistle
@@ -220,7 +238,7 @@ const CONFIG = {
   },
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
-  stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.12, blocking: 0.3, tackling: 0.5 },
+  stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, blocking: 0.3, tackling: 0.5 },   // how much a 50-point stat edge moves things (catching: yards of catch margin)
   ai: {
     thinkMs: 650,                          // pause so the computer's turn is visible
     modelTemp: 0.08,                       // softmax temperature when guessing what the opponent will call
@@ -344,10 +362,10 @@ function presetRoute(name, p, los, flip) {
   const W = CONFIG.field.width, inn = (p.x < W / 2 ? 1 : -1) * (flip ? -1 : 1), out = -inn, up = d => Math.max(p.y + 1.5, los + d);
   let pts, smooth = false;
   switch (name) {
-    case 'go':     pts = [[p.x + (flip ? out * -2.5 : 0), los + 22]]; break;
+    case 'go':     pts = [[p.x + (flip ? out * -2.5 : 0), los + 34]]; break;
     case 'slant':  pts = [[p.x, up(3)], [p.x + inn * 8, up(3) + 7]]; break;
     case 'out':    pts = [[p.x, up(6)], [p.x + out * 7, up(6)]]; break;
-    case 'post':   pts = [[p.x, up(8)], [p.x + inn * 7, up(8) + 10]]; break;
+    case 'post':   pts = [[p.x, up(8)], [p.x + inn * 8, up(8) + 14]]; break;
     case 'curl':   pts = [[p.x, up(8)], [p.x + inn * 1.2, up(8) - 1.8]]; break;
     case 'flat':   pts = [[p.x + out * 3, p.y + 0.6], [p.x + out * 8, los + 1.5]]; smooth = true; break;
     case 'dive':   pts = [[p.x, los + 8]]; break;
@@ -416,7 +434,7 @@ function mkEnt(team, i, p, max, acc, pl) {
 }
 function createSim(off, def, los, opts = {}) {
   const C = CONFIG, pv = opts.preview || null;      // 'off' = offense alone, 'def' = defense vs a frozen offense
-  const s = { t: 0, step: 0, los, preview: pv, rng: rngMake(opts.seed ?? 12345), events: [], frames: [], engs: [],
+  const s = { t: 0, step: 0, los, preview: pv, events: [], frames: [], engs: [],      // no random numbers: the same two plans always play out the same way
               done: false, result: null, thrown: false, pitched: false, caught: false, runner: null, runSince: Infinity,
               blockFor: new Map(), prot: null, lite: !!opts.lite };
   const oT = opts.offTeam || [], dT = opts.defTeam || [];      // rosters in slot order; missing = average players
@@ -456,6 +474,8 @@ function runPlay(off, def, los, opts) {
 }
 function endPlay(s, r) { if (s.done) return; s.done = true; r.t = s.t; s.result = r; }
 const ev = (s, type, o) => s.events.push(Object.assign({ t: s.t, type }, o));
+// the one place "luck" survives: a dead-even contest is settled by a coin whose seed is the play state itself, so replaying the same plans flips it the same way
+function coin(...v) { let h = 2166136261; for (const x of v) { h ^= Math.round(x * 64) | 0; h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); return ((h ^ (h >>> 15)) >>> 0) & 1; }
 
 /* ---------- steering ---------- */
 function goTo(e, x, y, arrive) {
@@ -529,24 +549,24 @@ function chaseBall(s, e) {
   const sp = clamp(d / Math.max(rem, 0.08), 0, e.max);
   e.dvx = dx / d * sp; e.dvy = dy / d * sp;
 }
-function runnerAI(s, e) {            // follow the designed path if any, then head upfield; lean away from defenders
-  const C = CONFIG, W = C.field.width, onPath = e.path && !e.pathDone;
-  let gx = 0, gy = 1, sp = e.max * C.speed.carrierMult, k = 1;
-  if (onPath) { follow(e, false); const l = hyp(e.dvx, e.dvy); if (l > 0.01) { gx = e.dvx / l; gy = e.dvy / l; sp = Math.min(sp, l); } k = 0.5; }
-  let lat = 0;
-  for (const d of s.def) {
-    if (d.stun > 0) continue;
-    const rx = d.x - e.x, ry = d.y - e.y, dd = hyp(rx, ry);
-    if (dd > C.carrier.evadeRange) continue;
-    const fwd = rx * gx + ry * gy, side = rx * gy - ry * gx;
-    let w = (1 - dd / C.carrier.evadeRange) ** 2; if (d.eng) w *= 0.35; if (fwd < -0.5) w *= 0.25;
-    lat += (Math.abs(side) < 0.3 ? (e.x < W / 2 ? 1 : -1) : -Math.sign(side)) * w;
+function runnerAI(s, e) {            // follow the designed path if any, then head upfield; either way, run to daylight
+  const C = CONFIG, K = C.carrier, W = C.field.width, onPath = e.path && !e.pathDone;
+  let gx = 0, gy = 1, sp = e.max * C.speed.carrierMult;
+  if (onPath) { follow(e, false); const l = hyp(e.dvx, e.dvy); if (l > 0.01) { gx = e.dvx / l; gy = e.dvy / l; sp = Math.min(sp, l); } }
+  // test a fan of headings around where he wants to go: the best one has the most room from free defenders (a blocked man hardly counts), without turning far
+  const fan = K.fan * (onPath ? K.pathFan : 1); let bs = -1e9, bx = gx, by = gy, ba = 0;
+  for (let k = 0; k < K.lanes; k++) {
+    const a = (k / (K.lanes - 1) - 0.5) * fan, ca = Math.cos(a), sa = Math.sin(a), hx = gx * ca - gy * sa, hy = gx * sa + gy * ca, px = e.x + hx * K.look, py = e.y + hy * K.look;
+    let room = K.roomCap;
+    for (const d of s.def) { if (d.stun > 0) continue;
+      const u = clamp(((d.x - e.x) * hx + (d.y - e.y) * hy) / K.look, 0, 1), dd = hyp(d.x - (e.x + hx * K.look * u), d.y - (e.y + hy * K.look * u)) * (d.eng ? K.blocked : 1);
+      if (dd < room) room = dd; }
+    const edge = Math.min(px - 0.8, W - 0.8 - px), sc = room - K.turnCost * Math.abs(a) + (edge < 0 ? edge * 2 : 0) + (onPath ? 0 : 0.6 * hy) - (e.lane != null && Math.abs(a - e.lane) < 0.01 ? -K.stick : 0);
+    if (sc > bs + 1e-9) { bs = sc; bx = hx; by = hy; ba = a; }
   }
-  lat = clamp(lat * C.carrier.evade * k, -1.2, 1.2);
-  let vx = gx + gy * lat, vy = gy - gx * lat;
-  if (e.x < 2) vx += (2 - e.x) * 0.5; if (e.x > W - 2) vx -= (e.x - (W - 2)) * 0.5;
-  if (!onPath) vy = Math.max(vy, 0.35);
-  const l = hyp(vx, vy) || 1; e.dvx = vx / l * sp; e.dvy = vy / l * sp;
+  e.lane = ba;
+  if (!onPath) by = Math.max(by, 0.2);
+  const l = hyp(bx, by) || 1; e.dvx = bx / l * sp; e.dvy = by / l * sp;
 }
 // who blocks whom this step: named targets first, then the most dangerous free defenders go to the nearest free blocker
 function assignBlocks(s) {
@@ -555,27 +575,29 @@ function assignBlocks(s) {
   s.blockFor.clear();
   if (!prot) return;
   const free = [], taken = new Set(), threats = [];
+  const rushing = d => { if (d.assign.type === 'blitz') return true; const dp = dist(d, prot), cl = (d.vx * (prot.x - d.x) + d.vy * (prot.y - d.y)) / (dp || 1); return dp <= C.block.autoRange && (cl >= 2.5 || dp <= 3.5); };
   for (const e of s.off) {
     if (!e.blocking || e.eng || e.stun > 0 || e === prot) continue;
     const d = e.blockTarget != null ? s.def[e.blockTarget] : null;
-    if (d && d.stun <= 0 && !d.eng) { s.blockFor.set(e.i, d); taken.add(d.i); } else free.push(e);
+    // a named man: on a run he is the block, whatever he is doing; in pass protection only once he actually comes
+    if (d && d.stun <= 0 && !d.eng && (run || rushing(d))) { s.blockFor.set(e.i, d); taken.add(d.i); } else free.push(e);
   }
   for (const d of s.def) {
     if (d.stun > 0 || d.eng || taken.has(d.i)) continue;
     const dp = dist(d, prot);
-    if (!run) {                       // pass protection: only pick up defenders who are actually rushing
-      const cl = (d.vx * (prot.x - d.x) + d.vy * (prot.y - d.y)) / (dp || 1);
-      if (dp > C.block.autoRange || (cl < 2.5 && dp > 3.5)) continue;
-      threats.push({ d, eta: dp / Math.max(cl, 2) });
-    } else if (d.y >= prot.y - 2.5 && dp <= C.block.autoRange + 4) threats.push({ d, eta: hyp(d.x - prot.x, d.y - prot.y - 3) });
+    if (!run) { if (rushing(d)) threats.push(d); }           // pass protection: every rusher, called blitz or green dog, is somebody's man
+    else if (d.y >= prot.y - 2.5 && dp <= C.block.autoRange + 4) threats.push(d);
   }
-  threats.sort((a, c) => a.eta - c.eta);
-  for (const th of threats) {
-    if (!free.length) break;
-    let bi = 0; for (let k = 1; k < free.length; k++) if (dist(free[k], th.d) < dist(free[bi], th.d)) bi = k;
-    s.blockFor.set(free[bi].i, th.d); free.splice(bi, 1);
+  if (run) {                          // run blocking: the defenders nearest the runner's way forward first, each to the closest free blocker
+    const eta = d => hyp(d.x - prot.x, d.y - prot.y - 3); threats.sort((a, c) => eta(a) - eta(c));
+    for (const d of threats) { if (!free.length) break; let bi = 0; for (let k = 1; k < free.length; k++) if (dist(free[k], d) < dist(free[bi], d)) bi = k; s.blockFor.set(free[bi].i, d); free.splice(bi, 1); }
+  } else {                            // pass protection: each blocker takes the rusher nearest to him
+    const pairs = []; for (const e of free) for (const d of threats) pairs.push([dist(e, d), e, d]); pairs.sort((a, c) => a[0] - c[0]);
+    const got = new Set();
+    for (const [, e, d] of pairs) { if (s.blockFor.has(e.i) || got.has(d.i)) continue; s.blockFor.set(e.i, d); got.add(d.i); }
+    for (let k = free.length - 1; k >= 0; k--) if (s.blockFor.has(free[k].i)) free.splice(k, 1);
   }
-  if (threats.length) for (const e of free) s.blockFor.set(e.i, threats[0].d);   // spare blockers double the biggest threat
+  if (threats.length) for (const e of free) { let bd = threats[0]; for (const d of threats) if (dist(e, d) < dist(e, bd)) bd = d; s.blockFor.set(e.i, bd); }   // spare blockers double the nearest
 }
 function blockerAI(s, e) {
   e.blocking = true;
@@ -595,14 +617,24 @@ function blockerAI(s, e) {
 /* ---------- defense AI ---------- */
 function defenseAI(s, d) {
   if (d.stun > 0) { d.dvx = d.dvy = 0; return; }
-  const C = CONFIG.cover, b = s.ball, A = d.assign;
-  // defenders already breaking on the throw keep coming; everyone else needs a beat to recognise the runner
-  const react = s.caught ? (d.breakAt != null && d.breakAt <= s.runSince ? 0 : C.rallyReact) : A.type === 'blitz' ? 0.05 : A.type === 'zone' ? C.runReactZone : C.runReactMan;
-  if (s.runner && b.state === 'held' && s.t >= s.runSince + react) return pursue(d, s.runner);
+  const C = CONFIG.cover, R = CONFIG.rush, b = s.ball, A = d.assign;
+  // defenders already breaking on the throw keep coming; everyone else needs a beat to recognise the runner: longer the deeper they are, longer still for a man defender chasing his receiver away
+  if (s.runner && b.state === 'held') {
+    if (d.runSeen == null) {
+      const tgt = A.type === 'man' && A.target > 0 ? s.off[A.target] : null;
+      d.runSeen = s.runSince + (s.caught ? (d.breakAt != null && d.breakAt <= s.runSince ? 0 : C.rallyReact) + C.rallyPerYd * Math.max(0, d.y - s.runner.y - C.runReactDepth) : s.scramble ? C.scrambleReact
+        : A.type === 'blitz' ? (A.auto ? 0.05 : C.runReactBlitz) : (A.type === 'zone' ? C.runReactZone : C.runReactMan) + C.runReactPerYd * Math.max(0, d.y - s.los - C.runReactDepth) + (tgt && tgt.vy > 2 && tgt.mode !== 'block' ? C.runReactChase : 0));
+    }
+    if (s.t >= d.runSeen) return pursue(d, s.runner);
+  } else d.runSeen = null;
   if (b.state === 'air' && d.breakAt != null && s.t >= d.breakAt) return goTo(d, b.tx, b.ty, true);
   if (A.type === 'blitz') {
     if (d.path && !d.pathDone) return follow(d, false);
-    if (b.state === 'held') return pursue(d, b.holder);
+    if (b.state === 'held') {         // a called blitz is timed to get home at rush.home if nobody blocks it
+      pursue(d, b.holder);
+      if (!A.auto && s.t < R.home) { const sp = clamp(dist(d, b.holder) / Math.max(0.05, R.home - s.t), d.max * R.creep, d.max), l = hyp(d.dvx, d.dvy) || 1; d.dvx *= sp / l; d.dvy *= sp / l; }
+      return;
+    }
     if (b.state === 'air') return goTo(d, b.tx, b.ty, true);
     if (b.state === 'pitch') return pursue(d, s.recipient);
   }
@@ -614,14 +646,16 @@ function pursue(d, c) {              // lead pursuit
   const dd = dist(d, c), tl = Math.min(dd / d.max, 0.8) * 0.9;
   goTo(d, c.x + c.vx * tl, c.y + c.vy * tl, false);
 }
-function shadow(d, a, lag) {         // stay with an attacker: backpedal while he closes the cushion, then turn and run
-  const C = CONFIG.cover, h = lagged(a, lag), gapY = d.y - a.y;
+function shadow(s, d, a, lag) {      // stay with an attacker: backpedal while he closes the cushion, then turn and run (the turn costs a beat)
+  const C = CONFIG.cover, h = lagged(a, lag), gapY = d.y - a.y, ins = Math.sign(CONFIG.field.width / 2 - a.x) * C.manInside;
   let vx, vy, cap = d.max;
   if (gapY > C.manTurnGap && a.vy > 1) {
-    vx = h[2] + 3 * (h[0] - d.x); vy = gapY < C.manKeepCushion ? h[3] : 0; cap = d.max * CONFIG.speed.backpedal;
+    vx = h[2] + 3 * (h[0] + ins - d.x); vy = gapY < C.manKeepCushion ? h[3] : -C.manClose * d.max; cap = d.max * CONFIG.speed.backpedal; d.pedal = true;      // playing off? walk up to a working cushion first
   } else {
+    if (d.pedal) { d.pedal = false; if (a.vy > 3) d.turnT = s.t; }
     const oy = gapY > 0 ? C.manCushion : 0;
-    vx = h[2] + 3.5 * (h[0] - d.x); vy = h[3] + 3.5 * (h[1] + oy - d.y);
+    vx = h[2] + 3.5 * (h[0] + (gapY > 0 ? ins : 0) - d.x); vy = h[3] + 3.5 * (h[1] + oy - d.y);
+    if (d.turnT != null && s.t - d.turnT < C.manTurn) cap = d.max * C.manTurnSpeed;
   }
   const l = hyp(vx, vy); if (l > cap) { vx *= cap / l; vy *= cap / l; }
   d.dvx = vx; d.dvy = vy;
@@ -629,16 +663,25 @@ function shadow(d, a, lag) {         // stay with an attacker: backpedal while h
 function manAI(s, d) {
   const C = CONFIG.cover, a = s.off[d.assign.target];
   if (a.i === 0) { const h = lagged(a, C.manLag); return goTo(d, h[0], h[1] + C.spyCushion, true); }   // QB spy
-  shadow(d, a, C.manLag);
+  shadow(s, d, a, C.manLag + C.manCutLag * clamp(1 - (s.t - (a.cutT ?? -9)) / C.cutRecover, 0, 1));    // a sharp cut shakes him for a moment
 }
-function zoneAI(s, d) {              // sit in the zone; pick up the nearest threat inside it, pass him off at the edge
+function zoneAI(s, d) {              // sink with the deepest receiver in the zone and stay on top of him: the underneath is what a zone gives up
   const C = CONFIG.cover, z = d.assign;
-  let T = null, best = 1e9;
-  for (const o of s.off) { if (o.i === 0 || hyp(o.x - z.x, o.y - z.y) > z.r) continue; const dd = dist(o, d); if (dd < best) { best = dd; T = o; } }
-  if (!T) return goTo(d, z.x, z.y, true);
-  shadow(d, T, C.zoneLag);
-  const rx = d.x - z.x, ry = d.y - z.y, rl = hyp(rx, ry);
-  if (rl >= z.r) { const out = (d.dvx * rx + d.dvy * ry) / rl; if (out > 0) { d.dvx -= out * rx / rl; d.dvy -= out * ry / rl; } }
+  let T = null, near = null, nd = 1e9;
+  for (const o of s.off) { if (o.i === 0 || o.mode === 'block') continue;
+    const dz = hyp(o.x - z.x, o.y - z.y); if (dz < nd) { nd = dz; near = o; }
+    if (dz <= z.r + (d.carry === o.i ? C.zoneSink : 0) && (!T || o.y > T.y)) T = o; }
+  d.carry = T ? T.i : null;
+  if (!T) {                           // nobody in it: sit at the landmark, shading toward the nearest receiver
+    if (!near) return goTo(d, z.x, z.y, true);
+    const k = clamp(1 - (nd - z.r) / z.r, 0, 1) * C.zoneDrift; return goTo(d, z.x + (near.x - z.x) * k, z.y + (near.y - z.y) * k, true);
+  }
+  // he plays on top of that receiver: sinking with him as deep as he goes, coming up no more than zoneJump below his landmark. Anything further underneath is what a zone gives up.
+  const h = lagged(T, C.zoneLag), ty = Math.max(z.y - C.zoneJump, h[1] + C.zoneCushion), tx = ty > z.y - C.zoneJump ? h[0] : z.x + (h[0] - z.x) * C.zoneShade;
+  let vx = h[2] + 3 * (tx - d.x), vy = h[3] + 3 * (ty - d.y); const l = hyp(vx, vy); if (l > d.max) { vx *= d.max / l; vy *= d.max / l; }
+  d.dvx = vx; d.dvy = vy;
+  const rx = d.x - z.x, ry = d.y - z.y, rl = hyp(rx, ry), lim = z.r + C.zoneSink;
+  if (rl >= lim) { const out = (d.dvx * rx + d.dvy * ry) / rl; if (out > 0) { d.dvx -= out * rx / rl; d.dvy -= out * ry / rl; } }
 }
 
 /* ---------- blocking ---------- */
@@ -648,23 +691,24 @@ function updateEngagements(s) {
     const g = s.engs[k], b = g.b, d = g.d;
     if (s.t >= g.tEnd || d.stun > 0 || b.stun > 0) {
       s.engs.splice(k, 1); b.eng = null; if (--d.engN <= 0) { d.engN = 0; d.eng = null; }
-      if (s.t >= g.tEnd) { b.stun = B.shedStun; b.cool[d.i] = s.t + 1.2; ev(s, 'shed', { b: b.i, d: d.i, held: s.t - g.t0 }); }
+      if (s.t >= g.tEnd) { b.stun = B.shedStun; b.cool[d.i] = s.t + 1.2; d.offBal = s.t + CONFIG.tackle.offBalance; ev(s, 'shed', { b: b.i, d: d.i, held: s.t - g.t0 }); }
       continue;
     }
-    let wx = d.dvx, wy = d.dvy; const wl = hyp(wx, wy);
-    if (wl < 0.5) { d.vx = d.vy = b.vx = b.vy = 0; continue; }
-    wx /= wl; wy /= wl;
-    const push = d.max * lerp(B.pushMax, B.pushMin, g.q) / (d.engN > 1 ? 2.5 : 1);
-    d.vx = wx * push; d.vy = wy * push;
-    let bx = d.vx + (d.x + wx * B.contact * 0.8 - b.x) * 6, by = d.vy + (d.y + wy * B.contact * 0.8 - b.y) * 6;
+    // the defender leans toward the ball at a fraction of his speed; the blocker drives him the other way, off the spot, opening the lane behind the block
+    let wx = d.dvx, wy = d.dvy; const wl = hyp(wx, wy) || 1, ax = d.x - b.x, ay = d.y - b.y, al = hyp(ax, ay) || 1;
+    const push = wl < 0.5 ? 0 : d.max * lerp(B.pushMax, B.pushMin, g.q) / (d.engN > 1 ? 2.5 : 1), drive = (g.run ? B.drive : B.protDrive) * g.q * g.edge;
+    d.vx = wx / wl * push + ax / al * drive; d.vy = wy / wl * push + ay / al * drive;
+    const fx = wl < 0.5 ? -ax / al : wx / wl, fy = wl < 0.5 ? -ay / al : wy / wl;       // stay between him and where he wants to go
+    let bx = d.vx + (d.x + fx * B.contact * 0.8 - b.x) * 6, by = d.vy + (d.y + fy * B.contact * 0.8 - b.y) * 6;
     const bl = hyp(bx, by); if (bl > b.max) { bx *= b.max / bl; by *= b.max / bl; }
     b.vx = bx; b.vy = by;
   }
 }
 function tryEngage(s, o, d, dx, dy, dd) {
   const B = CONFIG.block, prot = s.prot || s.qb;
+  const run = !!(s.runner || s.playType === 'handoff');
   let wx = d.dvx, wy = d.dvy, wl = hyp(wx, wy);
-  if (wl < 0.5) { wx = prot.x - d.x; wy = prot.y - d.y; wl = hyp(wx, wy) || 1; }
+  if (wl < 0.5 || !run) { wx = prot.x - d.x; wy = prot.y - d.y; wl = hyp(wx, wy) || 1; }      // in pass protection what counts is being between the rusher and the QB
   wx /= wl; wy /= wl;
   const nx = dx / (dd || 1), ny = dy / (dd || 1);                      // blocker → defender
   const front = clamp((1 - (nx * wx + ny * wy)) / 2, 0, 1);            // 1 = squarely in the defender's way
@@ -674,9 +718,9 @@ function tryEngage(s, o, d, dx, dy, dd) {
     o.stun = B.whiffStun; d.slow = 0.3; o.cool[d.i] = s.t + 1.5; ev(s, 'missBlock', { b: o.i, d: d.i });
     return;
   }
-  const hold = B.holdBase * (0.3 + 0.9 * q) * (1 + (s.rng() * 2 - 1) * B.holdVar)
-    * clamp(1 + (statOf(o, 'blocking') - statOf(d, 'blocking')) / 50 * CONFIG.stats.blocking, 0.4, 1.8);
-  const g = { b: o, d, t0: s.t, tEnd: s.t + hold, q };
+  const edge = clamp(1 + (statOf(o, 'blocking') - statOf(d, 'blocking')) / 50 * CONFIG.stats.blocking, 0.4, 1.8);     // the blocking-stat matchup
+  const hold = (run ? B.holdBase : B.protHold) * (0.3 + 0.9 * q) * edge;               // set by angle, momentum and stats: no roll
+  const g = { b: o, d, t0: s.t, tEnd: s.t + hold, q, edge, run };
   if (d.eng) for (const g2 of s.engs) if (g2.d === d) g2.tEnd += hold * 0.5;   // double team
   s.engs.push(g); o.eng = g; if (!d.eng) d.eng = g; d.engN++;
   ev(s, 'engage', { b: o.i, d: d.i, q, x: d.x, y: d.y });
@@ -688,6 +732,7 @@ function collide(s) {
     const dx = d.x - o.x, dy = d.y - o.y, dd = hyp(dx, dy);
     if (o.blocking && !o.eng && o.stun <= 0 && d.stun <= 0 && dd <= C.block.contact && (o.cool[d.i] || 0) <= s.t) tryEngage(s, o, d, dx, dy, dd);
     if (o === holder || (o.eng && o.eng.d === d)) continue;
+    if (o.path && !o.pathDone && !o.blocking) continue;        // a receiver in his route slips past a defender rather than running up his back
     if (dd < R2 && dd > 1e-6) { const p = (R2 - dd) / 2; o.x -= dx / dd * p; o.y -= dy / dd * p; d.x += dx / dd * p; d.y += dy / dd * p; }
   }
   for (const team of [s.off, s.def]) for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) {
@@ -719,10 +764,10 @@ function updateBall(s) {
     const u = clamp((s.t - b.t0) / b.T, 0, 1);
     b.x = lerp(b.fx, b.tx, u); b.y = lerp(b.fy, b.ty, u); b.h = lerp(P.releaseH, P.catchH, u) + 4 * b.H * u * (1 - u);
     if (u < 0.9 && !s.preview) for (const d of s.def) {
-      if (d.stun > 0 || d.eng || d.tipTried || b.h > P.deflectHeight || hyp(d.x - b.x, d.y - b.y) > P.deflectRadius) continue;
-      d.tipTried = true;
-      if (s.rng() < P.deflectChance) { ev(s, 'tip', { by: d.i, x: b.x, y: b.y }); return endPlay(s, { type: 'incomplete', why: 'tipped', byI: d.i }); }
+      if (d.stun > 0 || d.eng || b.h > P.deflectHeight || hyp(d.x - b.x, d.y - b.y) > P.deflectRadius) continue;
+      ev(s, 'tip', { by: d.i, x: b.x, y: b.y }); return endPlay(s, { type: 'incomplete', why: 'tipped', byI: d.i });      // in the lane while the ball is low: always tipped
     }
+    for (const d of s.def) if (d.spotT == null && d.stun <= 0 && !d.eng && hyp(d.x - b.tx, d.y - b.ty) <= P.spotRadius) d.spotT = s.t;      // remember who was at the spot before the ball
     if (u >= 1) resolveCatch(s);
   }
 }
@@ -733,29 +778,52 @@ function leadPoint(s, r, iters) {    // where to put the ball so it and the rece
   for (let k = 0; k < iters; k++) { p = predict(r, tau); p.x = clamp(p.x, 0.5, CONFIG.field.width - 0.5); tau = flightTime(dist(q, p), arm); }
   p.tau = tau; return p;
 }
-function looksOpen(s, r, ease = 1) {            // the QB's judgement: air around the receiver now, and nobody sitting where the ball would land
-  const Q = CONFIG.qb; let sep = 99, spot = 99;
-  if (r.stun > 0 || r.eng) return { open: false, sep: 0 };
-  for (const d of s.def) if (d.stun <= 0 && !d.eng) sep = Math.min(sep, dist(d, r));
-  const need = (Q.openSep + Q.openPerYd * dist(s.qb, r)) * ease;
-  if (sep < need) return { open: false, sep };
-  const p = leadPoint(s, r, 3);
-  for (const d of s.def) if (d.stun <= 0 && !d.eng) spot = Math.min(spot, hyp(d.x - p.x, d.y - p.y));
-  return { open: spot >= need * Q.spotFrac, sep };
+// The QB's judgement, and the heart of the passing game: if he throws to r now, how many yards will r have on the nearest defender when the ball arrives?
+// Each free defender keeps doing what he is doing for his reaction time, then runs flat out at the landing spot.
+// Windows are measured in yards of lateness: (when the defender can get to the spot) minus (when the ball does), times his speed. Negative = he beats it there.
+function etaTo(e, px, py) {          // seconds for e to reach a point, given the speed he already has toward it and his acceleration
+  const dx = px - e.x, dy = py - e.y, D = hyp(dx, dy); if (D < 0.05) return 0;
+  const v0 = clamp((e.vx * dx + e.vy * dy) / D, 0, e.max), ta = (e.max - v0) / e.acc, da = v0 * ta + 0.5 * e.acc * ta * ta;
+  return D <= da ? (Math.sqrt(v0 * v0 + 2 * e.acc * D) - v0) / e.acc : ta + (D - da) / e.max;
 }
-function qbReads(s) {                 // cycle through the reads on a timer; throw to the first open one; if the rush gets home first, run
+const breakReact = (d, r, x, y) => { const K = CONFIG.cover, A = d.assign; return A.type === 'man' && A.target === r.i ? K.manReact : A.type === 'zone' && (d.carry === r.i || hyp(A.x - x, A.y - y) <= A.r + K.zoneBreak) ? K.zoneReact : K.otherReact; };
+function throwWindow(s, r) {
+  if (r.stun > 0 || r.eng) return { m: -9, x: -9, d: 0, who: -1 };
+  const p = leadPoint(s, r, 3); let m = 99, who = -1;
+  for (const d of s.def) {
+    if (d.stun > 0 || d.eng) continue;
+    const late = (breakReact(d, r, p.x, p.y) + etaTo(d, p.x, p.y) - p.tau) * d.max;
+    if (late < m) { m = late; who = d.i; }
+  }
+  const d = dist(s.qb, p); return { m, who, p, d, x: m - CONFIG.qb.marginPerYd * d };      // x = the window with the length of the throw taken off
+}
+function bestWindow(s) { let best = null; for (const r of s.reads) { const w = throwWindow(s, r); if (!best || w.x > best.w.x) best = { r, w }; } return best; }
+function tuck(s, pressure) { const q = s.qb; s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = scrambleLane(s, q); q.ps = 0; q.pathDone = false; ev(s, 'scramble', { pressure }); }
+function qbReads(s) {                 // one look at each read for a clean window; then the best tight one; then run. A free rusher in his face forces the ball out early and short.
   const Q = CONFIG.qb, q = s.qb;
-  if (s.t < s.hold) return;
+  if (s.t < s.hold) return;           // not looking yet: a rusher who gets home now has a sack
   if (s.readIdx < 0) { s.readIdx = 0; s.readSince = s.t; ev(s, 'read', { k: 0, who: s.reads[0].i }); }
-  let pressure = false;
-  for (const d of s.def) if (d.stun <= 0 && !d.eng && dist(d, q) <= Q.pressureRadius) pressure = true;
-  if (pressure && !s.rushed) { s.rushed = true; s.looksLeft = s.reads.length; }     // one quick look at each read, then bail
-  const r = s.reads[s.readIdx], look = s.t - s.readSince, o = looksOpen(s, r, pressure ? Q.forceIt : 1);
-  if (o.open && look >= Q.readMin) return throwBall(s, r, o.sep);
-  if (look < (pressure ? Q.readMin : Q.readTime)) return;
-  ev(s, 'covered', { k: s.readIdx, who: r.i, sep: o.sep, pressure });
-  if ((s.rushed && --s.looksLeft <= 0) || ++s.looked >= s.reads.length * Q.cycles || s.t >= Q.giveUp) {
-    s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = scrambleLane(s, q); q.ps = 0; q.pathDone = false; return ev(s, 'scramble', { pressure });
+  let near = 99; for (const d of s.def) if (d.stun <= 0 && !d.eng) near = Math.min(near, dist(d, q));
+  if (near <= Q.pressureRadius) {
+    if (s.pressT == null) s.pressT = s.t;
+    if (s.t - s.pressT >= Q.hurryDelay) {
+      const b = bestWindow(s), g = clamp((Q.pressureRadius - near) / (Q.pressureRadius - CONFIG.tackle.radius), 0, 1);
+      if (b.w.x >= Q.hurryFloor) return throwBall(s, b.r, b.w, CONFIG.pass.pressureShort * g * (2 - statMul(q.pl, 'throwAcc')));
+      ev(s, 'throwaway', { by: b.w.who });                       // nothing even close: he throws it away rather than take the sack. (A rusher who gets home before he is looking still has him.)
+      return endPlay(s, { type: 'incomplete', why: 'thrown away' });
+    }
+  } else s.pressT = null;
+  const r = s.reads[s.readIdx], look = s.t - s.readSince, w = throwWindow(s, r);
+  if (w.m >= Q.throwMargin + Q.marginPerYd * w.d && look >= Q.readMin) return throwBall(s, r, w, 0);
+  if (look < Q.readTime) return;
+  ev(s, 'covered', { k: s.readIdx, who: r.i, sep: w.m, by: w.who });
+  if (++s.looked >= s.reads.length || s.t >= Q.giveUp) {             // been through them all
+    if (near > Q.pocket && s.t < Q.giveUp && (s.cyc = (s.cyc || 0) + 1) < Q.cycles) s.looked = 0;        // nobody free near him: the protection has bought another trip through the reads
+    else {
+    const b = bestWindow(s);
+    if (b.w.x >= Q.tightMargin) { s.readIdx = s.reads.indexOf(b.r); return throwBall(s, b.r, b.w, 0, true); }
+    return tuck(s, false);
+    }
   }
   s.readIdx = (s.readIdx + 1) % s.reads.length; s.readSince = s.t; ev(s, 'read', { k: s.readIdx, who: s.reads[s.readIdx].i });
 }
@@ -769,28 +837,23 @@ function scrambleLane(s, q) {
   }
   return buildPath([{ x: q.x, y: q.y }, best]);
 }
-function throwBall(s, r, sep) {
-  const C = CONFIG, P = C.pass, b = s.ball, q = s.qb, wild = 2 - statMul(q.pl, 'throwAcc');
-  const p = leadPoint(s, r, 6), tau = p.tau;
+function throwBall(s, r, w, short, tight) {     // the ball goes exactly where it is aimed; `short` yards short if he was hurried
+  const C = CONFIG, P = C.pass, b = s.ball, q = s.qb;
+  const p = leadPoint(s, r, 6), d0 = dist(q, p), over = Math.max(0, d0 - P.armRange * statMul(q.pl, 'arm')), tau = p.tau + over * P.hang;
+  const k = s.preview ? 0 : Math.min(short, d0 * 0.5) / (d0 || 1);
   s.target = r;
-  let pressure = false, ex = 0, ey = 0;
-  const d0 = dist(q, p);
-  if (!s.preview) {
-    for (const d of s.def) if (d.stun <= 0 && !d.eng && dist(d, q) <= C.qb.pressureRadius) pressure = true;
-    const er = (P.errBase + P.errPerYd * d0 + (pressure ? P.errPressure : 0)) * wild * Math.sqrt(s.rng()), an = s.rng() * Math.PI * 2;
-    ex = Math.cos(an) * er; ey = Math.sin(an) * er;
-  }
-  Object.assign(b, { state: 'air', holder: null, fx: q.x, fy: q.y, tx: p.x + ex, ty: p.y + ey, T: tau, t0: s.t, H: P.arcBase + P.arcPerYd * d0 });
+  Object.assign(b, { state: 'air', holder: null, fx: q.x, fy: q.y, tx: p.x + (q.x - p.x) * k, ty: p.y + (q.y - p.y) * k, T: tau, t0: s.t, H: P.arcBase + P.arcPerYd * d0 });
   s.thrown = true;
-  ev(s, 'throw', { to: r.i, x: b.tx, y: b.ty, T: tau, pressure, read: s.readIdx, sep });
+  ev(s, 'throw', { to: r.i, x: b.tx, y: b.ty, T: tau, pressure: short > 0, short, tight: !!tight, hang: over > 0, read: s.readIdx, sep: w.m });
   const K = C.cover;
   for (const d of s.def) {           // who breaks on the ball, and how quickly they read it
     const A = d.assign, dc = hyp(d.x - b.tx, d.y - b.ty);
-    d.breakAt = A.type === 'man' && A.target === r.i ? s.t + K.manReact
-      : A.type === 'zone' && hyp(A.x - b.tx, A.y - b.ty) <= A.r + K.zoneBreak ? s.t + K.zoneReact
-      : dc <= K.otherBreakRadius ? s.t + K.otherReact : null;
+    d.breakAt = A.type === 'blitz' ? null : dc <= K.otherBreakRadius || A.type !== 'none' ? s.t + breakReact(d, r, b.tx, b.ty) : null; d.spotT = null;
   }
 }
+// The catch is decided by who is where when the ball arrives. margin > 0 = the receiver has the better of it, in yards.
+//   clean (>= cleanMargin): caught in stride, play goes on        tight: caught, down on the spot        dead even (inside coinBand): 50/50 ball
+//   defender ahead: broken up; intercepted only if he undercut the route or won the spot by intMargin
 function resolveCatch(s) {
   const C = CONFIG, P = C.pass, b = s.ball, r = s.target, W = C.field.width;
   b.h = P.catchH;
@@ -802,33 +865,36 @@ function resolveCatch(s) {
   if (!offIn) { ev(s, 'int', { by: defs[0].i }); return endPlay(s, { type: 'int', byI: defs[0].i, jumped: true, missBy: dOff }); }
   let near = null, nd = 1e9;
   for (const d of s.def) { const dd = dist(d, r); if (d.stun <= 0 && dd < nd) { nd = dd; near = d; } }
-  let contested = false;
-  if (defs.length) {
-    const D = defs[0], fl = hyp(b.tx - b.fx, b.ty - b.fy) || 1, fx = (b.tx - b.fx) / fl, fy = (b.ty - b.fy) / fl;
-    const rel = (D.x - r.x) * fx + (D.y - r.y) * fy;                   // <0: defender has undercut the route
-    const dDef = hyp(D.x - b.x, D.y - b.y) - (rel < -0.3 ? P.undercutBonus : 0);
-    const adv = dDef - dOff;                                           // separation, in the offense's favor
-    const hands = (statOf(r, 'catching') - statOf(D, 'catching')) / 50 * CONFIG.stats.catching;
-    const pCatch = clamp(P.contestBase + P.contestPerYd * adv + hands, 0.05, 0.95) * Math.pow(0.75, defs.length - 1);
-    if (s.rng() >= pCatch) {
-      if (s.rng() < clamp(P.intBase - P.intPerYd * adv, 0.08, 0.75)) { ev(s, 'int', { by: D.i }); return endPlay(s, { type: 'int', byI: D.i, jumped: rel < -0.3, adv }); }
-      ev(s, 'breakup', { by: D.i });
-      return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, adv });
-    }
-    contested = true;
+  const got = (o) => { b.state = 'held'; b.holder = r; b.x = r.x; b.y = r.y; s.caught = true; r.path = null; ev(s, 'catch', Object.assign({ who: r.i, x: r.x, y: r.y, sep: nd, nearI: near ? near.i : -1, contested: false, defI: -1 }, o)); };
+  if (!defs.length) { got({}); s.runner = r; s.runSince = s.t; r.slow = P.gather; return; }
+  const D = defs[0], fl = hyp(b.tx - b.fx, b.ty - b.fy) || 1, fx = (b.tx - b.fx) / fl, fy = (b.ty - b.fy) / fl;
+  const undercut = (D.x - r.x) * fx + (D.y - r.y) * fy < -0.3;         // the defender is between the QB and the receiver
+  const early = D.spotT != null ? Math.max(0, s.t - D.spotT - P.spotGrace) * D.max : 0;       // a defender already waiting at the spot has beaten the receiver to it by this much
+  const margin = hyp(D.x - b.x, D.y - b.y) - early - (undercut ? P.undercutBonus : 0) - dOff
+    + (statOf(r, 'catching') - statOf(D, 'catching')) / 50 * CONFIG.stats.catching - (defs.length > 1 ? P.crowd : 0);
+  const fifty = Math.abs(margin) < P.coinBand, won = fifty ? coin(b.x, b.y, r.x, r.y, D.x, D.y, s.step) === 1 : margin > 0;
+  if (!won) {
+    if (!fifty && (undercut || margin <= -P.intMargin)) { ev(s, 'int', { by: D.i, margin }); return endPlay(s, { type: 'int', byI: D.i, jumped: undercut, margin }); }
+    ev(s, 'breakup', { by: D.i, margin, fifty });
+    return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, margin, fifty });
   }
-  b.state = 'held'; b.holder = r; s.runner = r; s.runSince = s.t; s.caught = true; r.path = null;
-  ev(s, 'catch', { who: r.i, x: r.x, y: r.y, sep: nd, nearI: near ? near.i : -1, contested, defI: contested ? defs[0].i : -1 });
+  const clean = !fifty && margin >= P.cleanMargin;
+  got({ contested: true, defI: D.i, margin, fifty, tight: !clean });
+  if (clean) { s.runner = r; s.runSince = s.t; r.slow = P.gather; return; }
+  if (r.y >= C.field.length) return;                                    // a tight one in the end zone still counts: checkBounds scores it
+  ev(s, 'tackle', { by: D.i, who: r.i, tight: true });                  // tight window: he has it, and the defender has him
+  endPlay(s, { type: 'tackle', y: r.y, who: r.i, byI: D.i, tight: true, fifty });
 }
 function checkTackle(s) {
   const C = CONFIG, b = s.ball; if (b.state !== 'held' || s.preview) return;
   const c = b.holder;
   for (const d of s.def) {
     if (d.stun > 0 || d.eng || (d.tklCool || 0) > s.t || dist(d, c) > C.tackle.radius) continue;
-    const pocket = s.playType === 'pass' && !s.thrown && c === s.qb && c.y < s.los;
-    if (!pocket && s.rng() < C.tackle.breakChance * clamp(1 - (statOf(d, 'tackling') - 50) / 50 * C.stats.tackling, 0.2, 2)) { d.stun = C.tackle.missStun; d.tklCool = s.t + 1; c.slow = 0.25; ev(s, 'brokenTackle', { by: d.i, who: c.i, x: c.x, y: c.y }); continue; }
+    const pocket = s.playType === 'pass' && !s.thrown && !s.scramble && c === s.qb && c.y < s.los;      // a sack is being caught in the pocket; a QB who has tucked it and run is just a ball carrier
+    // a defender still off balance from shedding a block misses if the carrier is at least as shifty as he is sure: once per carrier, no roll
+    if (!pocket && !c.broke && (d.offBal || 0) > s.t && statOf(c, 'accel') + C.tackle.breakEdge >= statOf(d, 'tackling')) { c.broke = true; d.stun = C.tackle.missStun; d.tklCool = s.t + 1; c.slow = 0.25; ev(s, 'brokenTackle', { by: d.i, who: c.i, x: c.x, y: c.y }); continue; }
     ev(s, pocket ? 'sack' : 'tackle', { by: d.i, who: c.i });
-    return endPlay(s, { type: pocket ? 'sack' : 'tackle', y: c.y, who: c.i, byI: d.i });
+    return endPlay(s, { type: pocket ? 'sack' : 'tackle', y: c.y + (pocket ? 0 : C.tackle.fall * clamp(c.vy / c.max, 0, 1)), who: c.i, byI: d.i, early: pocket && s.t < s.hold ? s.hold : undefined });
   }
 }
 function checkBounds(s) {
@@ -862,6 +928,8 @@ function autoRush(s) {
 function stepSim(s) {
   const dt = CONFIG.sim.dt;
   s.t += dt; s.step++;
+  { const K = CONFIG.cover, n = Math.round(K.cutWindow / dt);         // who just made a sharp cut?
+    for (const o of s.off) { if (!o.i || o.hist.length <= n) continue; const h = o.hist[o.hist.length - 1 - n], a = hyp(o.vx, o.vy), c = hyp(h[2], h[3]); if (a > 2.5 && c > 2.5 && (o.vx * h[2] + o.vy * h[3]) / (a * c) < K.cutCos) o.cutT = s.t; } }
   autoRush(s);
   assignBlocks(s);
   for (const e of s.off) offenseAI(s, e);
@@ -892,29 +960,34 @@ function analyze(run) {
     return null;
   };
   const c = last('catch'), th = last('throw'), sc = last('scramble'), gain = r.y != null ? Math.round(r.y - run.los) : 0;
-  const cov = E.filter(e => e.type === 'covered').map(e => O(e.who)), covTxt = cov.length ? `${cov.join(' and ')} ${cov.length > 1 ? 'were' : 'was'} covered` : '';
-  const pres = th && th.pressure ? ' QB threw under pressure.' : '';
+  const cov = [...new Set(E.filter(e => e.type === 'covered').map(e => O(e.who)))], covTxt = cov.length ? `${cov.join(' and ')} ${cov.length > 1 ? 'were' : 'was'} covered` : '';
+  const pres = th && th.pressure ? ` ${O(0)} was hurried: the ball came out ${th.short.toFixed(1)} yds short.` : th && th.tight ? ' No clean look, so he took the tightest window.' : '';
+  const by = m => Math.abs(m).toFixed(1) + ' yds';
   const rd = th && th.read > 0 ? ` (${ordinal(th.read + 1)} read; ${covTxt})` : '';
   if (r.type === 'sack') {
     if (sc) return { t: sc.t, text: `Nobody got open: ${covTxt}. ${O(0)} ran and ${D(r.byI)} got him`, focus: [['o', 0], ['d', r.byI]] };
     const w = whyFree(r.byI) || { t: r.t, text: `${D(r.byI)} came free — nobody blocked the rush`, focus: [['d', r.byI]] };
+    if (r.early) w.text += `. He got home at ${r.t.toFixed(1)}s; ${O(0)} wasn't going to look until ${r.early.toFixed(1)}s`;
     if (cov.length) w.text += `; ${covTxt}`;
     return w;
   }
   if (r.type === 'int') return { t: r.t, focus: [['d', r.byI], ['o', th.to]],
-    text: (r.missBy != null ? `${D(r.byI)} was sitting on it — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.${pres}` : r.jumped ? `${D(r.byI)} jumped the route in front of ${O(th.to)}` : `${D(r.byI)} out-fought ${O(th.to)} for the ball`) + rd };
+    text: (r.missBy != null ? `${D(r.byI)} was sitting on it — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.` : r.jumped ? `${D(r.byI)} undercut the route in front of ${O(th.to)}.` : `${D(r.byI)} beat ${O(th.to)} to the spot by ${by(r.margin)}.`) + pres + rd };
   if (r.type === 'incomplete') {
     if (r.why === 'tipped') return { t: r.t, text: `${D(r.byI)} tipped it in the throwing lane`, focus: [['d', r.byI]] };
-    if (r.why === 'breakup') return { t: r.t, text: `${D(r.byI)} closed and broke it up on ${O(th.to)}` + rd, focus: [['d', r.byI], ['o', th.to]] };
+    if (r.why === 'breakup') return { t: r.t, text: (r.fifty ? `50/50 ball: ${D(r.byI)} and ${O(th.to)} got there together, and ${D(r.byI)} knocked it away.` : `${D(r.byI)} got to the ball ${by(r.margin)} ahead of ${O(th.to)} and broke it up.`) + pres + rd, focus: [['d', r.byI], ['o', th.to]] };
     if (r.why === 'nobody') return { t: r.t, text: `Off target — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.${pres}`, focus: [['o', th.to]] };
+    if (r.why === 'thrown away') return { t: r.t, text: `Nobody got open${covTxt ? ': ' + covTxt : ''}. With the rush on him ${O(0)} threw it away`, focus: [['o', 0]] };
     return { t: r.t, text: th ? `Thrown ${r.why}.${pres}` : 'Play broke down', focus: th ? [['o', th.to]] : [] };
   }
   if (c) {
     const f = [['o', c.who]]; if (c.nearI >= 0) f.push(['d', c.nearI]);
-    const text = c.contested ? `${O(c.who)} won a contested catch over ${D(c.defI)}`
+    const text = c.fifty ? `50/50 ball: ${O(c.who)} and ${D(c.defI)} got there together, and ${O(c.who)} came down with it`
+      : c.tight ? `Tight window: ${O(c.who)} beat ${D(c.defI)} to the ball by only ${by(c.margin)}, so he was down right there`
+      : c.contested ? `${O(c.who)} beat ${D(c.defI)} to the ball by ${by(c.margin)} and kept running`
       : c.sep >= 3.5 ? `${O(c.who)} was wide open — nearest defender ${c.sep.toFixed(1)} yds away`
       : `${O(c.who)} got open by ${c.sep.toFixed(1)} yds`;
-    return { t: c.t, text: text + rd, focus: f };
+    return { t: c.t, text: text + '.' + pres + rd, focus: f };
   }
   if (sc) return { t: sc.t, text: `Nobody got open: ${covTxt}. ${O(0)} took off ${gain > 0 ? 'for ' + gain : 'and got nowhere'}`, focus: [['o', 0]] };
   // runs
@@ -974,8 +1047,8 @@ const AI = (() => {
     const hx = clamp(P[0].x + dx, 1.5, CONFIG.field.width - 1.5), hole = { x: hx, y: c.los + 2 };
     const order = c.D.map((_, i) => i).sort((a, b) => dist(c.D[a], hole) - dist(c.D[b], hole));
     let k = 0;
-    for (const i of [1, 2, 3]) if (i !== r) P[i].assign = decoy && k++ ? R(P[i], 'go', c.los) : blk(order[decoy ? 0 : k++]);
-    P[r].assign = custom([{ x: (P[r].x + hx) / 2, y: P[0].y + 0.5 }, { x: hx, y: c.los + depth }]);
+    for (const i of [1, 2, 3]) if (i !== r) P[i].assign = decoy && k++ ? R(P[i], 'go', c.los) : blk(order[decoy ? 0 : k++]);      // decoy: one lead block, the other runs his man off
+    P[r].assign = custom(P[r].y > P[0].y + 1 ? [{ x: hx, y: c.los + depth }] : [{ x: (P[r].x + hx) / 2, y: P[0].y + 0.5 }, { x: hx, y: c.los + depth }]);
     p.playType = 'handoff'; p.ballTo = r; return true;
   }
   // the offensive playbook. build() fills in assignments and returns the QB's reads in order (or true for a run, false if it can't be run from this formation)
@@ -996,8 +1069,9 @@ const AI = (() => {
     { id: 'qbSweep',    cat: 'run', build(p, c) { const P = p.players, s = weakSide(P, c.D, c.los), [n, m, w] = byNear(P); P[0].assign = R(P[0], s < 0 ? 'sweepL' : 'sweepR', c.los); P[n].assign = blk(); P[m].assign = R(P[m], 'go', c.los); P[w].assign = R(P[w], 'go', c.los); p.playType = 'keep'; return true; } },
   ];
   const TIMING = [0.7, null, 1.9];               // QB hold: quick release / auto / let it develop
-  function offPlan(i, form, D, los, names, tIdx = 1) {
+  function offPlan(i, form, D, los, names, tIdx) {
     const p = makeOffPlan(form, names), play = OFF_PLAYS[i], r = play.build(p, { los, D });
+    if (tIdx == null) tIdx = play.cat === 'quick' ? 0 : play.cat === 'deep' ? 2 : 1;      // each kind of pass has a natural rhythm
     if (r === false) return null;
     if (play.pass) { p.playType = 'pass'; p.reads = r; p.hold = TIMING[tIdx]; }
     p.call = play.id; return p;
@@ -1016,7 +1090,7 @@ const AI = (() => {
   }
   const leftToRight = (D, idx) => idx.slice().sort((a, b) => D[a].x - D[b].x);
   const DEF_PLAYS = [
-    { id: 'manFree',   cat: 'man',      build(D, O, los) { const o = shallow(D), W = CONFIG.field.width; D[o[3]].assign = zone(W / 2, los + 13, 8); manUp(D, o.slice(0, 3), O); } },
+    { id: 'manFree',   cat: 'man',      build(D, O, los) { const o = shallow(D), W = CONFIG.field.width; D[o[3]].assign = zone(W / 2, los + 13, 12); manUp(D, o.slice(0, 3), O); } },      // the free safety has the whole width
     { id: 'manSpy',    cat: 'man',      build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = { type: 'man', target: 0 }; manUp(D, q.slice(1), O); } },
     { id: 'manBlitz',  cat: 'pressure', build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = blitz(); manUp(D, q.slice(1), O); } },
     { id: 'blitz2',    cat: 'blitz',    build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = blitz(); D[q[1]].assign = blitz(); manUp(D, q.slice(2), O); } },
@@ -1051,7 +1125,8 @@ const AI = (() => {
   // ---- reading the trained table
   const bucket = t => t <= 3 ? 'S' : t <= 9 ? 'M' : 'L';
   const sitKey = (los, down) => bucket(lineToGain(los) - los) + (down >= 3 ? 2 : 1);              // distance to go + early/late down
-  const vKey = (los, down) => (los < (CONFIG.rules.firstDownAt || 0) ? 'a' : 'b') + bucket(lineToGain(los) - los) + down;
+  const vBucket = t => t <= 2 ? 1 : t <= 5 ? 2 : t <= 8 ? 3 : t <= 12 ? 4 : t <= 16 ? 5 : 6;      // the drive-value table is finer than the play tables: a 4-yard gain has to count for something
+  const vKey = (los, down) => (los < (CONFIG.rules.firstDownAt || 0) ? 'a' : 'b') + vBucket(lineToGain(los) - los) + down;
   const flat = (n, v) => Array.from({ length: n }, () => v);
   const qOff = (sit, of, df) => (POL && (POL.off[sit + '|' + of + '|' + df] || POL.offC[of + '|' + df] || POL.offAll)) || flat(OFF_PLAYS.length, 30);
   const qDef = (sit, of, df) => (POL && (POL.def[sit + '|' + of + '|' + df] || POL.defC[of + '|' + df] || POL.defAll)) || flat(DEF_PLAYS.length, 30);
@@ -1133,7 +1208,7 @@ const AI = (() => {
            softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, pickFormation, planOffense, planDefense, setPolicy(p) { POL = p; } };
 })();
 
-const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, makeOffPlan, makeDefPlan, placeForm, genForms,
+const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
              OFF_FORMS, DEF_FORMS, presetRoute, rngMake };
 (typeof window !== 'undefined' ? window : globalThis).BB = BB;
 
@@ -1481,8 +1556,8 @@ function commentary(run) {
     read: e => `${O(0)} looks for ${O(e.who)}...`,
     covered: e => `${O(e.who)} is covered${e.pressure ? ' and the rush is here!' : '.'}`,
     rush: e => `${D(e.by)} is coming after the QB!`,
-    throw: e => `${O(e.to)} is open. Ball's away!`,
-    catch: e => `Caught by ${O(e.who)}${e.contested ? ' in traffic' : ''}!`,
+    throw: e => e.pressure ? `${O(0)} is hurried. He gets it away to ${O(e.to)}!` : e.tight ? `Nothing clean. He fits it in to ${O(e.to)}!` : `${O(e.to)} is open. Ball's away!`,
+    catch: e => e.fifty ? `50/50 ball... ${O(e.who)} comes down with it!` : e.tight ? `Tight window, but ${O(e.who)} holds on!` : `Caught by ${O(e.who)}${e.contested ? ' in traffic' : ''}!`,
     handoff: e => `${O(e.who)} takes the handoff.`,
     handoffFail: e => `No handoff! ${O(0)} keeps it.`,
     engage: e => `${O(e.b)} blocks ${D(e.d)}.`,
@@ -1490,8 +1565,9 @@ function commentary(run) {
     missBlock: e => `${O(e.b)} whiffs on ${D(e.d)}!`,
     brokenTackle: e => `${O(e.who)} shakes off ${D(e.by)}!`,
     scramble: () => `Nobody open. ${O(0)} runs for it!`,
-    tip: e => `Tipped by ${D(e.by)}!`, breakup: e => `Broken up by ${D(e.by)}!`, int: e => `Picked off by ${D(e.by)}!`,
-    tackle: e => `${D(e.by)} brings down ${O(e.who)}.`, sack: e => `${D(e.by)} sacks ${O(e.who)}!`, td: e => `Touchdown, ${O(e.who)}!`,
+    throwaway: () => `Nobody open and the rush is here. ${O(0)} throws it away.`,
+    tip: e => `Tipped by ${D(e.by)}!`, breakup: e => e.fifty ? `50/50 ball... knocked away by ${D(e.by)}!` : `Broken up by ${D(e.by)}!`, int: e => `Picked off by ${D(e.by)}!`,
+    tackle: e => e.tight ? `${D(e.by)} drops him right there.` : `${D(e.by)} brings down ${O(e.who)}.`, sack: e => `${D(e.by)} sacks ${O(e.who)}!`, td: e => `Touchdown, ${O(e.who)}!`,
   };
   return [{ t: 0, text: 'Hut!' }].concat(run.events.filter(e => say[e.type]).map(e => ({ t: e.t, text: say[e.type](e) })));
 }

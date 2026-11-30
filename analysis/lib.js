@@ -2,32 +2,18 @@
 // The only trick: in the in-memory copy, each random draw is tagged by its source so experiments can freeze sources one at a time.
 'use strict';
 const fs = require('fs'), path = require('path');
-let src = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
-const TAGS = [
-  ['block',   '(s.rng() * 2 - 1) * B.holdVar',                         "(s.rngT('block') * 2 - 1) * B.holdVar"],
-  ['tip',     'if (s.rng() < P.deflectChance)',                        "if (s.rngT('tip') < P.deflectChance)"],
-  ['scatter', 'Math.sqrt(s.rng()), an = s.rng() * Math.PI * 2',        "Math.sqrt(s.rngT('scatter')), an = s.rngT('scatterAngle') * Math.PI * 2"],
-  ['contest', 'if (s.rng() >= pCatch)',                                "if (s.rngT('contest') >= pCatch)"],
-  ['int',     'if (s.rng() < clamp(P.intBase',                         "if (s.rngT('int') < clamp(P.intBase"],
-  ['tackle',  '!pocket && s.rng() < C.tackle.breakChance',             "!pocket && s.rngT('tackle') < C.tackle.breakChance"],
-];
-for (const [tag, a, b] of TAGS) { if (src.split(a).length !== 2) throw new Error('random source not found (game code changed?): ' + tag); src = src.replace(a, b); }
-if (/s\.rng\(\)/.test(src.slice(0, src.indexOf('const AI = ')))) throw new Error('untagged random source in the sim');
-// frozen sources return a fixed value instead of a roll: scatter -> 0 (ball goes exactly where aimed), everything else -> 0.5 (the median: "threshold" resolution)
-const FROZEN = new Set(), FIX = { scatter: 0, scatterAngle: 0 }, COUNT = {};
-src = src.replace("const s = { t: 0, step: 0, los, preview: pv, rng: rngMake(opts.seed ?? 12345),", "const s = { t: 0, step: 0, los, preview: pv, rngT(tag) { globalThis.__COUNT[tag] = (globalThis.__COUNT[tag] || 0) + 1; return globalThis.__FROZEN.has(tag.replace('Angle', '')) ? (globalThis.__FIX[tag] ?? 0.5) : this.rng(); }, rng: rngMake(opts.seed ?? 12345),");
-if (!src.includes('rngT(tag)')) throw new Error('could not hook createSim');
-globalThis.__FROZEN = FROZEN; globalThis.__FIX = FIX; globalThis.__COUNT = COUNT;
+const src = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+// Since the strategy rebuild the sim has no random sources at all. This guard fails loudly if one ever comes back.
+if (/s\.rng\(|Math\.random\(/.test(src.slice(src.indexOf('Simulation — fixed timestep'), src.indexOf('post-play analysis')))) throw new Error('the sim uses a random number again');
+const SOURCES = [], COUNT = {}, freeze = () => {};
 new Function(src)();
 const B = globalThis.BB, A = B.AI, C = B.CONFIG;
-const SOURCES = TAGS.map(t => t[0]);
-const freeze = list => { FROZEN.clear(); for (const t of list) FROZEN.add(t); };
 const OT = B.teamPlayers('pie'), DT = B.teamPlayers('gravy'), ON = B.teamNames('pie'), DN = B.teamNames('gravy');
 const LOS = C.field.startYard;
 const form = (list, name, los = LOS, mirror = false) => B.placeForm(list.find(f => f.name === name), los, mirror);
 const offForm = (n, los, m) => form(B.OFF_FORMS, n, los, m), defForm = (n, los, m) => form(B.DEF_FORMS, n, los, m);
 const playIdx = id => A.OFF_PLAYS.findIndex(p => p.id === id), defIdx = id => A.DEF_PLAYS.findIndex(p => p.id === id);
-const offPlay = (id, of, df, los = LOS, t = 1) => A.offPlan(playIdx(id), of, df.pts, los, ON, t);
+const offPlay = (id, of, df, los = LOS, t) => A.offPlan(playIdx(id), of, df.pts, los, ON, t);     // t omitted = the play's natural timing
 const defPlay = (id, df, of, los = LOS) => A.defPlan(defIdx(id), df, of.pts, los, DN);
 const run = (op, dp, seed, los = LOS, lite = true) => B.runPlay(op, dp, los, { seed, lite, offTeam: OT, defTeam: DT });
 // one number per play. yards: gain (a TD counts the yards to the goal line, an interception 0). value: the trained model's chance the drive ends in a TD after this play (1st down).

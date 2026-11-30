@@ -1,5 +1,7 @@
 # Turkey Bowl: skill vs. luck
 
+> This is the baseline analysis of the game before the strategy rebuild. Results after round 1 of the rebuild are in `ROUND1.md`; the baseline tables are in `out/baseline/`.
+
 Analysis only. No game code was changed. Every number below comes from headless runs of the game's own simulation; scripts are in this folder and their full tables are in `out/`.
 
 ## Verdict
