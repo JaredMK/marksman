@@ -6,7 +6,7 @@ Analysis only. No game code was changed. Every number below comes from headless 
 
 **Matches are decided by skill. Individual pass plays are decided by a dice roll. And the skill that wins is narrow: avoid the trap calls and pick the one best call on each side.**
 
-- **The better coach wins the game.** @@LADDER_LINE@@
+- **The better coach wins the game.** Over 120 games per pairing the ladder is steep and has no upsets to speak of: a 12-line rule-of-thumb coach beats random drawing 96% of the time, the medium AI beats that coach 90%, and the hard AI beats medium 94% and everyone else 100%.
 - **But one roll decides most pass plays.** The same two plans replayed 600 times: a deep shot against man coverage gains 0 yards at the 10th and 50th percentile and 23 at the 90th. Completion is 48%, interception 10%. Freezing the contested-catch roll alone removes essentially all of that spread; the other five random sources barely register on passes.
 - **Runs are already nearly deterministic** (spread of 0-2 yards), but they are also nearly worthless (see problem 1).
 - **Most planning decisions have no measurable effect.** Whom a blocker blocks, block vs. decoy route, how many reads the QB has, and the computer's memory of your tendencies all moved outcomes by less than the noise.
@@ -61,7 +61,30 @@ The sim has exactly six random sources. With all six frozen every matchup is per
 
 ### 2. Skill ladder
 
-@@LADDER_TABLES@@
+Five coaches, 120 games per pairing (first to 3 touchdowns). "Masher" draws random routes, reads and coverages. "Playbook" picks a sensible play at random (the game's Easy). "Heuristic" is a dozen if/then rules a casual player could follow. Medium and Hard are the trained, searching AI.
+
+Win rate of the row coach against the column coach:
+
+| | masher | playbook | heuristic | medium | hard |
+| --- | --- | --- | --- | --- | --- |
+| masher | - | 31% | 4% | 3% | 0% |
+| playbook | 69% | - | 9% | 3% | 0% |
+| heuristic | 96% | 91% | - | 10% | 0% |
+| medium | 98% | 98% | 90% | - | 6% |
+| hard | 100% | 100% | 100% | 94% | - |
+
+Yards per play by the row coach's offense against the column coach's defense:
+
+| | masher | playbook | heuristic | medium | hard |
+| --- | --- | --- | --- | --- | --- |
+| masher | - | 3.8 | 3.9 | 2.9 | 1.7 |
+| playbook | 4.7 | - | 3.8 | 2.8 | 1.3 |
+| heuristic | 8.0 | 5.1 | - | 2.8 | 1.6 |
+| medium | 9.4 | 7.4 | 6.0 | - | 3.8 |
+| hard | 14.7 | 10.9 | 7.9 | 7.8 | - |
+
+- **A clear ladder at every rung**, which is what a skill game looks like. Dice do not rescue the weaker coach over a game.
+- **Where the hard AI's edge comes from matters.** The playbook matrix below says "always deep shot, always man-free", yet Hard still beats Medium 94% and gains 7.8 yards a play on it. Hard simulates each candidate play against the exact lineups on the field before choosing. Its skill is finding the hole in *this* formation pairing, which fits experiment 3b: the plan space is full of matchup-specific exploits. That is real depth, but it rewards brute-force trial (the preview scrubber, for a human) more than reading the opponent.
 
 ### 3. Counter matrix (12,500 plan pairs, all 100 formation pairings)
 
