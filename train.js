@@ -2,7 +2,7 @@
 //
 //   node train.js                 train, embed the policy, then print win rates
 //   node train.js --eval          only print win rates for the embedded policy
-//   options: --gens 14  --plays 7000 (per worker per generation)  --games 150 (per matchup)  --workers 4
+//   options: --gens 14  --plays 7000 (per worker per generation)  --games 150 (per matchup)  --workers 4  --no-eval
 //
 // Method (deliberately simple): both sides call plays from the playbook in index.html. For every
 // (distance-to-go, early/late down, offensive formation, defensive formation) we keep, per play, the
