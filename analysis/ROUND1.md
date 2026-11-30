@@ -51,7 +51,17 @@ Full play-by-call table and the run table are in `out/8_acceptance.md`.
 
 ## Skill ladder after retraining
 
-@@LADDER@@
+Retrained on 378,000 self-play plays. 60 games per pairing, first to 3 touchdowns. Win rate of the row coach against the column coach:
+
+| | masher | playbook | heuristic | medium | hard |
+| --- | --- | --- | --- | --- | --- |
+| masher | - | 28% | 13% | 5% | 0% |
+| playbook | 72% | - | 32% | 3% | 0% |
+| heuristic | 87% | 68% | - | 2% | 2% |
+| medium | 95% | 97% | 98% | - | 5% |
+| hard | 100% | 100% | 98% | 95% | - |
+
+The ladder holds at every rung. Two things to note: the rule-of-thumb coach is closer to the random-playbook coach than before (68%, was 91%), because its rules were written for the old sim; and the hard AI's offense scores on 93-99% of its drives against everything below it, and 95% against medium. Full tables are in `out/2_skill_ladder.md`.
 
 ## What missed, and why
 
@@ -60,7 +70,7 @@ Full play-by-call table and the run table are in `out/8_acceptance.md`.
 3. **Quick and mid rows don't match the target.** Mid passes beat man too easily (the go route in `goCurl` wins one-on-one) and do not beat zone, because a zone defender now matches the deepest receiver tightly and the second receiver in his zone is not open by enough.
 4. **Runs don't beat man through clear-outs.** The back's own man defender still makes the tackle at 4-5 yards. Runs do win against deep shells.
 5. **Block target matters in under half of handoffs.** With four players a side, the lead blocker often can't reach any defender but the nearest, so the choice changes nothing (median 0.0, mean 2.3 yd).
-6. **Offense is stronger than before.** The equilibrium is worth about 7 adjusted yards a play, and self-play drives end in touchdowns more often than at baseline. Completions are near-certain once the QB throws, because he only throws windows he has worked out; the defense wins by denying the throw, not by breaking it up.
+6. **Offense is too strong.** The equilibrium is worth about 7 adjusted yards a play when 5 is enough to keep a drive alive. In the trained AI's self-play 67% of drives end in a touchdown (about 35% before the rebuild), and the hard AI scores on nearly every drive against weaker coaches. Completions are near-certain once the QB throws, because he only throws windows he has worked out; the defense wins by denying the throw, not by breaking it up.
 
 ## Decisions that go beyond the brief
 
