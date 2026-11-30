@@ -72,6 +72,7 @@ button img.px{margin:2px 4px}
 #title{flex-direction:column;justify-content:flex-end;background:#000}
 #menu{position:relative;margin:0 14px calc(14px + env(safe-area-inset-bottom));padding:8px;background:rgba(24,14,8,.82);display:flex;flex-direction:column;gap:6px}
 #menu button{min-height:40px}
+#code{width:200px;height:56px;border:2px solid var(--glow);background:#000;color:var(--glow);font:bold 34px monospace;letter-spacing:12px;text-align:center;text-transform:uppercase;border-radius:0}
 </style>
 </head>
 <body>
@@ -97,6 +98,7 @@ button img.px{margin:2px 4px}
   </div>
   <div id="title"><canvas id="tcv"></canvas><div id="menu"></div></div>
 </div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -148,6 +150,7 @@ const CONFIG = {
   fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8,
              outro: { tackle: 1.4, int: 1.9, inc: 1.3, td: 3.0, oob: 0.5 } },   // seconds of on-field reaction after the whistle
   ui:      { hit: 2.1, handle: 1.5, margin: 2 },
+  net:     { pingMs: 3000, timeoutMs: 45000, joinMs: 15000 },   // remote play: heartbeat, give-up time, how long to look for a room
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
   stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.12, blocking: 0.3, tackling: 0.5 },
   ai: {
@@ -1200,14 +1203,87 @@ const SFX = (() => {
   return { play(n) { try { S[n] && S[n](); } catch (e) {} } };
 })();
 
+/* ---------- remote play: a thin transport (PeerJS, or BroadcastChannel for local two-tab tests) ---------- */
+const NET = (() => {
+  const PREFIX = 'turkeybowl-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ', N = CONFIG.net;
+  const useBC = new URLSearchParams(location.search).get('transport') === 'bc';   // test hook: two tabs on one machine, no server needed
+  let peer = null, link = null, ch = null, onMsg = null, onDown = null, alive = 0, hb = null, done = false, pending = null;
+  const code4 = () => Array.from({ length: 4 }, () => ABC[Math.floor(Math.random() * ABC.length)]).join('');
+  const errText = e => ({ 'browser-incompatible': "This browser can't do online play.", network: "Can't reach the matchmaking server. Check your connection.",
+    'server-error': 'The matchmaking server is having trouble. Try again in a minute.', 'socket-error': "Can't reach the matchmaking server. Check your connection.",
+    'socket-closed': 'Lost the matchmaking server.', 'peer-unavailable': 'No game found with that code.' })[e && e.type] || 'Connection problem. Try again.';
+  function drop(why) { if (done) return; done = true; clearInterval(hb); onDown && onDown(why); }
+  function ready(sendFn, closeFn, cb) {      // connection established: start the heartbeat
+    link = { send: sendFn, close: closeFn }; alive = Date.now(); done = false;
+    hb = setInterval(() => { try { sendFn({ t: 'ping' }); } catch (e) {} if (Date.now() - alive > N.timeoutMs) drop('timeout'); }, N.pingMs);
+    cb('open');
+  }
+  function rx(m) { alive = Date.now(); if (!m || m.t === 'ping') return; if (m.t === 'bye') return drop('left'); onMsg && onMsg(m); }
+  function host(cb) {
+    close(); done = false;
+    if (useBC) { const code = code4(); ch = new BroadcastChannel('tb-' + code); cb('code', code);
+      ch.onmessage = e => { const m = e.data; if (m.from === 'host') return; if (m.hello && !link) { ch.postMessage({ from: 'host', welcome: 1 }); ready(d => ch.postMessage({ from: 'host', d }), () => ch.close(), cb); } else if (m.d) rx(m.d); };
+      return; }
+    if (!window.Peer) return cb('error', 'Online play needs an internet connection (PeerJS did not load).');
+    const code = code4();
+    peer = new Peer(PREFIX + code, { debug: 0 });
+    peer.on('open', () => cb('code', code));
+    peer.on('connection', c => {
+      if (link) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); }); return; }
+      c.on('open', () => { c.on('data', rx); c.on('close', () => drop('closed')); c.on('error', () => drop('error')); ready(d => c.send(d), () => c.close(), cb); });
+    });
+    peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); peer = null; return host(cb); } if (link) drop('error'); else cb('error', errText(e)); });
+  }
+  function join(code, cb) {
+    close(); done = false;
+    const fail = msg => { if (!link) { close(); cb('error', msg); } };
+    pending = setTimeout(() => fail(`No game found with code ${code}.`), N.joinMs);
+    if (useBC) { ch = new BroadcastChannel('tb-' + code);
+      ch.onmessage = e => { const m = e.data; if (m.from !== 'host') return; if (m.welcome && !link) { clearTimeout(pending); ready(d => ch.postMessage({ from: 'guest', d }), () => ch.close(), cb); } else if (m.d) rx(m.d); };
+      ch.postMessage({ from: 'guest', hello: 1 }); return; }
+    if (!window.Peer) { clearTimeout(pending); return cb('error', 'Online play needs an internet connection (PeerJS did not load).'); }
+    peer = new Peer({ debug: 0 });
+    peer.on('open', () => {
+      const c = peer.connect(PREFIX + code, { reliable: true });
+      c.on('open', () => { clearTimeout(pending); c.on('data', m => m && m.t === 'full' ? fail('That game already has two players.') : rx(m)); c.on('close', () => drop('closed')); c.on('error', () => drop('error')); ready(d => c.send(d), () => c.close(), cb); });
+    });
+    peer.on('error', e => { if (link) drop('error'); else { clearTimeout(pending); fail(e.type === 'peer-unavailable' ? `No game found with code ${code}.` : errText(e)); } });
+  }
+  function send(m) { if (link) try { link.send(m); } catch (e) { drop('error'); } }
+  function close() {                    // leave quietly (the other side hears 'bye')
+    clearInterval(hb); clearTimeout(pending); done = true;
+    if (link) { try { link.send({ t: 'bye' }); } catch (e) {} const l = link; setTimeout(() => { try { l.close(); } catch (e) {} }, 200); }
+    link = null; if (ch) { const c = ch; setTimeout(() => c.close(), 250); ch = null; } if (peer) { const p = peer; setTimeout(() => { try { p.destroy(); } catch (e) {} }, 300); peer = null; }
+  }
+  addEventListener('pagehide', () => { if (link) try { link.send({ t: 'bye' }); } catch (e) {} });
+  return { host, join, send, close, on(m, d) { onMsg = m; onDown = d; }, get up() { return !!link && !done; } };
+})();
+// replays travel as compact integer arrays; the guest rebuilds the same frames the host recorded
+function packRun(run) {
+  const r = v => Math.round(v * 100), F = run.frames, no = F[0].o.length, nd = F[0].d.length;
+  return { no, nd, dt: run.dt, dur: run.dur, los: run.los, events: run.events, result: run.result, offNames: run.offNames, defNames: run.defNames,
+    f: F.map(f => [].concat(...f.o.map(e => [r(e[0]), r(e[1]), e[2]]), ...f.d.map(e => [r(e[0]), r(e[1]), e[2]]), r(f.b[0]), r(f.b[1]), r(f.b[2]), f.b[3], f.c, f.r, f.k)) };
+}
+function unpackRun(p) {
+  const u = v => v / 100, frames = p.f.map(a => { let i = 0; const take = n => Array.from({ length: n }, () => { const e = [u(a[i]), u(a[i + 1]), a[i + 2]]; i += 3; return e; });
+    const o = take(p.no), d = take(p.nd); return { o, d, b: [u(a[i]), u(a[i + 1]), u(a[i + 2]), a[i + 3]], c: a[i + 4], r: a[i + 5], k: a[i + 6] }; });
+  return { frames, events: p.events, result: p.result, dur: p.dur, dt: p.dt, los: p.los, offNames: p.offNames, defNames: p.defNames };
+}
+
+
 /* ---------- match flow ---------- */
 const offId = () => game.teams[game.offense], defId = () => game.teams[1 - game.offense];
 const tn = i => TEAMS[game.teams[i]].name, tcol = i => TEAMS[game.teams[i]].color;
 const isCpu = side => game.mode === 'cpu' && game.cpu.side === side;
+const isNet = () => game.mode === 'net', isHost = () => isNet() && game.net.role === 'host', mine = () => game.net.side;
+const curPh = () => ui.phase === 'wait' ? ui.waitFrom : ui.phase;      // while waiting on the other player, keep showing what you just did
+const netGame = () => ({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() });
+function waitFor(what) { ui.waitFrom = ui.phase; ui.waitWhat = what; ui.phase = 'wait'; updateUI(); }
 const simOpts = extra => Object.assign({ offTeam: teamPlayers(offId()), defTeam: teamPlayers(defId()) }, extra);
 const aiCtx = extra => Object.assign({ level: game.cpu.level, los: ui.los, down: game.down, mem: ui.mem }, simOpts(), extra);
 function cover(title, sub, btnLabel, next) { ui.phase = 'cover'; ui.cover = { title, sub, btn: btnLabel, next }; updateUI(); }
 function startMatch(mode) {
+  if (mode === 'net') return netStart();
   newGame({ mode, cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null });
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null;
   startDown();
@@ -1216,6 +1292,7 @@ function startDown() {
   const los = ui.los = game.los, o = game.offense;
   ui.offForms = genForms(OFF_FORMS, los); ui.defForms = genForms(DEF_FORMS, los);
   ui.offPick = 0; ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++;
+  if (isNet()) return netDown();
   if (isCpu(o)) { ui.offPick = AI.pickFormation('off', game.cpu.level, los, game.down, ui.offForms); setPhase('formDef'); }
   else if (game.mode === 'cpu') setPhase('formOff');
   else cover(`${tn(o)}: offense`, 'Pick your formation in secret. Both lineups are revealed before anyone draws.', 'Ready', () => setPhase('formOff'));
@@ -1234,7 +1311,12 @@ function setPhase(ph) {
   updateUI();
 }
 function snap() {
+  const pre = netGame();
   ui.run = runPlay(ui.offPlan, ui.defPlan, ui.los, simOpts({ seed: (Math.random() * 2 ** 31) | 0 }));
+  if (isHost()) NET.send({ t: 'play', game: pre, run: packRun(ui.run), off: ui.offPlan, def: ui.defPlan });
+  showRun();
+}
+function showRun() {                   // both sides: present a play that has already been simulated
   ui.an = analyze(ui.run); ui.outro = buildOutro(ui.run); ui.lines = commentary(ui.run);
   ui.sides = { o: offId(), d: defId() };      // who was on which side for this play (possession may flip before the replay)
   if (game.mode === 'cpu') {           // the computer remembers what you like to call
@@ -1298,19 +1380,59 @@ const actions = {
   quick() { startMatch('cpu'); },
   pvp() { startMatch('pvp'); },
   how() { ui.phase = 'how'; },
-  menu() { ui.phase = 'title'; ui.paused = null; },
+  menu() { if (isNet()) NET.close(); ui.phase = 'title'; ui.paused = null; },
   again() { startMatch(game.mode); },
-  pause() { ui.paused = 'menu'; },
+  pause() { ui.paused = isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
   restart() { const live = ui.phase === 'play'; ui.paused = null; ui.pb = { t: 0, o: 0, playing: true, live, hold: 0, didHold: live }; if (live) SFX.play('snap'); },
   quit() { ui.paused = 'confirm'; },
-  quitNo() { ui.paused = 'menu'; },
-  quitYes() { ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
+  quitNo() { ui.paused = isNet() ? null : 'menu'; },
+  quitYes() { if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
+  // play a friend
+  friend() { ui.phase = 'net'; ui.net = { view: 'menu' }; },
+  netHost() {
+    ui.net = { view: 'host', code: null, msg: 'Opening a room...' };
+    NET.on(netMsg, netDrop);
+    NET.host((evt, d) => { if (ui.phase !== 'net') return;
+      if (evt === 'code') { ui.net.code = d; ui.net.msg = 'Waiting for your friend to join...'; }
+      else if (evt === 'error') ui.net = { view: 'error', msg: d };
+      else if (evt === 'open') { game.mode = 'net'; startMatch('net'); return; }
+      updateUI(); });
+  },
+  netJoinView() { ui.net = { view: 'join' }; },
+  netJoin() {
+    const code = (ui.net.code || ($('code') && $('code').value) || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+    if (code.length !== 4) { ui.net.msg = 'Codes are 4 letters.'; return; }
+    ui.net = { view: 'joining', code, msg: `Looking for game ${code}...` };
+    NET.on(netMsg, netDrop);
+    NET.join(code, (evt, d) => { if (ui.phase !== 'net') return;
+      if (evt === 'open') ui.net.msg = 'Connected! Waiting for the host...';
+      else if (evt === 'error') ui.net = { view: 'error', msg: d, code };
+      updateUI(); });
+  },
+  netCopy() {
+    const url = location.href.split(/[?#]/)[0] + '?room=' + ui.net.code, done = () => { ui.net.copied = true; updateUI(); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => { fallbackCopy(url); done(); });
+    else { fallbackCopy(url); done(); }
+  },
+  netCancel() { NET.close(); ui.net = { view: 'menu' }; clearRoomParam(); },
+  netMenu() { NET.close(); ui.phase = 'title'; ui.paused = null; ui.net = null; clearRoomParam(); },
+  rematch() {
+    if (!NET.up) return;
+    ui.rematch = true;
+    if (isHost()) netReady('host'); else NET.send({ t: 'ready' });
+  },
   coverGo() { ui.cover.next(); },
   // formations
   form(v) { if (ui.phase === 'formOff') ui.offPick = v; else ui.defPick = v; },
   lockForm() {
     SFX.play('lock');
+    if (isNet()) {                     // both sides pick at the same time; the host reveals once both are in
+      const side = ui.phase === 'formOff' ? 'off' : 'def', i = side === 'off' ? ui.offPick : ui.defPick;
+      waitFor('formation');
+      if (isHost()) netPick(side, i); else NET.send({ t: 'form', side, i });
+      return;
+    }
     if (ui.phase === 'formDef') return reveal();
     if (isCpu(1 - game.offense)) { ui.defPick = AI.pickFormation('def', game.cpu.level, ui.los, game.down, ui.defForms); return reveal(); }
     cover(`Pass to ${tn(1 - game.offense)}`, 'DEFENSE: pick your formation in secret.', 'Ready', () => setPhase('formDef'));
@@ -1353,6 +1475,13 @@ const actions = {
   undo() { const u = ui.undo.pop(); if (!u) return; const o = JSON.parse(u); if (ui.phase === 'planOff') ui.offPlan = o.plan; else ui.defPlan = o.plan; ui.sel = o.sel; },
   lock() {
     const o = game.offense;
+    if (isNet()) {                     // send only the locked-in plan; the host runs the play when both are in
+      const side = ui.phase === 'planOff' ? 'off' : 'def', plan = side === 'off' ? ui.offPlan : ui.defPlan;
+      if (side === 'off' ? offStatus(plan, ui.preview) : defStatus(plan)) return; SFX.play('lock');
+      waitFor('plan');
+      if (isHost()) netPlan(side, plan); else NET.send({ t: 'plan', side, plan });
+      return;
+    }
     if (ui.phase === 'planDef') {
       if (defStatus(ui.defPlan)) return; SFX.play('lock');
       if (!isCpu(o)) return cover(`Pass to ${tn(o)}`, 'OFFENSE: both lineups are revealed. Draw your play.', 'Ready', () => setPhase('planOff'));
@@ -1369,8 +1498,80 @@ const actions = {
     ui.pvPlay = !ui.pvPlay; if (ui.pvPlay && ui.scrub >= Math.min(CONFIG.sim.timelineMax, ui.preview.dur) - 0.05) ui.scrub = 0;
   },
   replay() { ui.pb = { t: 0, o: 0, playing: true, live: false, hold: 0, didHold: false }; },
-  next() { if (game.winner != null) ui.phase = 'over'; else startDown(); },
+  next() {
+    if (game.winner != null) { ui.phase = 'over'; ui.rematch = false; return; }
+    if (!isNet()) return startDown();
+    waitFor('next');
+    if (isHost()) netReady('host'); else NET.send({ t: 'ready' });
+  },
 };
+/* ---------- remote play: the host owns the game; the guest sends picks and plans, and replays what the host recorded ---------- */
+function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
+function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+function netStart() {                  // host: (re)start the match and tell the guest
+  newGame({ mode: 'net', net: { role: 'host', side: 0 } });
+  ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.net = null; clearRoomParam();
+  NET.send({ t: 'start', game: netGame() });
+  startDown();
+}
+function netDown() {                   // host: new formation options for each side
+  const guestOff = game.offense !== mine();
+  ui.netPick = {}; ui.netPlan = {}; ui.ready = {};
+  NET.send({ t: 'down', game: netGame(), forms: guestOff ? ui.offForms : ui.defForms });
+  setPhase(guestOff ? 'formDef' : 'formOff');
+}
+function netPick(side, i) {
+  ui.netPick[side] = i; if (side === 'off') ui.offPick = i; else ui.defPick = i;
+  if (ui.netPick.off == null || ui.netPick.def == null) return;
+  const of = ui.offForms[ui.offPick], df = ui.defForms[ui.defPick];
+  NET.send({ t: 'reveal', off: of, def: df });
+  netReveal(of, df);
+}
+function netReveal(of, df) {           // both: show both lineups, then each side draws its own play
+  ui.offPlan = makeOffPlan(of, teamNames(offId())); ui.defPlan = makeDefPlan(df, teamNames(defId()));
+  setPhase(game.offense === mine() ? 'planOff' : 'planDef');
+}
+function netPlan(side, plan) {
+  ui.netPlan[side] = plan;
+  if (!ui.netPlan.off || !ui.netPlan.def) return;
+  ui.offPlan = ui.netPlan.off; ui.defPlan = ui.netPlan.def;
+  snap();
+}
+function netReady(who) {
+  ui.ready[who] = true;
+  if (!ui.ready.host || !ui.ready.guest) return;
+  ui.ready = {};
+  if (game.winner != null) netStart(); else startDown();
+}
+function netMsg(m) {
+  const host = isNet() && isHost();
+  if (host) {
+    if (m.t === 'form') netPick(m.side === 'off' ? 'off' : 'def', clamp(m.i | 0, 0, 2));
+    else if (m.t === 'plan' && m.plan && m.plan.players) netPlan(m.side === 'off' ? 'off' : 'def', m.plan);
+    else if (m.t === 'ready') netReady('guest');
+  } else {
+    if (m.t === 'start') { newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); }
+    else if (m.t === 'down') {
+      Object.assign(game, m.game); ui.los = game.los;
+      const off = game.offense === mine();
+      if (off) { ui.offForms = m.forms; ui.offPick = 0; } else { ui.defForms = m.forms; ui.defPick = 0; }
+      ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++;
+      setPhase(off ? 'formOff' : 'formDef');
+    }
+    else if (m.t === 'reveal') netReveal(m.off, m.def);
+    else if (m.t === 'play') { Object.assign(game, m.game); ui.offPlan = m.off; ui.defPlan = m.def; ui.run = unpackRun(m.run); showRun(); }
+  }
+  if (m.t === 'forfeit') { game.winner = mine(); NET.close(); netNotice(`${tn(1 - mine())} quit.`, `You win by forfeit, ${tn(mine())}!`); }
+  updateUI();
+}
+function netDrop(why) {
+  if (ui.phase === 'title') return;
+  if (ui.phase === 'net' && ui.net && ui.net.view !== 'host') { ui.net = { view: 'error', msg: 'The connection dropped.' }; return updateUI(); }
+  if (ui.phase === 'over') { ui.rematch = false; ui.overNote = why === 'left' ? 'Your opponent left.' : 'Connection lost.'; return updateUI(); }
+  netNotice(why === 'left' ? 'Your opponent left.' : 'Connection lost.', why === 'timeout' ? "We haven't heard from the other phone in a while." : 'The game has ended.');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'code') { actions.netJoin(); updateUI(); } });
+function netNotice(title, sub) { ui.paused = null; ui.phase = 'netmsg'; ui.netNote = { title, sub }; updateUI(); }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const a = b.dataset.a, v = b.dataset.v;
@@ -1469,7 +1670,7 @@ cv.addEventListener('pointercancel', pointerEnd);
 
 /* ---------- timeline scrubber ---------- */
 const tl = $('tl');
-const inPlay = () => (ui.phase === 'result' || ui.phase === 'play') && !!ui.run;
+const inPlay = () => (curPh() === 'result' || curPh() === 'play') && !!ui.run;
 const tlMax = () => inPlay() ? ui.run.dur : CONFIG.sim.timelineMax;
 function tlSet(e) {
   if (ui.phase === 'play') return;
@@ -1521,6 +1722,7 @@ function capHTML() {
     let line = ui.lines[0]; for (const l of ui.lines) if (l.t <= pb.t + 0.01) line = l;
     return `<div>${ph === 'play' ? T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.red : '#5a1a14' }) + tag('Rec', PAL.w) : tag(pb.playing ? 'Play >' : 'Pause ||', PAL.w)}${T(line.text, { c: PAL.w })}</div>`;
   }
+  if (ph === 'wait') return `<div>${T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.glow : '#5a4a1c' })}${T('Waiting for opponent...', { c: PAL.glow })}</div>`;
   if (ph === 'think') return `<div>${tag('Stby')}${T(`${tn(game.offense)} is drawing up a play...`, { c: PAL.glow })}</div>`;
   return `<div>${ui.capStatus ? T(ui.capStatus, { c: ui.capOk ? '#8fe0a8' : PAL.glow }) : ''}${T(ui.capHint || '')}</div>`;
 }
@@ -1531,12 +1733,12 @@ function updateUI() {
     setHTML($('t1'), T(game.score[1]) + T(tn(1), { c: tcol(1) }) + (off === 1 ? T('@', { c: tcol(1) }) : ''));
     setHTML($('mid'), T(`${ordinal(game.down)} & ${goal ? 'goal' : ltg - game.los}`, { c: PAL.glow }) + '<br>' + T(`Ball on ${game.los}`, { c: PAL.dim }));
   }
-  setHTML($('pauseBtn'), T('||'));
+  setHTML($('pauseBtn'), isNet() ? T('Quit', { s: 1 }) : T('||'));
   let top = '', barL = '', barR = '', hint = '', status = '', ok = false, showTl = false, wide = false;
   const flash = ui.flash; ui.flash = '';
   if (ph === 'formOff' || ph === 'formDef') {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
-    hint = isOff ? "Offense: pick a formation. They can't see it yet." : isCpu(off) ? `Defense: pick a formation. ${tn(off)} has picked theirs.` : "Defense: pick a formation. They can't see it yet.";
+    hint = isNet() ? `You're ${tn(mine())} on ${isOff ? 'offense' : 'defense'}. Pick a formation; they're picking theirs.` : isOff ? "Offense: pick a formation. They can't see it yet." : isCpu(off) ? `Defense: pick a formation. ${tn(off)} has picked theirs.` : "Defense: pick a formation. They can't see it yet.";
     top = row(opts.map((f, i) => btn('form', f.name, { v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
     barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
   } else if (ph === 'planOff') {
@@ -1593,23 +1795,33 @@ function updateUI() {
   $('panel').style.display = top || barL || barR ? '' : 'none';
   setHTML($('cap'), capHTML());
   if (showTl) updateTimeline();
-  $('pauseBtn').style.visibility = ph === 'title' || ph === 'how' || ph === 'over' ? 'hidden' : 'visible';
+  $('pauseBtn').style.visibility = ['title', 'how', 'over', 'net', 'netmsg'].includes(ph) ? 'hidden' : 'visible';
   const cvr = $('cover'), big = (s, c) => `<div class="box">${T(s, { s: 4, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="box">${T(s, { c: c || PAL.w })}</div>`;
   const toggles = btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`);
-  if (ui.paused === 'confirm') setHTML(cvr, big('Quit this game?') + par('The score will be lost.', PAL.dim) + btn('quitYes', 'Yes, quit to menu') + btn('quitNo', 'No, go back', { cls: 'go' }));
+  const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
+  if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
+  else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + btn('netMenu', 'Back to menu', { cls: 'go' }));
+  else if (ph === 'net') setHTML(cvr, N.view === 'menu' ? big('Play a friend') + par('One of you creates a game and sends the code. The other joins.', PAL.dim) + btn('netHost', 'Create game', { cls: 'go' }) + btn('netJoinView', 'Join game') + btn('netMenu', 'Back')
+    : N.view === 'host' ? big('Your room') + (N.code ? code(N.code) + btn('netCopy', N.copied ? 'Link copied!' : 'Copy invite link', { cls: 'go' }) : '') + par(N.msg, PAL.dim) + btn('netCancel', 'Cancel')
+    : N.view === 'join' ? big('Join a game') + par('Enter the 4-letter code.', PAL.dim) + `<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">` + (N.msg ? par(N.msg, PAL.glow) : '') + btn('netJoin', 'Join', { cls: 'go' }) + btn('netCancel', 'Back')
+    : N.view === 'invite' ? big("You're invited") + code(N.code) + par('Tap to join the game.', PAL.dim) + btn('netJoin', 'Join game', { cls: 'go' }) + btn('netMenu', 'Menu')
+    : N.view === 'joining' ? big('Joining') + code(N.code) + par(N.msg, PAL.dim) + btn('netCancel', 'Cancel')
+    : big('No luck') + par(N.msg, PAL.dim) + btn(N.code ? 'netJoinView' : 'netHost', 'Try again', { cls: 'go' }) + btn('netMenu', 'Back to menu'));
+  else if (ui.paused === 'confirm') setHTML(cvr, big('Quit this game?') + par('The score will be lost.', PAL.dim) + btn('quitYes', 'Yes, quit to menu') + btn('quitNo', 'No, go back', { cls: 'go' }));
   else if (ui.paused) setHTML(cvr, big('Paused') + btn('resume', 'Resume', { cls: 'go' }) + (inPlay() ? btn('restart', 'Restart play') : '') + toggles + btn('quit', 'Quit to menu'));
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }));
-  else if (ph === 'over') setHTML(cvr, big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + btn('again', 'Play again', { cls: 'go' }) + btn('menu', 'Menu'));
+  else if (ph === 'over') setHTML(cvr, big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
   else if (ph === 'how') setHTML(cvr, big('How to play') + `<div class="how">${[
     '1. Pick a formation. Both lineups are revealed before anyone draws a play.',
     '2. Offense: give each teammate a route or a block. For a pass, rank the QB\'s reads: he throws to the first one who is open.',
     '3. Hold sets how long he waits. Longer lets deep routes develop, but the rush gets closer, so keep a blocker in.',
     '4. Defense: tap an attacker to cover him, drag on grass for a zone, drag from a defender to blitz.',
     `5. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('menu', 'Back', { cls: 'go' }));
-  cvr.classList.toggle('show', !!ui.paused || ph === 'cover' || ph === 'over' || ph === 'how');
+  cvr.classList.toggle('show', !!ui.paused || ['cover', 'over', 'how', 'net', 'netmsg'].includes(ph));
+  if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
   $('title').classList.toggle('show', ph === 'title');
   if (ph === 'title') {
-    setHTML($('menu'), btn('quick', 'Quick play vs computer', { cls: 'go' }) + row(['easy', 'medium', 'hard'].map(l => btn('level', l, { v: l, on: ui.level === l })).join('')) + btn('pvp', 'Pass & play') + btn('how', 'How to play') + row(toggles));
+    setHTML($('menu'), btn('quick', 'Quick play vs computer', { cls: 'go' }) + row(['easy', 'medium', 'hard'].map(l => btn('level', l, { v: l, on: ui.level === l })).join('')) + btn('pvp', 'Pass & play') + btn('friend', 'Play a friend') + btn('how', 'How to play') + row(toggles));
     if (!scene) buildTitle();
   }
 }
@@ -1820,8 +2032,8 @@ function applyOutro(all, f, O, t) {
   return loose;
 }
 function draw(now) {
-  const ph = ui.phase, w = view.w, h = view.h;
-  if (!bg || ph === 'title' || ph === 'cover' || ph === 'over' || ph === 'how') return;
+  const ph = curPh(), w = view.w, h = view.h;
+  if (!bg || ['title', 'cover', 'over', 'how', 'net', 'netmsg'].includes(ph)) return;
   view.camPx = clamp(Math.round((view.yMax - ui.cam) * view.s) - h, 0, Math.max(0, bg.height - h));
   ctx.drawImage(bg, 0, view.camPx, w, h, 0, 0, w, h);
   const x0 = fx(0), x1 = fx(CONFIG.field.width), ltg = lineToGain(ui.los);
@@ -1833,7 +2045,7 @@ function draw(now) {
   if (ph === 'formOff') drawTeam(still(ui.offForms[ui.offPick].pts), oR, oT, {});
   else if (ph === 'formDef') drawTeam(still(ui.defForms[ui.defPick].pts), dR, dT, { face: true });
   else if (ph === 'planOff' || ph === 'planDef' || ph === 'think') {
-    const off = ph === 'planOff', g = ui.ptr, pv = ui.preview, edit = ph !== 'think';
+    const off = ph === 'planOff', g = ui.ptr, pv = ui.preview, edit = ph !== 'think' && ui.phase !== 'wait';
     if (off) {
       const p = ui.offPlan, th = pv && pv.events.find(e => e.type === 'throw'), ca = pv && pv.events.find(e => e.type === 'catch');
       drawOffPlan(p, true, 1);
@@ -1913,9 +2125,9 @@ function tickPlayback(dtR) {
 let last = performance.now();
 function loop(now) {
   const dtR = Math.min(0.1, (now - last) / 1000); last = now;
-  const ph = ui.phase;
+  const ph = curPh();
   let focus = ui.los, frac = 0.3;
-  if ((ph === 'play' || ph === 'result') && ui.run) { if (!ui.paused) tickPlayback(dtR); focus = frameAt(ui.run, ui.pb.t).b[1]; frac = 0.42; }
+  if ((ph === 'play' || ph === 'result') && ui.run) { if (!ui.paused || isNet()) tickPlayback(dtR); focus = frameAt(ui.run, ui.pb.t).b[1]; frac = 0.42; }
   else if (ph === 'formDef') frac = 0.2;
   else if ((ph === 'planOff' || ph === 'planDef') && ui.pvPlay && ui.preview && !ui.paused) {
     const end = Math.min(CONFIG.sim.timelineMax, ui.preview.dur);
@@ -1923,9 +2135,12 @@ function loop(now) {
   }
   if (view.h) { const tgt = camTarget(focus, frac); ui.cam += (tgt - ui.cam) * Math.min(1, dtR * 6); }
   if (ph === 'title') drawTitle(now); else draw(now);
+  if (ui.phase === 'wait') setHTML($('cap'), capHTML());
   requestAnimationFrame(loop);
 }
-newGame(); resize(); ui.cam = camTarget(ui.los, 0.3); updateUI(); requestAnimationFrame(loop);
+newGame(); resize(); ui.cam = camTarget(ui.los, 0.3);
+{ const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase(); if (/^[A-Z]{4}$/.test(room)) { ui.phase = 'net'; ui.net = { view: 'invite', code: room }; } }
+updateUI(); requestAnimationFrame(loop);
 })();
 </script>
 </body>
