@@ -108,7 +108,7 @@ const CONFIG = {
   sim:   { dt: 1 / 60, maxTime: 10, timelineMax: 4 },
   speed: { qb: 6.6, off: 7.6, def: 7.6, carrierMult: 0.92, backpedal: 0.68 },
   accel: { qb: 12, off: 15, def: 14 },
-  move:  { radius: 0.5, lookahead: 0.9, cornerMin: 0.25, sameTeamSpace: 1.0 },
+  move:  { radius: 0.5, lookahead: 0.9, searchAhead: 2.5, cornerMin: 0.25, sameTeamSpace: 1.0 },
   qb: {
     dropback: 2.5, pressureRadius: 2.4,
     holdAuto: 1.1, holdMin: 0.5, holdMax: 3,       // seconds before the QB starts looking to throw (Auto, and the Custom slider's range)
@@ -387,14 +387,22 @@ function goTo(e, x, y, arrive) {
 }
 function follow(e, stopAtEnd) {      // carrot-on-a-path with corner braking
   const P = e.path, M = CONFIG.move;
-  for (let g = 0; g < 40 && e.ps < P.len; g++) {
-    const c = pathAt(P, e.ps), q = pathAt(P, e.ps + 0.15);
-    if (hyp(q.x - e.x, q.y - e.y) <= hyp(c.x - e.x, c.y - e.y) + 0.02) e.ps += 0.15; else break;
+  // progress along the path = the closest point in a short window ahead (never backwards). A greedy
+  // "step while the next point is closer" search used to stall for good when a route's first leg
+  // bent back past the player, so the player stood still until the ball came.
+  let best = e.ps, bd = Infinity;
+  for (let u = e.ps, end = Math.min(P.len, e.ps + M.searchAhead); u <= end + 1e-9; u += 0.15) {
+    const q = pathAt(P, u), d = hyp(q.x - e.x, q.y - e.y);
+    if (d < bd - 0.03) { bd = d; best = u; }
   }
+  e.ps = best;
   let v = e.max;
   for (const c of P.corners) if (c.s > e.ps) v = Math.min(v, Math.sqrt((e.max * c.f) ** 2 + 2 * e.acc * 0.7 * (c.s - e.ps)));
   if (stopAtEnd) v = Math.min(v, Math.sqrt(2 * e.acc * 0.7 * Math.max(0, P.len - e.ps)) + 0.4);
-  const t = pathAt(P, e.ps + M.lookahead), dx = t.x - e.x, dy = t.y - e.y, dd = hyp(dx, dy);
+  let t = pathAt(P, e.ps + M.lookahead), dd = hyp(t.x - e.x, t.y - e.y);
+  // never chase a point we are already standing on: slide the carrot along until it is ahead of us
+  for (let g = 0; g < 30 && dd < M.lookahead * 0.5 && e.ps + M.lookahead < P.len; g++) { e.ps += 0.15; t = pathAt(P, e.ps + M.lookahead); dd = hyp(t.x - e.x, t.y - e.y); }
+  const dx = t.x - e.x, dy = t.y - e.y;
   if (e.ps >= P.len - 0.2 && dd < 0.5) e.pathDone = true;
   if (dd < 0.05) { e.dvx = e.dvy = 0; return; }
   e.dvx = dx / dd * v; e.dvy = dy / dd * v;
@@ -1441,7 +1449,8 @@ function pointerEnd(e) {
   let len = 0; for (let i = 1; i < g.pts.length; i++) len += dist(g.pts[i], g.pts[i - 1]);
   if (g.moved && g.kind === 'draw' && len >= 2) {            // freehand → simplified control points → smooth curve
     pushUndo();
-    const pts = rdp(g.pts, 0.6).slice(0, 12), pl = plan.players[g.pi];
+    const pl = plan.players[g.pi], raw = g.pts.slice(g.pts.findIndex(q => dist(q, pl) >= 1.2));   // drop the wobble right next to the player
+    const pts = rdp(raw.length >= 1 ? raw : g.pts, 0.6).slice(0, 12);
     pl.assign = off ? { type: 'route', preset: 'custom', smooth: true, pts } : { type: 'blitz', smooth: true, pts };
     ui.sel = g.pi;
   } else if (g.moved && g.kind && g.kind !== 'draw') ui.sel = g.pi;
