@@ -32,7 +32,9 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:
 .st.cur{background:var(--w);border-color:var(--w)}
 .st.done{border-color:#4f8a62}
 .st.fut{opacity:.5}
-.st.fix{flex:none;width:44px}
+.chev{flex:none;display:flex;align-items:center}
+.chev img.px{margin:0 1px}
+@media (max-width:370px){.st.done .lbl{display:none}}
 @keyframes blink{50%{border-color:transparent}}
 @keyframes ready{50%{background:var(--w);border-color:var(--w)}}
 #panel{padding:5px 6px calc(6px + env(safe-area-inset-bottom));background:var(--panel);border-top:2px solid #000;display:flex;flex-direction:column;gap:5px}
@@ -50,6 +52,12 @@ button.need{border-style:dashed;border-color:var(--glow);animation:blink 1s step
 button.need:disabled{opacity:1}
 button.go.pulse{animation:ready .9s steps(1) infinite}
 button.warn{background:var(--red);border-color:var(--red)}
+/* the QB's read slots: an empty dashed circle per slot, filled with the receiver's colours once picked */
+button.slot{min-height:58px;padding:2px}
+button.slot:disabled{opacity:1}
+button.slot img.px{margin:0 2px}
+button.slot.next img.ring{animation:fade steps(1) infinite}
+@keyframes fade{50%{opacity:.25}}
 button.form{padding:4px 2px 2px}
 button.form img.th{display:block;width:100%;image-rendering:pixelated;image-rendering:crisp-edges;margin-bottom:3px;pointer-events:none}
 button:disabled{opacity:.4}
@@ -143,7 +151,9 @@ const CONFIG = {
     dropback: 2.5, pressureRadius: 2.4,
     holdAuto: 1.1, holdMin: 0.5, holdMax: 3,       // seconds before the QB starts looking to throw (Auto, and the range of the timeline's throw marker)
     readTime: 0.6, readMin: 0.15,                  // how long he stays on each read, and the soonest he can pull the trigger on one
-    giveUp: 4.5, forceIt: 0.75,                    // with a clean pocket he keeps cycling through his reads until giveUp; under pressure he accepts a tighter window
+    cycles: 1,                                     // times he works through his reads before he tucks it and runs (reads 2 and 3 are optional)
+    giveUp: 4.5, forceIt: 0.75,                    // hard limit on looking; under pressure he accepts a tighter window
+    scramble: { lanes: 9, ahead: 4, sideCost: 0.25, engaged: 1.6 },   // the lane he runs for: most room this far past the line, less a cost per yard sideways (blocked defenders count as farther away)
     openSep: 2.3, openPerYd: 0.045, spotFrac: 1.0, // "open" = this much air around the receiver (more on longer throws) and nobody sitting on the landing spot
   },
   rush: { greenDog: 0.9, count: 2.6, every: 1.0 }, // a man defender whose man stays in to block comes after this long; on the "Mississippi" count the closest free defender comes too
@@ -181,7 +191,8 @@ const CONFIG = {
              stepMs: 450,        // pause before the planner moves on to the next step by itself
              confirmMs: 2500,    // how long "Clear all" waits for the second tap
              pulseMs: 420, dim: 0.5,   // blink rate of tap targets; opacity of players who aren't part of the current step
-             throwGrab: 36 },    // px either side of the throw marker that still grabs it
+             throwGrab: 36,      // px either side of the throw marker that still grabs it
+             chainGap: 1.6, chainAlpha: 0.55 },   // the read-order chain on the field: yards kept clear around each receiver, and how faint it is
   net:     { pingMs: 3000, timeoutMs: 45000, joinMs: 15000 },   // remote play: heartbeat, give-up time, how long to look for a room
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
   stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.12, blocking: 0.3, tackling: 0.5 },
@@ -395,7 +406,7 @@ function createSim(off, def, los, opts = {}) {
   if (pt === 'handoff' && !tgt) pt = 'none';
   s.playType = pt;
   if ((pt === 'pass' || pt === 'drop') && !qb.path) qb.path = buildPath([{ x: qb.x, y: qb.y }, { x: qb.x, y: qb.y - C.qb.dropback }]);
-  if (pt === 'pass') { s.reads = reads; s.hold = clamp(off.hold ?? C.qb.holdAuto, C.qb.holdMin, C.qb.holdMax); s.readIdx = -1; s.readSince = 0; s.target = null; }
+  if (pt === 'pass') { s.reads = reads; s.hold = clamp(off.hold ?? C.qb.holdAuto, C.qb.holdMin, C.qb.holdMax); s.readIdx = -1; s.readSince = 0; s.looked = 0; s.target = null; }
   s.nextRush = C.rush.count;
   if (pt === 'handoff') s.recipient = tgt;
   if (pt === 'keep') { s.runner = qb; s.runSince = C.cover.keepRead; }
@@ -710,8 +721,20 @@ function qbReads(s) {                 // cycle through the reads on a timer; thr
   if (o.open && look >= Q.readMin) return throwBall(s, r, o.sep);
   if (look < (pressure ? Q.readMin : Q.readTime)) return;
   ev(s, 'covered', { k: s.readIdx, who: r.i, sep: o.sep, pressure });
-  if ((s.rushed && --s.looksLeft <= 0) || s.t >= Q.giveUp) { s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = null; return ev(s, 'scramble', { pressure }); }
+  if ((s.rushed && --s.looksLeft <= 0) || ++s.looked >= s.reads.length * Q.cycles || s.t >= Q.giveUp) {
+    s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = scrambleLane(s, q); q.ps = 0; q.pathDone = false; return ev(s, 'scramble', { pressure });
+  }
   s.readIdx = (s.readIdx + 1) % s.reads.length; s.readSince = s.t; ev(s, 'read', { k: s.readIdx, who: s.reads[s.readIdx].i });
+}
+// tuck it and run: head for the lane with the most room a few yards past the line, then upfield as a normal ball carrier
+function scrambleLane(s, q) {
+  const S = CONFIG.qb.scramble, W = CONFIG.field.width, y = Math.max(q.y, s.los) + S.ahead; let best = null, bs = -Infinity;
+  for (let k = 0; k < S.lanes; k++) {
+    const p = { x: 1.5 + (W - 3) * k / (S.lanes - 1), y }; let room = 99;
+    for (const d of s.def) if (d.stun <= 0) room = Math.min(room, dist(d, p) * (d.eng ? S.engaged : 1));
+    const sc = room - S.sideCost * Math.abs(p.x - q.x); if (sc > bs) { bs = sc; best = p; }
+  }
+  return buildPath([{ x: q.x, y: q.y }, best]);
 }
 function throwBall(s, r, sep) {
   const C = CONFIG, P = C.pass, b = s.ball, q = s.qb, wild = 2 - statMul(q.pl, 'throwAcc');
@@ -1133,6 +1156,8 @@ const ICO = {
   undo: '..#....../.##....../#######../.##....#./..#.....#/........#/.......#./..#####..',
   reset: '..####.#./.#....##./#....###./#......../#......../#.......#/.#.....#./..#####..',
   check: '......#/.....##/#...##./##.##../.###.../..#....',
+  chev: '##..../.##.../..##../...##./..##../.##.../##....',
+  run: '.....##../.....##../...####../..#.##.#./....##.../...#..#../..#....#./.#.....#.',
 };
 function I(name, o = {}) {
   const s = o.s || 2, col = o.c || PAL.w, g = ICO[name].split('/'), key = 'ico|' + name + col; let u = IMG.get(key);
@@ -1838,6 +1863,15 @@ function playIcon(k, col) {
   else { circ(x, 8, 9, 2, col); drawBall(x, 13, 10, true); R(x, 21, 5, 2, 8, col); for (let j = 0; j < 4; j++) R(x, 21 - j, 1 + j, 2 + 2 * j, 1, col); }
   u = c.toDataURL(); PICO.set(key, u); return u;
 }
+// a read slot: a dashed circle with its number while empty; once picked, the receiver's sweater colour and jersey number, slot number in the corner
+function slotImg(n, pl) {
+  const key = 'slot' + n + (pl ? pl.id : ''); let u = PICO.get(key); if (u) return u;
+  const c = mkCanvas(26, 26), x = c.getContext('2d');
+  if (!pl) { for (let a = 0; a < 48; a++) if (a % 4 < 2) R(x, Math.round(13 + Math.cos(a / 48 * 6.283) * 11) - 1, Math.round(13 + Math.sin(a / 48 * 6.283) * 11) - 1, 2, 2, PAL.dim); ptext(x, String(n), 11, 10, PAL.dim); }
+  else { const L = pl.look, d = String(pl.num); circ(x, 13, 13, 12, PAL.k); circ(x, 13, 13, 11, L.trim); circ(x, 13, 13, 10, L.sw); ptext(x, d, 13 - (tw(d) >> 1), 10, L.num);
+    circ(x, 4, 4, 4, PAL.k); for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) if (F3[n][r][q] === '#') R(x, 3 + q, 2 + r, 1, 1, PAL.w); }
+  u = c.toDataURL(); PICO.set(key, u); return u;
+}
 // the caption bar: the stepper while planning, the announcer while the play runs
 function capHTML() {
   const ph = ui.phase, pb = ui.pb, tag = (s, c) => T(s, { c: c || '#8a7a5c' });
@@ -1863,35 +1897,38 @@ function updateUI() {
   let top = '', barL = '', barR = '', act = '', steps = '', topCls = '', showTl = false, wide = false;
   // stepper pills: white = the step you're on, green tick = done, blinking = still needs something, dim = not yet
   const SC = { cur: PAL.k, done: '#8fd0a0', need: PAL.glow, fut: PAL.dim };
-  const pill = (n, label, st, v) => `<button class="st ${st}${label ? '' : ' fix'}"${v ? ` data-a="step" data-v="${v}"` : ' disabled'}>${st === 'done' ? I('check', { c: SC.done }) : T(String(n), { c: SC[st] })}${T(label, { c: SC[st] })}</button>`;
+  const pill = (label, st, v) => `<button class="st ${st}"${v ? ` data-a="step" data-v="${v}"` : ' disabled'}>${st === 'done' ? I('check', { c: SC.done }) : ''}<span class="lbl">${T(label, { c: SC[st] })}</span></button>`;
+  const stepper = pills => pills.join(`<span class="chev">${I('chev', { c: PAL.dim })}</span>`);
   // one chip per player: his number, and under it what he's doing right now
   const chip = (i, n, job, on, need) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}<br>${T(job, { c: on ? PAL.k : need ? PAL.glow : PAL.dim })}</button>`;
   const planBar = miss => btn('undo', '', { cls: 'ic', dis: !ui.undo.length, raw: I('undo', { c: ui.undo.length ? PAL.w : PAL.dim }) })
     + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + btn('lock', 'Lock in', { cls: 'go' + (miss ? '' : ' pulse'), dis: !!miss });
   if (ph === 'formOff' || ph === 'formDef') {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
-    steps = pill(1, 'Formation', 'cur') + (isOff ? ['Routes', 'QB'] : ['Assignments']).map((l, i) => pill(i + 2, l, 'fut')).join('');
+    steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
     top = row(opts.map((f, i) => btn('form', f.name, { v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
     barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
   } else if (ph === 'planOff') {
     const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = offStatus(p, ui.preview), need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => P[i].role.replace('#', '');
     const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n) });
     const drawn = btn('preset', 'Drawn', { v: 'custom', on: isOn('custom'), cls: ui.arm ? 'need' : '' });
-    steps = btn('step', '<', { v: 'routes', dis: !qb, cls: 'ic' }) + pill(1, '', 'done')
-      + pill(2, 'Routes', !qb ? 'cur' : need.routes ? 'need' : 'done', 'routes') + pill(3, 'QB', qb ? 'cur' : !need.qb ? 'done' : need.routes ? 'fut' : 'need', 'qb')
-      + btn('step', '>', { v: 'qb', dis: qb, cls: 'ic' });
+    steps = btn('step', '<', { v: 'routes', dis: !qb, cls: 'ic' }) + stepper([pill('Formation', 'done'),
+      pill('Routes', !qb ? 'cur' : need.routes ? 'need' : 'done', 'routes'), pill('QB', qb ? 'cur' : !need.qb ? 'done' : need.routes ? 'fut' : 'need', 'qb')]);
     if (!qb) {                       // green: one teammate's job
       const job = q => !q.assign ? '?' : q.assign.type === 'block' ? 'Block' : q.assign.preset === 'custom' ? 'Drawn' : q.assign.preset;
       top = row(P.slice(1).map((q, k) => chip(k + 1, num(k + 1), job(q), ui.sel === k + 1, !q.assign)).join(''), 'chips')
-        + pan('fld', row(['go', 'slant', 'out', 'post'].map(n => pb(n)).join('')) + row(['curl', 'flat', 'block'].map(n => pb(n)).join('') + drawn));
+        + pan('fld', row(drawn + ['go', 'slant', 'out'].map(n => pb(n)).join('')) + row(['post', 'curl', 'flat', 'block'].map(n => pb(n)).join('')));
     } else {                         // gold: the quarterback's call. Reads and the ball carrier are picked on the field; the second row mirrors them.
       const pt = p.playType, can = i => hasRoute(P[i]), elig = [1, 2, 3].filter(can).length;
       const big = ['Pass', 'Handoff', 'Keep'].map((l, i) => { const on = pt === ['pass', 'handoff', 'keep'][i]; return btn('play', l, { v: i, on, raw: `<img class="px" alt="" src="${playIcon(i, on ? PAL.k : PAL.w)}" style="width:56px;height:28px"><br>` }); }).join('');
       let r2;
-      if (pt === 'pass') r2 = [0, 1, 2].map(k => k < p.reads.length ? btn('read', `${ordinal(k + 1)} ${num(p.reads[k])}`, { v: p.reads[k], on: true })
-        : `<button disabled class="${k === p.reads.length && k < elig ? 'need' : ''}">${T(ordinal(k + 1), { c: PAL.dim })}</button>`).join('');
+      if (pt === 'pass') {           // [1st] [2nd] [3rd]: tap a filled slot to clear it; after the last one, the QB runs
+        const n = p.reads.length, roster = teamPlayers(offId()), ring = k => `<img class="px ring" alt="${ordinal(k + 1)}" src="${slotImg(k + 1, k < n ? roster[p.reads[k]] : null)}" style="width:52px;height:52px${k === n ? `;animation-duration:${CONFIG.ui.pulseMs * 2}ms` : ''}">`;
+        r2 = [0, 1, 2].map(k => k < n ? `<button data-a="read" data-v="${p.reads[k]}" class="slot">${ring(k)}</button>`
+          : `<button disabled class="slot${k === n && k < elig ? ' next' : ''}">${ring(k)}${k === n && n > 0 ? I('run', { c: PAL.glow }) : ''}</button>`).join('');
+      }
       else if (pt === 'handoff') r2 = [1, 2, 3].map(i => btn('ballTo', num(i), { v: i, on: p.ballTo === i, dis: !can(i), cls: p.ballTo < 1 && can(i) ? 'need' : '' })).join('');
-      else r2 = pb('dive') + pb('sweepL', '<Sweep') + pb('sweepR', 'Sweep>') + drawn;
+      else r2 = drawn + pb('dive') + pb('sweepL', '<Sweep') + pb('sweepR', 'Sweep>');
       if (pt !== 'keep' && a) r2 += btn('preset', '', { v: 'auto', cls: 'ic', raw: I('reset') });      // a hand-drawn dropback: back to the automatic one
       top = pan('qb', row(big, 'big') + row(r2));
     }
@@ -1899,7 +1936,7 @@ function updateUI() {
   } else if (ph === 'planDef') {
     const p = ui.defPlan, a = p.players[ui.sel].assign, n = q => q.role.replace('#', '');
     const job = q => !q.assign ? '?' : q.assign.type === 'man' ? 'Man ' + n(ui.offPlan.players[q.assign.target]) : q.assign.type;
-    steps = pill(1, '', 'done') + pill(2, 'Assignments', 'cur');
+    steps = stepper([pill('Formation', 'done'), pill('Assignments', 'cur')]);
     top = row(p.players.map((q, i) => chip(i, n(q), job(q), ui.sel === i, !q.assign)).join(''), 'chips')
       + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join('')));
     showTl = true; act = planBar(defStatus(p));
@@ -1933,7 +1970,7 @@ function updateUI() {
   else if (ph === 'how') setHTML(cvr, big('How to play') + `<div class="how">${[
     '1. Pick a formation. Both lineups are revealed before anyone draws a play.',
     '2. Routes: give each teammate a route or a block. Drag from a player to draw your own.',
-    '3. QB: pass, hand off or keep. For a pass, tap receivers in the order he should look, and drag the Throw marker to set when. Later lets deep routes develop, but the rush gets closer.',
+    '3. QB: pass, hand off or keep. For a pass, tap up to three receivers in the order he should look; if none is open, he runs. Drag the Throw marker to set when. Later lets deep routes develop, but the rush gets closer.',
     '4. Defense: tap an attacker to cover him, drag on grass for a zone, drag from a defender to blitz.',
     `5. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('menu', 'Back', { cls: 'go' }));
   cvr.classList.toggle('show', !!ui.paused || !!ui.settings || ['cover', 'over', 'how', 'net', 'netmsg'].includes(ph));
@@ -2043,8 +2080,8 @@ function drawLine(pts, col, o = {}) {            // field-space polyline with a 
 }
 function handle(p, big) { const [x, y] = P2(p), r = big ? 3 : 2; R(ctx, x - r - 1, y - r - 1, 2 * r + 3, 2 * r + 3, PAL.k); R(ctx, x - r, y - r, 2 * r + 1, 2 * r + 1, PAL.w); }
 function brackets(X, Y, col, g = 0) { for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = X + sx * (11 + g), y = Y + sy * (17 + g) - 1; R(ctx, sx < 0 ? x : x - 3, y, 4, 1, col); R(ctx, x, sy < 0 ? y : y - 3, 1, 4, col); } }
-function badge(X, Y, txt, col) { const w = tw(txt) + 4; R(ctx, X - (w >> 1), Y, w, 11, PAL.k); ptext(ctx, txt, X - (w >> 1) + 2, Y + 2, col); }
-function drawP(pl, team, x, y, o = {}) {      // o: face, step, pose, flip, rot (lying down), lift, dx/dy (pixels), ghost, stun, dim, sel, need, ball, tag, tagCol, tgt (blinking: tap me), arm (drag from here)
+function slotBadge(X, Y, n, L, ring) { circ(ctx, X, Y, 6, ring || PAL.k); circ(ctx, X, Y, 5, L.sw); ptext(ctx, String(n), X - 2, Y - 3, L.num); }
+function drawP(pl, team, x, y, o = {}) {      // o: face, step, pose, flip, rot (lying down), lift, dx/dy (pixels), ghost, stun, dim, sel, need, ball, slot (read number badge), slotRing, tgt (blinking: tap me), arm (drag from here)
   const X = fx(x) + (o.dx || 0), Y = fy(y) + (o.dy || 0), img = sprite(pl, team, o.face, o.step, o.pose, o.flip);
   if (!o.ghost) shadowOf(ctx, X + 2, Y + 10, o.rot ? 8 : 14);
   ctx.globalAlpha = o.ghost ? 0.5 : o.dim ? CONFIG.ui.dim : o.stun ? 0.6 : 1;
@@ -2056,7 +2093,7 @@ function drawP(pl, team, x, y, o = {}) {      // o: face, step, pose, flip, rot 
   if (o.hi) brackets(X, Y, o.hi);
   if (o.tgt) brackets(X, Y, PAL.glow, Math.floor(performance.now() / CONFIG.ui.pulseMs) % 2 * 3);
   if (o.arm) drawLine([{ x, y: y + 1.2 }, { x, y: y + 2.6 + Math.floor(performance.now() / CONFIG.ui.pulseMs * 2) % 4 * 1.1 }], PAL.glow, { arrow: true, w: 2 });
-  if (o.tag) badge(X, Y - 30, o.tag, o.tagCol || PAL.glow);
+  if (o.slot) slotBadge(X, Y - 24, o.slot, pl.look, o.slotRing);
   if (o.need && Math.floor(performance.now() / 350) % 2) ptext(ctx, '?', X + 8, Y - 22, PAL.glow, 1, { outline: PAL.k });
 }
 function drawTeam(list, roster, team, o) {       // list: [{x,y,...flags}] in slot order; drawn far-to-near so sprites overlap properly
@@ -2176,10 +2213,14 @@ function draw(now) {
         if (ca) ptext(ctx, `CATCH ${ca.t.toFixed(1)}S`, X + 8 + tw('CATCH 0.0S') > w ? X - 8 - tw('CATCH 0.0S') : X + 8, Y - 3, PAL.glow, 1, { shadow: '#000', sx: 1, sy: 1 }); }
       // highlight what the current step works on, dim the rest, and blink whatever can be tapped next
       const qbS = ui.step === 'qb', pt = p.playType, selA = p.players[ui.sel].assign, blk = edit && !qbS && !!selA && selA.type === 'block', bad1 = stepState(p, pv).qb;
+      if (pt === 'pass') for (let k = 1; k < p.reads.length; k++) {        // the read order as a faint chain, 1 -> 2 -> 3, at chest height
+        const a = p.players[p.reads[k - 1]], b = p.players[p.reads[k]], d = dist(a, b) || 1, u = { x: (b.x - a.x) / d, y: (b.y - a.y) / d }, up = 8 / view.s, g = CONFIG.ui.chainGap;
+        if (d > 2 * g + 0.5) drawLine([{ x: a.x + u.x * g, y: a.y + u.y * g + up }, { x: b.x - u.x * g, y: b.y - u.y * g + up }], PAL.w, { dash: [2, 2], w: 1, arrow: true, alpha: CONFIG.ui.chainAlpha });
+      }
       drawTeam(still(ui.defPlan.players, i => ({ tgt: blk && selA.target !== i })), dR, dT, { face: true });
       const bi = pt === 'handoff' && p.ballTo > 0 ? p.ballTo : 0;
       drawTeam(still(p.players, i => {
-        const q = p.players[i], r = pt === 'pass' ? p.reads.indexOf(i) : -1, o = { ball: i === bi, tag: r >= 0 ? String(r + 1) : null, tagCol: r === 0 && bad1 ? PAL.red : null };
+        const q = p.players[i], r = pt === 'pass' ? p.reads.indexOf(i) : -1, o = { ball: i === bi, slot: r >= 0 ? r + 1 : 0, slotRing: r === 0 && bad1 ? PAL.red : null };
         if (!edit) return o;
         o.sel = ui.sel === i;
         if (!qbS) { o.dim = !o.sel; o.need = i > 0 && !q.assign; o.arm = ui.arm && o.sel; }
@@ -2213,7 +2254,7 @@ function draw(now) {
     const O = ui.outro, ot = pb.t >= run.dur - 1e-6 ? Math.min(pb.o, O.dur) : -1;
     let loose = null;
     if (f.r >= 0) {                    // the QB's current read: a sight line and a numbered marker, so you can see who he is looking at
-      const q = all.find(a => a.k === 'o' && a.i === f.r); q.o.hi = PAL.glow; q.o.tag = String(f.k + 1);
+      const q = all.find(a => a.k === 'o' && a.i === f.r); q.o.hi = PAL.glow; q.o.slot = f.k + 1;
       drawLine([{ x: f.o[0][0], y: f.o[0][1] }, { x: q.x, y: q.y }], PAL.glow, { dash: [1, 3], w: 1 });
     }
     if (ot >= 0) loose = applyOutro(all, f, O, ot);
