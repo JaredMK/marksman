@@ -18,6 +18,8 @@ img.px{image-rendering:pixelated;image-rendering:crisp-edges;display:inline-bloc
 #main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 #stage{flex:1;position:relative;min-height:0;overflow:hidden;background:#000}
 canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;display:block}
+#warn{position:absolute;display:none;z-index:5;width:190px;padding:5px 4px;background:#2a0d0a;border:2px solid var(--red);box-shadow:2px 2px 0 #000;text-align:left;line-height:1}
+#warn.show{display:block}
 /* caption bar: every bit of announcer and helper text lives here, never on the field */
 #cap{min-height:64px;padding:3px 6px;background:#0f0906;border-top:2px solid #000;text-align:center;display:flex;flex-direction:column;justify-content:center}
 #cap .big{margin-bottom:2px}
@@ -82,7 +84,7 @@ button img.px{margin:2px 4px}
     <button id="pauseBtn" data-a="pause" aria-label="Pause"></button>
   </div>
   <div id="main">
-    <div id="stage"><canvas id="cv"></canvas></div>
+    <div id="stage"><canvas id="cv"></canvas><div id="warn" data-a="warnX"></div></div>
     <div id="cap" aria-live="polite"></div>
     <div id="panel">
       <div id="pTop"></div>
@@ -119,7 +121,7 @@ const CONFIG = {
     openSep: 2.3, openPerYd: 0.045, spotFrac: 1.0, // "open" = this much air around the receiver (more on longer throws) and nobody sitting on the landing spot
   },
   rush: { greenDog: 0.9, count: 2.6, every: 1.0 }, // a man defender whose man stays in to block comes after this long; on the "Mississippi" count the closest free defender comes too
-  handoff: { time: 0.2, range: 5, pitchSpeed: 18 },
+  handoff: { time: 0.2, range: 5, window: 1.6, pitchSpeed: 18 },   // the exchange can happen from time until window; if the carrier isn't in range by then, the QB keeps it
   pass: {
     speed: 21, lob: 0.0014, minFlight: 0.3,  // flight time = d/speed + lob*d² — deep balls hang
     arcBase: 0.3, arcPerYd: 0.09,          // arc height
@@ -149,7 +151,7 @@ const CONFIG = {
   zone:    { min: 2.5, max: 10, def: 5 },
   fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8,
              outro: { tackle: 1.4, int: 1.9, inc: 1.3, td: 3.0, oob: 0.5 } },   // seconds of on-field reaction after the whistle
-  ui:      { hit: 2.1, handle: 1.5, margin: 2 },
+  ui:      { hit: 2.1, handle: 1.5, margin: 2, warnMs: 2500 },
   net:     { pingMs: 3000, timeoutMs: 45000, joinMs: 15000 },   // remote play: heartbeat, give-up time, how long to look for a room
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
   stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.12, blocking: 0.3, tackling: 0.5 },
@@ -627,7 +629,13 @@ function updateBall(s) {
   if (b.state === 'held') {
     b.x = b.holder.x; b.y = b.holder.y; b.h = 1;
     if (s.playType === 'pass' && !s.thrown && !s.scramble && b.holder === s.qb) qbReads(s);
-    else if (s.playType === 'handoff' && !s.pitched && s.t >= C.handoff.time && dist(s.qb, s.recipient) <= C.handoff.range) { s.pitched = true; b.state = 'pitch'; b.holder = null; }
+    else if (s.playType === 'handoff' && !s.pitched) {
+      const d = dist(s.qb, s.recipient);
+      if (s.t >= C.handoff.time && d <= C.handoff.range && s.t <= C.handoff.window) { s.pitched = true; b.state = 'pitch'; b.holder = null; }
+      else if (s.t > C.handoff.window) {       // the exchange never happened: the QB keeps it and runs rather than standing there holding the ball
+        s.pitched = true; s.runner = s.qb; s.runSince = s.t; s.qb.path = null; ev(s, 'handoffFail', { who: s.recipient.i, d });
+      }
+    }
   }
   if (b.state === 'pitch') {
     const r = s.recipient, dx = r.x - b.x, dy = r.y - b.y, dd = hyp(dx, dy), st = C.handoff.pitchSpeed * dt;
@@ -824,6 +832,8 @@ function analyze(run) {
   }
   if (sc) return { t: sc.t, text: `Nobody got open: ${covTxt}. ${O(0)} took off ${gain > 0 ? 'for ' + gain : 'and got nowhere'}`, focus: [['o', 0]] };
   // runs
+  const hf = last('handoffFail');
+  if (hf) return { t: hf.t, text: `Botched handoff: ${O(hf.who)} was ${hf.d.toFixed(1)} yds from ${O(0)}, so ${O(0)} kept it`, focus: [['o', 0], ['o', hf.who]] };
   const kb = E.filter(e => e.type === 'engage').sort((a, b) => b.q - a.q)[0];
   if (r.type === 'tackle' && r.byI >= 0 && gain < 5) return whyFree(r.byI) || { t: r.t, text: `${D(r.byI)} was unblocked and made the stop`, focus: [['d', r.byI], ['o', r.who]] };
   if (kb) return { t: kb.t + 0.25, text: `${O(kb.b)}'s block on ${D(kb.d)} opened the lane`, focus: [['o', kb.b], ['d', kb.d]] };
@@ -1304,7 +1314,7 @@ function reveal() {                    // both formations are locked: show them,
   else setPhase('planDef');
 }
 function setPhase(ph) {
-  ui.phase = ph; ui.undo = []; ui.scrub = 0; ui.pvPlay = false;
+  ui.phase = ph; ui.warn = null; ui.hoBad = false; ui.undo = []; ui.scrub = 0; ui.pvPlay = false;
   if (ph === 'planOff') ui.sel = 1;
   if (ph === 'planDef') ui.sel = 0;
   if (ph === 'planOff' || ph === 'planDef') planChanged(false);
@@ -1336,6 +1346,7 @@ function commentary(run) {
     throw: e => `${O(e.to)} is open. Ball's away!`,
     catch: e => `Caught by ${O(e.who)}${e.contested ? ' in traffic' : ''}!`,
     handoff: e => `${O(e.who)} takes the handoff.`,
+    handoffFail: e => `No handoff! ${O(0)} keeps it.`,
     engage: e => `${O(e.b)} blocks ${D(e.d)}.`,
     shed: e => `${D(e.d)} sheds the block!`,
     missBlock: e => `${O(e.b)} whiffs on ${D(e.d)}!`,
@@ -1356,10 +1367,23 @@ function planChanged(rebuild = true) {
     const p = ui.offPlan;
     p.reads = p.reads.filter(i => hasRoute(p.players[i]));           // only someone running a route can be a read
     ui.preview = runPlay(p, null, ui.los, simOpts({ preview: 'off' }));
+    const bad = handoffCheck(p, ui.preview);          // a popup the first time a handoff goes bad (or the carrier changes); cleared the moment it's fixed
+    if (bad && (!ui.hoBad || ui.hoFor !== p.ballTo)) ui.warn = { who: p.players[p.ballTo].role, i: p.ballTo, until: performance.now() + CONFIG.ui.warnMs };
+    if (!bad) ui.warn = null;
+    ui.hoBad = !!bad; ui.hoFor = p.ballTo;
   } else if (ui.phase === 'planDef') ui.preview = runPlay(ui.offPlan, ui.defPlan, ui.los, simOpts({ preview: 'def' }));
   if (rebuild) updateUI(); else updateTimeline();
 }
 // first thing still missing from the offense's plan, in a few words ('' = ready)
+// handoff check at planning time: in the offense-only preview, does the carrier get within CONFIG.handoff.range of the QB
+// during the exchange window? Returns null if fine, else { d: closest approach }.
+function handoffCheck(p, pv) {
+  const t = p.players[p.ballTo], H = CONFIG.handoff;
+  if (p.playType !== 'handoff' || !t || !hasRoute(t) || !pv) return null;
+  let best = Infinity;
+  for (let k = Math.ceil(H.time / pv.dt); k <= Math.min(pv.frames.length - 1, Math.floor(H.window / pv.dt)); k++) { const f = pv.frames[k]; best = Math.min(best, hyp(f.o[0][0] - f.o[p.ballTo][0], f.o[0][1] - f.o[p.ballTo][1])); }
+  return best <= H.range ? null : { d: best };
+}
 function offStatus(p, pv) {
   const P = p.players, un = P.slice(1).filter(q => !q.assign).map(q => q.role), t = P[p.ballTo];
   if (un.length) return 'Give ' + un.join(' ') + ' a job';
@@ -1367,12 +1391,13 @@ function offStatus(p, pv) {
   if (p.playType === 'pass') return !p.reads.length ? "Pick the QB's reads" : pv && !pv.events.some(e => e.type === 'catch') ? "That pass can't get there" : '';
   if (!t) return 'Pick who gets the handoff';
   if (!hasRoute(t)) return `${t.role} needs a run path`;
-  return pv && !pv.events.some(e => e.type === 'handoff') ? `${t.role} is too far from the QB` : '';
+  return handoffCheck(p, pv) ? `Move ${t.role}'s route closer to the QB` : '';
 }
 const defStatus = p => { const un = p.players.filter(q => !q.assign).map(q => q.role); return un.length ? 'Give ' + un.join(' ') + ' a job' : ''; };
 function advanceSel(list, from, was) { if (was) return; const n = list.findIndex((p, i) => i >= from && !p.assign); if (n >= 0) ui.sel = n; }
 const holdOf = p => p.hold == null ? CONFIG.qb.holdAuto : p.hold;
 const actions = {
+  warnX() { ui.warn = null; },
   // menus, pause, settings
   level(v) { ui.level = SET.level = v; saveSet(); },
   slowmo() { SET.slowmo = !SET.slowmo; saveSet(); },
@@ -1944,7 +1969,8 @@ function drawTeam(list, roster, team, o) {       // list: [{x,y,...flags}] in sl
 function drawOffPlan(p, edit, alpha) {
   p.players.forEach((pl, i) => {
     const a = pl.assign, sel = edit && ui.sel === i; if (!a) return;
-    if (a.type === 'route' && a.pts.length) drawLine(resolveRoute(pl, a), sel ? PAL.glow : PAL.w, { dash: sel ? null : [3, 2], arrow: true, alpha, w: edit ? 2 : 1 });
+    if (a.type === 'route' && a.pts.length) { const bad = edit && ui.hoBad && p === ui.offPlan && i === p.ballTo;   // the handoff can't happen: show his route in red
+      drawLine(resolveRoute(pl, a), bad ? PAL.red : sel ? PAL.glow : PAL.w, { dash: sel && !bad ? null : [3, 2], arrow: true, alpha, w: edit ? (bad ? 3 : 2) : 1 }); }
     else if (a.type === 'block') {
       if (a.target != null && ui.defPlan) drawLine([pl, ui.defPlan.players[a.target]], sel ? PAL.glow : PAL.w, { bar: true, alpha, dash: sel ? null : [3, 2], w: edit ? 2 : 1 });
       else if (edit) { const [X, Y] = P2(pl); R(ctx, X - 7, Y - 22, 15, 4, PAL.k); R(ctx, X - 6, Y - 21, 13, 2, sel ? PAL.glow : PAL.w); }
@@ -2123,6 +2149,17 @@ function tickPlayback(dtR) {
   updateTimeline();
 }
 let last = performance.now();
+function placeWarn() {               // popup beside the carrier (above him, or below if there's no room); never over the middle of the field
+  const el = $('warn'), W = ui.warn;
+  if (W && (ui.phase !== 'planOff' || performance.now() > W.until || !ui.offPlan)) ui.warn = null;
+  if (!ui.warn) return void (el.classList.contains('show') && el.classList.remove('show'));
+  const q = ui.offPlan.players[W.i], k = view.k, sw = $('stage').clientWidth, sh = $('stage').clientHeight;
+  setHTML(el, T(`Too far for a handoff! Move ${W.who}'s route closer to the QB.`, { c: PAL.w }));
+  el.classList.add('show');
+  const w = el.offsetWidth, h = el.offsetHeight, px = fx(q.x) * k, py = fy(q.y) * k;
+  el.style.left = clamp(px - w / 2, 4, sw - w - 4) + 'px';
+  el.style.top = clamp(py - 40 - h > 4 ? py - 40 - h : py + 30, 4, sh - h - 4) + 'px';
+}
 function loop(now) {
   const dtR = Math.min(0.1, (now - last) / 1000); last = now;
   const ph = curPh();
@@ -2136,6 +2173,7 @@ function loop(now) {
   if (view.h) { const tgt = camTarget(focus, frac); ui.cam += (tgt - ui.cam) * Math.min(1, dtR * 6); }
   if (ph === 'title') drawTitle(now); else draw(now);
   if (ui.phase === 'wait') setHTML($('cap'), capHTML());
+  placeWarn();
   requestAnimationFrame(loop);
 }
 newGame(); resize(); ui.cam = camTarget(ui.los, 0.3);
