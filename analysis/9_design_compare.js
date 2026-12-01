@@ -224,3 +224,4 @@ if (require.main === module) (async () => {
   md += `### 4. Skill check: a rule-of-thumb coach against a random playbook\n\nThe coach calls whatever does best on average against random calls, using only what the design lets him see, and makes his one adjustment the same way. The random coach picks any play and never adjusts.\n\n` + L.table(['Design', 'His offense vs random defense', 'Random offense vs his defense', 'Random vs random', 'His edge per play'], [cr('A', cA), cr('B', cB), cr('C', cC)]) + '\n';
   L.out('9_design_compare.md', md);
 })();
+exports.runJobs = runJobs; exports.solveM = solveM;

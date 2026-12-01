@@ -223,7 +223,8 @@ const CONFIG = {
              offBalance: 0.7, breakEdge: 0 },      // a defender who shed a block within the last offBalance seconds misses his first tackle if the carrier's accel stat (plus breakEdge) is at least his tackling stat; once per carrier per play
   carrier: { look: 4.5, lanes: 9, fan: 2.3, blocked: 2.2, roomCap: 5, turnCost: 0.55, stick: 0.25, pathFan: 0.5 },   // running to daylight: test `lanes` headings across `fan` radians, `look` yards ahead; a blocked defender counts as `blocked` times farther away
   zone:    { min: 2.5, max: 10, def: 5 },
-  fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8,
+  fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8, cueRead: 0.7, cueRing: 8,   // cueRead: seconds a "covered" ring lingers; cueRing: the widest ring drawn, in yards
+          
              outro: { tackle: 1.4, int: 1.9, inc: 1.3, td: 3.0, oob: 0.5 } },   // seconds of on-field reaction after the whistle
   ui:      { hit: 2.1, handle: 1.5, margin: 2, warnMs: 2500,
              stepMs: 450,        // pause before the planner moves on to the next step by itself
@@ -248,10 +249,15 @@ const CONFIG = {
     modelTemp: 0.08,                       // softmax temperature when guessing what the opponent will call
     freeDepth: 13, freeRange: 12,          // man-free: where the free safety sits and how far he ranges
     freeTie: 1.5,                          // man-free: any defender within this many yards of the deepest can be the free safety
-    adaptPrior: 4,                         // how many plays of "expected" behaviour the human's observed tendencies are weighed against
-    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate
-    medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1 },
-    easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0 },
+    // in-match adaptation: the AI's guess at your call leans toward what you have shown, by lam = N / (N + adaptPrior), never more than adaptCap (so a habit can be faked)
+    adaptPrior: 4,                         // snaps of evidence it takes to lean halfway
+    adaptCap: 0.65,                        // the most it will ever lean on your habits
+    adaptDecay: 0.88,                      // each newer snap makes the older ones count this much less
+    adaptCtx: 0.5,                         // a snap from the same down, distance or formation counts this much extra (each)
+    adaptKeep: 24, adaptMin: 0.25,         // snaps remembered; how sure it must be before it goes looking for the counter
+    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search
+    medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 1 },
+    easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0,   counters: 0 },
   },
 };
 
@@ -833,7 +839,7 @@ function qbReads(s) {                 // one look at each read for a clean windo
   const r = s.reads[s.readIdx], look = s.t - s.readSince, w = throwWindow(s, r);
   if (w.x >= Q.throwMargin && look >= Q.readMin) return throwBall(s, r, w, 0);
   if (look < Q.readTime) return;
-  ev(s, 'covered', { k: s.readIdx, who: r.i, sep: w.m, by: w.who });
+  ev(s, 'covered', { k: s.readIdx, who: r.i, sep: w.m, by: w.who, x: w.p ? w.p.x : r.x, y: w.p ? w.p.y : r.y });
   if (++s.looked >= s.reads.length || s.t >= Q.giveUp) {             // been through them all
     if (near > Q.pocket && s.t < Q.giveUp && (s.cyc = (s.cyc || 0) + 1) < Q.cycles) s.looked = 0;        // nobody free near him: the protection has bought another trip through the reads
     else {
@@ -861,7 +867,7 @@ function throwBall(s, r, w, short, tight) {     // the ball goes exactly where i
   s.target = r;
   Object.assign(b, { state: 'air', holder: null, fx: q.x, fy: q.y, tx: p.x + (q.x - p.x) * k, ty: p.y + (q.y - p.y) * k, T: tau, t0: s.t, H: P.arcBase + P.arcPerYd * d0 });
   s.thrown = true;
-  ev(s, 'throw', { to: r.i, x: b.tx, y: b.ty, T: tau, pressure: short > 0, short, tight: !!tight, hang: over > 0, read: s.readIdx, sep: w.m });
+  ev(s, 'throw', { to: r.i, x: b.tx, y: b.ty, T: tau, pressure: short > 0, short, tight: !!tight, hang: over > 0, read: s.readIdx, sep: w.m, by: w.who });
   const K = C.cover;
   for (const d of s.def) {           // who breaks on the ball, and how quickly they read it
     const A = d.assign, dc = hyp(d.x - b.tx, d.y - b.ty);
@@ -893,12 +899,12 @@ function resolveCatch(s) {
   const fifty = Math.abs(edge) < P.coinBand, won = fifty ? coin(b.x, b.y, r.x, r.y, D.x, D.y, s.step) === 1 : edge > 0;
   if (!won) {
     const A = D.assign, how = A.type === 'zone' ? 'zone' : A.type === 'man' && A.target === r.i ? (undercut ? 'jump' : 'close') : 'help';
-    if (!fifty && ((undercut && margin <= -P.undercutInt) || margin <= -P.intMargin)) { ev(s, 'int', { by: D.i, margin, how }); return endPlay(s, { type: 'int', byI: D.i, jumped: undercut, margin, how }); }
-    ev(s, 'breakup', { by: D.i, margin, fifty, how });
-    return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, margin, fifty, how });
+    if (!fifty && ((undercut && margin <= -P.undercutInt) || margin <= -P.intMargin)) { ev(s, 'int', { by: D.i, who: r.i, margin, edge, how }); return endPlay(s, { type: 'int', byI: D.i, jumped: undercut, margin, edge, how }); }
+    ev(s, 'breakup', { by: D.i, who: r.i, margin, edge, fifty, how });
+    return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, margin, edge, fifty, how });
   }
   const clean = !fifty && margin >= P.cleanMargin;
-  got({ contested: true, defI: D.i, margin, fifty, tight: !clean });
+  got({ contested: true, defI: D.i, margin, edge, fifty, tight: !clean });
   if (clean) { s.runner = r; s.runSince = s.t; r.slow = P.gather; return; }
   if (r.y >= C.field.length) return;                                    // a tight one in the end zone still counts: checkBounds scores it
   ev(s, 'tackle', { by: D.i, who: r.i, tight: true });                  // tight window: he has it, and the defender has him
@@ -994,10 +1000,10 @@ function analyze(run) {
     return w;
   }
   if (r.type === 'int') return { t: r.t, focus: [['d', r.byI], ['o', th.to]],
-    text: (r.missBy != null ? `${D(r.byI)} was sitting on it — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.` : bait(r) + (r.jumped ? ` and undercut ${O(th.to)}.` : ` and beat ${O(th.to)} to the spot by ${by(r.margin)}.`)) + pres + rd };
+    text: (r.missBy != null ? `${D(r.byI)} was sitting on it — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.` : bait(r) + (r.jumped ? ` and undercut ${O(th.to)}.` : ` and won the ball from ${O(th.to)} by ${by(r.edge)}.`)) + pres + rd };
   if (r.type === 'incomplete') {
     if (r.why === 'tipped') return { t: r.t, text: `${D(r.byI)} tipped it in the throwing lane`, focus: [['d', r.byI]] };
-    if (r.why === 'breakup') return { t: r.t, text: (r.fifty ? `50/50 ball: ${D(r.byI)} and ${O(th.to)} got there together, and ${D(r.byI)} knocked it away.` : `${bait(r)} and got there ${by(r.margin)} ahead of ${O(th.to)} to break it up.`) + pres + rd, focus: [['d', r.byI], ['o', th.to]] };
+    if (r.why === 'breakup') return { t: r.t, text: (r.fifty ? `50/50 ball: ${D(r.byI)} and ${O(th.to)} got there together, and ${D(r.byI)} knocked it away.` : `${bait(r)} and ${O(th.to)} lost the ball by ${by(r.edge)}: broken up.`) + pres + rd, focus: [['d', r.byI], ['o', th.to]] };
     if (r.why === 'nobody') return { t: r.t, text: `Off target — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.${pres}`, focus: [['o', th.to]] };
     if (r.why === 'thrown away') return { t: r.t, text: `Nobody got open${covTxt ? ': ' + covTxt : ''}. With the rush on him ${O(0)} threw it away`, focus: [['o', 0]] };
     return { t: r.t, text: th ? `Thrown ${r.why}.${pres}` : 'Play broke down', focus: th ? [['o', th.to]] : [] };
@@ -1005,8 +1011,8 @@ function analyze(run) {
   if (c) {
     const f = [['o', c.who]]; if (c.nearI >= 0) f.push(['d', c.nearI]);
     const text = c.fifty ? `50/50 ball: ${O(c.who)} and ${D(c.defI)} got there together, and ${O(c.who)} came down with it`
-      : c.tight ? `Tight window: ${O(c.who)} beat ${D(c.defI)} to the ball by only ${by(c.margin)}, so he was down right there`
-      : c.contested ? `${O(c.who)} beat ${D(c.defI)} to the ball by ${by(c.margin)} and kept running`
+      : c.tight ? `Tight window: ${O(c.who)} won the ball from ${D(c.defI)} by only ${by(c.edge)}, so he was down right there`
+      : c.contested ? `${O(c.who)} won the ball from ${D(c.defI)} by ${by(c.edge)} and kept running`
       : c.sep >= 3.5 ? `${O(c.who)} was wide open — nearest defender ${c.sep.toFixed(1)} yds away`
       : `${O(c.who)} got open by ${c.sep.toFixed(1)} yds`;
     return { t: c.t, text: text + '.' + pres + rd, focus: f };
@@ -1170,8 +1176,8 @@ const AI = (() => {
   function softmax(q, temp, sign = 1) { const m = Math.max(...q.map(v => v * sign)); const e = q.map(v => Math.exp((v * sign - m) / temp)), s = e.reduce((a, b) => a + b, 0); return e.map(v => v / s); }
   function draw(w, rng) { let t = rng() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) if ((t -= w[i]) <= 0) return i; return w.length - 1; }
 
-  // ---- in-game adaptation: count what the opponent actually calls and bend the "what will they do" guess toward it
-  const newMemory = () => ({ off: {}, def: {} });
+  // ---- in-game adaptation: remember what the other coach calls, and in what situation, and bend the "what will they do" guess toward it
+  const newMemory = () => ({ off: [], def: [] });        // one entry per snap seen, oldest first
   function classifyOff(plan, run, los) {
     if (plan.playType !== 'pass') return 'run';
     const th = run && run.events.find(e => e.type === 'throw'), t = plan.players[(plan.reads || [])[0]], pts = t && t.assign && t.assign.pts;
@@ -1183,11 +1189,36 @@ const AI = (() => {
     for (const d of plan.players) { const a = d.assign; if (!a) continue; if (a.type === 'blitz') rush++; else if (a.type === 'man') man++; else if (a.type === 'zone' && a.y >= los + 10) deep++; }
     return rush >= 2 ? 'blitz' : rush === 1 ? 'pressure' : deep >= 2 ? 'deep' : man >= 2 ? 'man' : 'zone';
   }
-  const observe = (mem, side, cat) => { mem[side][cat] = (mem[side][cat] || 0) + 1; };
-  function tilt(plays, probs, counts) {
-    const N = Object.values(counts || {}).reduce((a, b) => a + b, 0); if (!N) return probs;
-    const prior = {}, n0 = CONFIG.ai.adaptPrior; plays.forEach((pl, i) => prior[pl.cat] = (prior[pl.cat] || 0) + probs[i]);
-    return probs.map((pr, i) => { const pc = Math.max(prior[plays[i].cat], 0.02); return pr * (pc * n0 + (counts[plays[i].cat] || 0)) / ((n0 + N) * pc); });
+  const firstRead = plan => { if (plan.playType !== 'pass') return 'run'; const t = plan.players[(plan.reads || [])[0]], r = t && t.assign; return r && r.type === 'route' ? r.preset || 'drawn' : 'none'; };
+  function offSig(plan) {               // the shape of a play: every job on it, where a run is headed, and the first read
+    const P = plan.players, jobs = P.slice(1).map(p => !p.assign ? '-' : p.assign.type === 'block' ? 'block' : p.assign.preset || 'drawn').sort().join('|');
+    const c = plan.playType === 'handoff' ? P[plan.ballTo] : plan.playType === 'keep' ? P[0] : null, e = c && c.assign && c.assign.pts && c.assign.pts[c.assign.pts.length - 1], dx = e ? e.x - P[0].x : 0;
+    return plan.playType + ':' + jobs + (c ? (dx < -3 ? '<' : dx > 3 ? '>' : '^') : '>' + firstRead(plan));
+  }
+  function defSig(plan, los) {          // the shape of a coverage: rushers, men, spies, deep and underneath zones
+    let b = 0, m = 0, sp = 0, d = 0, u = 0; for (const p of plan.players) { const a = p.assign; if (!a) continue; if (a.type === 'blitz') b++; else if (a.type === 'man') a.target ? m++ : sp++; else if (a.y >= los + 10) d++; else u++; }
+    return `b${b}m${m}s${sp}d${d}u${u}`;
+  }
+  // file one snap of the other coach's. c: { los, down, run (offense only: what actually happened) }
+  function observe(mem, side, plan, c) {
+    const o = side === 'off' ? { cat: classifyOff(plan, c.run, c.los), sig: offSig(plan), read: firstRead(plan) } : { cat: classifyDef(plan, c.los), sig: defSig(plan, c.los) };
+    o.down = c.down >= 3 ? 2 : 1; o.dist = bucket(lineToGain(c.los) - c.los); o.form = plan.form;
+    if (!Array.isArray(mem[side])) mem[side] = [];
+    mem[side].push(o); if (mem[side].length > CONFIG.ai.adaptKeep) mem[side].shift();
+  }
+  // Blend the model's guess with what he has shown. Each remembered snap votes for the playbook calls it looks like (same shape; failing that, same first read; failing that, same type).
+  // Recent snaps and ones from this down, distance and formation weigh more. Returns the new guess and lam, how far the AI is leaning on habit.
+  function lean(plays, plans, probs, obs, c, side) {
+    const K = CONFIG.ai; if (!Array.isArray(obs) || !obs.length) return { p: probs, lam: 0 };
+    const F = plans.map((p, i) => p ? (side === 'off' ? { cat: plays[i].cat, sig: offSig(p), read: firstRead(p) } : { cat: plays[i].cat, sig: defSig(p, c.los) }) : null);
+    const emp = probs.map(() => 0), pick = f => F.map((x, i) => x && f(x) ? i : -1).filter(i => i >= 0), downB = c.down >= 3 ? 2 : 1, dist = bucket(lineToGain(c.los) - c.los); let N = 0;
+    obs.forEach((o, k) => {
+      const w = Math.pow(K.adaptDecay, obs.length - 1 - k) * (1 + K.adaptCtx * ((o.down === downB) + (o.dist === dist) + (o.form === c.form)));
+      let idx = pick(x => x.sig === o.sig); if (!idx.length && o.read) idx = pick(x => x.cat === o.cat && x.read === o.read); if (!idx.length) idx = pick(x => x.cat === o.cat);
+      if (!idx.length) return; const tot = idx.reduce((t, i) => t + probs[i] + 0.01, 0); for (const i of idx) emp[i] += w * (probs[i] + 0.01) / tot; N += w;
+    });
+    if (!N) return { p: probs, lam: 0 };
+    const lam = Math.min(K.adaptCap, N / (N + K.adaptPrior)); return { p: probs.map((p, i) => (1 - lam) * p + lam * emp[i] / N), lam };
   }
 
   // ---- decisions
@@ -1207,10 +1238,14 @@ const AI = (() => {
     const avail = plans.map((p, i) => i).filter(i => plans[i]);
     if (rng() < L.noise) return plans[avail[Math.floor(rng() * avail.length)]];
     const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands);
-    const guess = tilt(DEF_PLAYS, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def);
+    const defs = DEF_PLAYS.map((_, i) => defPlan(i, c.defForm, O, c.los, c.defNames));
+    const G = lean(DEF_PLAYS, defs, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def, { los: c.los, down: c.down, form: c.defForm.name }, 'def'), guess = G.p;
+    if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what beats it is on the table
+      const top = defs[argmax(guess)]; for (const [, i] of avail.map(i => [sim(plans[i], top, c, rng), i]).sort((a, b) => b[0] - a[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
+    }
     const score = cands.map(i => L.prior * q[i]);
     for (let m = 0; m < L.samples; m++) {          // try each idea against a defense they might call
-      const dp = defPlan(draw(guess, rng), c.defForm, O, c.los, c.defNames);
+      const dp = defs[draw(guess, rng)];
       cands.forEach((i, k) => score[k] += sim(plans[i], dp, c, rng));
     }
     const s = score.map(v => v / (L.prior + L.samples));
@@ -1226,7 +1261,10 @@ const AI = (() => {
     const cands = plans.map((_, i) => i).sort((a, b) => q[a] - q[b]).slice(0, L.cands);
     const offs = OFF_PLAYS.map((pl, i) => offPlan(i, c.offForm, D, c.los, c.offNames, pl.pass ? argmax(qTime(pl.id, press)) : 1));
     const oq = qOff(sit, c.offForm.name, c.form.name).map((v, i) => offs[i] ? v / 100 : -9);
-    const guess = tilt(OFF_PLAYS, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off);
+    const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p;
+    if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what stops it is on the table
+      const top = offs[argmax(guess)]; for (const [, i] of plans.map((p, i) => [sim(top, p, c, rng), i]).sort((a, b) => a[0] - b[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
+    }
     const score = cands.map(i => L.prior * q[i]);
     for (let m = 0; m < L.samples; m++) {
       const op = offs[draw(guess, rng)];
@@ -1236,7 +1274,7 @@ const AI = (() => {
     return plans[cands[L.temp ? draw(softmax(s, L.temp, -1), rng) : argmax(s.map(v => -v))]];
   }
   return { OFF_PLAYS, DEF_PLAYS, TIMING, offPlan, defPlan, randomOffense, randomDefense, sitKey, vKey, qOff, qDef, qForm, qTime, V, valueOf, pressLook,
-           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, pickFormation, planOffense, planDefense, setPolicy(p) { POL = p; } };
+           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, lean, offSig, defSig, pickFormation, planOffense, planDefense, setPolicy(p) { POL = p; } };
 })();
 
 const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
@@ -1569,8 +1607,8 @@ function showRun() {                   // both sides: present a play that has al
   ui.an = analyze(ui.run); ui.outro = buildOutro(ui.run); ui.lines = commentary(ui.run); ui.camMan = false;
   ui.sides = { o: offId(), d: defId() };      // who was on which side for this play (possession may flip before the replay)
   if (game.mode === 'cpu') {           // the computer remembers what you like to call
-    if (isCpu(game.offense)) AI.observe(ui.mem, 'def', AI.classifyDef(ui.defPlan, ui.los));
-    else AI.observe(ui.mem, 'off', AI.classifyOff(ui.offPlan, ui.run, ui.los));
+    if (isCpu(game.offense)) AI.observe(ui.mem, 'def', ui.defPlan, { los: ui.los, down: game.down });
+    else AI.observe(ui.mem, 'off', ui.offPlan, { los: ui.los, down: game.down, run: ui.run });
   }
   ui.pb = { t: 0, o: 0, playing: true, live: true, hold: 0, didHold: true };
   setPhase('play'); SFX.play('snap');
@@ -1585,11 +1623,11 @@ function saveGame() {                  // called after every completed play
 function commentary(run) {
   const O = i => run.offNames[i], D = i => run.defNames[i], say = {
     read: e => `${O(0)} looks for ${O(e.who)}...`,
-    covered: e => `${O(e.who)} is covered${e.pressure ? ' and the rush is here!' : '.'}`,
+    covered: e => `${O(e.who)} is covered${e.pressure ? ' and the rush is here!' : e.sep >= 0 && e.sep < 20 ? `: ${e.sep.toFixed(1)} yd of room.` : '.'}`,
     hot: e => `Blitz! ${O(0)} sees ${O(e.who)} left alone.`,
     rush: e => `${D(e.by)} is coming after the QB!`,
-    throw: e => e.pressure ? `${O(0)} is hurried. He gets it away to ${O(e.to)}!` : e.tight ? `Nothing clean. He fits it in to ${O(e.to)}!` : `${O(e.to)} is open. Ball's away!`,
-    catch: e => e.fifty ? `50/50 ball... ${O(e.who)} comes down with it!` : e.tight ? `Tight window, but ${O(e.who)} holds on!` : `Caught by ${O(e.who)}${e.contested ? ' in traffic' : ''}!`,
+    throw: e => e.pressure ? `${O(0)} is hurried. He gets it away to ${O(e.to)}!` : e.tight ? `Nothing clean. He fits it in to ${O(e.to)}!` : `${O(e.to)} looks open by ${Math.max(0, e.sep).toFixed(1)} yd. Ball's away!`,
+    catch: e => e.fifty ? `50/50 ball... ${O(e.who)} comes down with it!` : e.contested ? `${e.tight ? 'Tight window' : 'In traffic'}: ${O(e.who)} won it by ${e.edge.toFixed(1)} yd!` : `Caught by ${O(e.who)}!`,
     handoff: e => `${O(e.who)} takes the handoff.`,
     handoffFail: e => `No handoff! ${O(0)} keeps it.`,
     engage: e => `${O(e.b)} blocks ${D(e.d)}.`,
@@ -1598,7 +1636,7 @@ function commentary(run) {
     brokenTackle: e => `${O(e.who)} shakes off ${D(e.by)}!`,
     scramble: () => `Nobody open. ${O(0)} runs for it!`,
     throwaway: () => `Nobody open and the rush is here. ${O(0)} throws it away.`,
-    tip: e => `Tipped by ${D(e.by)}!`, breakup: e => e.fifty ? `50/50 ball... knocked away by ${D(e.by)}!` : `Broken up by ${D(e.by)}!`, int: e => `Picked off by ${D(e.by)}!`,
+    tip: e => `Tipped by ${D(e.by)}!`, breakup: e => e.fifty ? `50/50 ball... knocked away by ${D(e.by)}!` : `Broken up by ${D(e.by)}: lost by ${(-e.edge).toFixed(1)} yd.`, int: e => `Picked off by ${D(e.by)}${e.edge != null ? `: lost by ${(-e.edge).toFixed(1)} yd` : ''}!`,
     tackle: e => e.tight ? `${D(e.by)} drops him right there.` : `${D(e.by)} brings down ${O(e.who)}.`, sack: e => `${D(e.by)} sacks ${O(e.who)}!`, td: e => `Touchdown, ${O(e.who)}!`,
   };
   return [{ t: 0, text: 'Hut!' }].concat(run.events.filter(e => say[e.type]).map(e => ({ t: e.t, text: say[e.type](e) })));
@@ -2220,7 +2258,8 @@ function updateUI() {
     '3. QB: pass, hand off or keep. For a pass, tap up to three receivers in the order he should look; if none is open, he runs. Drag the Throw marker to set when. Later lets deep routes develop, but the rush gets closer.',
     '4. Defense: tap an attacker to cover him, drag on grass for a zone, drag from a defender to blitz.',
     '5. The camera follows the play. Drag open grass (or use two fingers) to look around, pinch or +/- to zoom, Fit field to reset.',
-    `6. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('menu', 'Back', { cls: 'go' }));
+    '6. In the replay a ring marks each read: as wide as the room the QB saw. Red, he moved on. Gold, he threw. A red arrow is the defender who beat the throw.',
+    `7. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('menu', 'Back', { cls: 'go' }));
   cvr.classList.toggle('show', !!ui.paused || !!ui.settings || ['cover', 'over', 'how', 'levels', 'net', 'netmsg'].includes(ph));
   if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
   $('title').classList.toggle('show', ph === 'title' && !ui.settings);
@@ -2395,6 +2434,13 @@ function drawOffPlan(p, edit, alpha) {
     }
   });
 }
+function openRing(x, y, sep, col, alpha) {       // a thin ring with a dark underline so it reads on grass; never smaller than a player
+  const X = fx(x), Y = fy(y), r = Math.max(5, Math.round(Math.min(sep, CONFIG.fx.cueRing) * view.s)), n = Math.ceil(6.283 * r * 1.5);
+  ctx.globalAlpha = alpha;
+  for (let q = 0; q < n; q++) { const a = q / (r * 1.5), px = Math.round(X + Math.cos(a) * r), py = Math.round(Y + Math.sin(a) * r); ctx.fillStyle = PAL.k; ctx.fillRect(px, py + 1, 1, 1); ctx.fillStyle = col; ctx.fillRect(px, py, 1, 1); }
+  R(ctx, X - 1, Y, 3, 1, col); R(ctx, X, Y - 1, 1, 3, col);
+  ctx.globalAlpha = 1;
+}
 function drawZone(z, col, sel, alpha) {
   const X = fx(z.x), Y = fy(z.y), r = Math.round(z.r * view.s), n = Math.ceil(6.283 * r);
   ctx.fillStyle = col; ctx.globalAlpha = alpha * 0.6;
@@ -2537,7 +2583,18 @@ function draw(now) {
       f.d.forEach((_, i) => drawLine(trail('d', i), dT.color, { w: 1, alpha: 0.8 }));
       f.o.forEach((_, i) => drawLine(trail('o', i), oT.color, { w: 1, alpha: 0.9 }));
     } else drawOffPlan(ui.offPlan, false, 0.4);
-    const all = f.d.map((e, i) => ({ k: 'd', i, x: e[0], y: e[1], r: dR[i], t: dT, z: 0, o: { face: true, stun: e[2] === 1, step: e[3] && step } }))
+    // what the QB judged on each read: a ring at the catch point as wide as the room he saw there (red: not enough, so he moved on; gold: enough, so he threw)
+    const thE = run.events.find(e => e.type === 'throw'), endE = thE && run.events.find(e => e.t >= thE.t && (e.type === 'catch' || e.type === 'breakup' || e.type === 'int')), beat = endE && endE.type !== 'catch' && endE.by != null ? endE : null;
+    for (const e of run.events) {
+      if (e.type === 'covered' && e.x != null && e.sep >= 0 && pb.t >= e.t && pb.t < e.t + CONFIG.fx.cueRead) openRing(e.x, e.y, e.sep, PAL.red, 1 - 0.7 * (pb.t - e.t) / CONFIG.fx.cueRead);
+      if (e === thE && pb.t >= e.t && pb.t <= (endE ? endE.t : e.t + e.T) + 0.05) openRing(e.x, e.y, Math.max(0, e.sep), PAL.glow, 1);
+    }
+    if (beat && pb.t >= (review ? thE.t : beat.t)) {      // the defender whose plan beat the read: his break on the ball, from the release
+      const a = clamp(Math.floor(thE.t / run.dt), 0, run.frames.length - 1), b = clamp(Math.floor(Math.min(pb.t, beat.t) / run.dt), a, run.frames.length - 1), pts = [];
+      for (let k = a; k <= b; k += 2) pts.push({ x: run.frames[k].d[beat.by][0], y: run.frames[k].d[beat.by][1] });
+      pts.push({ x: f.d[beat.by][0], y: f.d[beat.by][1] }); drawLine(pts, PAL.red, { w: 2, arrow: true });
+    }
+    const all = f.d.map((e, i) => ({ k: 'd', i, x: e[0], y: e[1], r: dR[i], t: dT, z: 0, o: { face: true, stun: e[2] === 1, step: e[3] && step, hi: beat && beat.by === i && pb.t >= (review ? thE.t : beat.t) ? PAL.red : null } }))
       .concat(f.o.map((e, i) => ({ k: 'o', i, x: e[0], y: e[1], r: oR[i], t: oT, z: 0, o: { stun: e[2] === 1, step: e[3] && step, ball: f.c === i, pose: i === 0 && f.b[3] === 1 ? 1 : 0 } })));
     const O = ui.outro, ot = pb.t >= run.dur - 1e-6 ? Math.min(pb.o, O.dur) : -1;
     let loose = null;
