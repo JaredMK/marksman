@@ -241,6 +241,7 @@ const CONFIG = {
     zoomMax: 1.6, zoomStep: 1.25,          // manual zoom: closest allowed, and the +/- button step (farthest is always "whole yard on screen")
     wheel: 0.0025,                         // ctrl+wheel / trackpad pinch sensitivity
   },
+  analytics: { url: 'https://uksgncqhstamacsyynim.supabase.co/rest/v1/events', key: 'sb_publishable_jBpfVLGpxx66gsnJGEnl-g_D6AtfJ6m', flushMs: 5000, batch: 20, keep: 200 },   // anonymous gameplay events (see /privacy/); the key is the public, insert-only one
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
   stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, react: 0.3, blocking: 0.3, tackling: 0.5 },   // how much a 50-point stat edge moves things (catching: yards of catch margin)
@@ -1563,6 +1564,63 @@ const isCpu = side => game.mode === 'cpu' && game.cpu.side === side;
 const isNet = () => game.mode === 'net', isHost = () => isNet() && game.net.role === 'host', mine = () => game.net.side;
 const curPh = () => ui.phase === 'wait' ? ui.waitFrom : ui.phase;      // while waiting on the other player, keep showing what you just did
 const netGame = () => ({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() });
+/* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
+const TRACK = (() => {
+  const A = CONFIG.analytics, K = { pid: 'turkeybowl.pid', ref: 'turkeybowl.ref', q: 'turkeybowl.q' }, rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  let pid = ls.get(K.pid); if (!pid || pid.length < 8) { pid = rid(); ls.set(K.pid, pid); }
+  try { const r = new URLSearchParams(location.search).get('ref'); if (r && !ls.get(K.ref)) ls.set(K.ref, r.slice(0, 64)); } catch (e) {}
+  const sid = rid(), platform = window.TB_PLATFORM === 'ios' ? 'ios' : 'web';
+  let q = []; try { q = JSON.parse(ls.get(K.q) || '[]') || []; } catch (e) {}      // events not yet sent (offline, or the page closed first)
+  let busy = 0, gid = null, ended = true;
+  const store = () => ls.set(K.q, JSON.stringify(q.slice(-A.keep)));
+  const post = (out, keepalive) => fetch(A.url, { method: 'POST', keepalive, headers: { apikey: A.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(out) });
+  const sent = r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429);      // a 4xx other than 429 will never succeed: drop it
+  function flush(closing) {
+    if (!q.length || typeof fetch !== 'function') return;
+    try {
+      if (closing) {                 // the page is going away: send whatever is not already on its way, in one keepalive request
+        const out = q.slice(busy || 0, (busy || 0) + 50); if (!out.length) return;
+        post(out, true).then(r => { if (sent(r)) { q = q.filter(e => !out.includes(e)); store(); } }).catch(() => {}); return;
+      }
+      if (busy) return;
+      const out = q.slice(0, A.batch); busy = out.length;      // busy: how many events at the front of the queue are in flight
+      post(out, false).then(r => { if (sent(r)) { q = q.filter(e => !out.includes(e)); store(); } }).catch(() => {}).then(() => { busy = 0; if (q.length >= A.batch) flush(); });
+    } catch (e) { busy = 0; }
+  }
+  function ev(type, data, g) {
+    try { q.push({ player_id: pid, session_id: sid, game_id: g === undefined ? gid : g, ref: ls.get(K.ref), platform, type, client_ts: new Date().toISOString(), data: data || {} }); store(); if (q.length >= A.batch) flush(); } catch (e) {}
+  }
+  setInterval(flush, A.flushMs);
+  addEventListener('pagehide', () => { T.close(); flush(true); });
+  addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
+  const me = () => game.mode === 'net' ? game.net.side : 0;      // vs computer you are side 0; on one phone, player 1 is "me"
+  const T = {
+    get gid() { return gid; }, pid,
+    start(resume) {                  // resume: the saved game's id, so a continued game stays one game
+      if (resume) { gid = resume; ended = false; return; }
+      gid = rid(); ended = false;
+      ev('game_start', { mode: game.mode === 'cpu' ? 'cpu' : game.mode === 'net' ? 'online' : 'same_phone', difficulty: game.mode === 'cpu' ? game.cpu.level : null });
+    },
+    play(run, off, def, pre) {        // pre: the state before the play
+      if (!gid || ended) return;
+      const r = run.result, a = advance(pre.los, pre.down, r), P = off.players;
+      ev('play', { down: pre.down, distance: lineToGain(pre.los) - pre.los, ball_on: pre.los, off_formation: off.form, def_formation: def.form, play_type: off.playType,
+        reads: (off.reads || []).map(i => { const x = P[i] && P[i].assign; return x && x.type === 'route' ? x.preset || 'drawn' : 'none'; }), def_calls: def.players.map(d => d.assign ? d.assign.type : 'none'),
+        yards: a.int ? 0 : a.gain, result: a.td ? 'td' : a.int ? 'turnover' : r.type === 'sack' ? 'sack' : r.type === 'incomplete' ? 'incomplete' : 'gain',
+        off_call: AI.classifyOff(off, run, pre.los), def_call: AI.classifyDef(def, pre.los), downs: !!a.downs, me_off: pre.offense === me(), play_no: ui.downs });
+    },
+    end(finished) {
+      if (!gid || ended) return; ended = true;
+      const m = me(), w = game.winner;
+      ev('game_end', { finished: !!finished, score_me: game.score[m], score_opp: game.score[1 - m], winner: w == null ? null : w === m ? 'me' : 'opp' });
+      flush();
+    },
+    close() { if (gid && !ended && ui.phase !== 'title') T.end(false); },
+  };
+  ev('session_start', { screen: [screen.width, screen.height] }, null); flush();
+  return T;
+})();
 function waitFor(what) { ui.waitFrom = ui.phase; ui.waitWhat = what; ui.phase = 'wait'; updateUI(); }
 const simOpts = extra => Object.assign({ offTeam: teamPlayers(offId()), defTeam: teamPlayers(defId()) }, extra);
 const aiCtx = extra => Object.assign({ level: game.cpu.level, los: ui.los, down: game.down, mem: ui.mem }, simOpts(), extra);
@@ -1572,6 +1630,7 @@ function startMatch(mode) {
   newGame({ mode, cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null });
   SAVE.clear(SAVE.K.game); ui.save = null;
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null;
+  TRACK.start();
   startDown();
 }
 function startDown() {
@@ -1613,11 +1672,11 @@ function showRun() {                   // both sides: present a play that has al
   ui.pb = { t: 0, o: 0, playing: true, live: true, hold: 0, didHold: true };
   setPhase('play'); SFX.play('snap');
 }
-function finishPlay() { ui.result = applyResult(ui.run.result); ui.phase = 'result'; saveGame(); updateUI(); }
+function finishPlay() { const pre = { los: ui.los, down: game.down, offense: game.offense }; ui.result = applyResult(ui.run.result); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
   if (game.winner != null) { SAVE.clear(SAVE.K.game); ui.save = null; return; }
-  ui.save = SAVE.write(SAVE.K.game, { mode: game.mode, downs: ui.downs, mem: ui.mem, game: { score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu } });
+  ui.save = SAVE.write(SAVE.K.game, { mode: game.mode, gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: { score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu } });
 }
 // the announcer: one short line per thing that happens, shown in the caption bar as the play runs
 function commentary(run) {
@@ -1738,6 +1797,7 @@ const actions = {
     const s = ui.save; if (!s) return;
     newGame(Object.assign({ mode: s.mode }, s.game)); ui.mem = s.mem && s.mem.off && s.mem.def ? s.mem : AI.newMemory(); ui.downs = s.downs | 0; ui.paused = null;
     if (game.cpu) ui.level = game.cpu.level;
+    TRACK.start(s.gid || null); if (!s.gid) TRACK.start();
     startDown();
   },
   saveNew() { SAVE.clear(SAVE.K.game); ui.save = null; },
@@ -1755,7 +1815,7 @@ const actions = {
   restart() { const live = ui.phase === 'play'; ui.paused = null; ui.pb = { t: 0, o: 0, playing: true, live, hold: 0, didHold: live }; if (live) SFX.play('snap'); },
   quit() { ui.paused = 'confirm'; },
   quitNo() { ui.paused = isNet() ? null : 'menu'; },
-  quitYes() { if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
+  quitYes() { TRACK.end(false); if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
   // play a friend
   friend() { ui.phase = 'net'; ui.net = { view: 'menu' }; },
   netHost() {
@@ -1786,7 +1846,7 @@ const actions = {
     else { fallbackCopy(url); done(); }
   },
   netCancel() { NET.close(); ui.net = { view: 'menu' }; clearRoomParam(); },
-  netMenu() { NET.close(); ui.phase = 'title'; ui.paused = null; ui.net = null; clearRoomParam(); probeSaved(); },
+  netMenu() { TRACK.end(false); NET.close(); ui.phase = 'title'; ui.paused = null; ui.net = null; clearRoomParam(); probeSaved(); },
   rejoin() { const s = (ui.netNote && ui.netNote.rejoin) || (ui.rejoin && ui.rejoin.code); if (!s) return; ui.rejoin = null; ui.phase = 'net'; ui.net = { view: 'join' }; actions.netJoin(s); },
   rejoinX() { netForget(); },
   rematch() {
@@ -1892,7 +1952,7 @@ const actions = {
 function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
 function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 function netStart() {                  // host: (re)start the match and tell the guest
-  newGame({ mode: 'net', net: { role: 'host', side: 0 } });
+  TRACK.end(false); newGame({ mode: 'net', net: { role: 'host', side: 0 } }); TRACK.start();
   ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.net = null; clearRoomParam();
   NET.send({ t: 'start', game: netGame() });
   startDown();
@@ -1945,7 +2005,7 @@ function netMsg(m) {
     else if (m.t === 'plan' && m.plan && m.plan.players) netPlan(m.side === 'off' ? 'off' : 'def', m.plan);
     else if (m.t === 'ready') netReady('guest');
   } else {
-    if (m.t === 'start') { newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); saveGame(); ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); }
+    if (m.t === 'start') { const fresh = !TRACK.gid || game.mode !== 'net' || (!m.game.score[0] && !m.game.score[1] && m.game.down === 1 && m.game.los === CONFIG.field.startYard && m.game.offense === 0);      /* a new match or a rematch; a resync after a dropout keeps the same game */ newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); if (fresh) { TRACK.end(false); TRACK.start(); } saveGame(); ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); }
     else if (m.t === 'down') {
       Object.assign(game, m.game); ui.los = game.los;
       const off = game.offense === mine();
@@ -1957,7 +2017,7 @@ function netMsg(m) {
     else if (m.t === 'over') { Object.assign(game, m.game); ui.phase = 'over'; ui.rematch = false; ui.overNote = ''; netForget(); }
     else if (m.t === 'play') { Object.assign(game, m.game); ui.offPlan = m.off; ui.defPlan = m.def; ui.run = unpackRun(m.run); showRun(); }
   }
-  if (m.t === 'forfeit') { game.winner = mine(); NET.close(); netForget(); netNotice(`${tn(1 - mine())} quit.`, `You win by forfeit, ${tn(mine())}!`); }
+  if (m.t === 'forfeit') { game.winner = mine(); TRACK.end(false); NET.close(); netForget(); netNotice(`${tn(1 - mine())} quit.`, `You win by forfeit, ${tn(mine())}!`); }
   updateUI();
 }
 function netDrop(why) {
@@ -2251,7 +2311,7 @@ function updateUI() {
   const cvr = $('cover'), big = (s, c) => `<div class="box">${T(s, { s: 4, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="box">${T(s, { c: c || PAL.w })}</div>`;
   const card = (title, body) => `<div class="card"><div class="hd">${T(title, { c: PAL.glow })}</div>${body}</div>`, gear = (label, cls) => btn('settings', label, { cls, raw: I('gear') });
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
-  if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }));
+  if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
   else if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
   else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));

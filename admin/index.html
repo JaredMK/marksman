@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin · Turkey Bowl '94</title>
+<meta name="theme-color" content="#2a1810">
+<link rel="stylesheet" href="../assets/site.css">
+<style>
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+  label { font-size: 12px; color: var(--dim); display: grid; gap: 4px; }
+  input, select, button { font: inherit; font-size: 14px; padding: 8px 10px; background: #20120b; color: var(--w); border: 3px solid var(--k2); }
+  button { cursor: pointer; background: var(--glow); color: var(--k); border-color: var(--w); font-weight: 700; }
+  button.ghost { background: transparent; color: var(--dim); border-color: var(--k2); }
+  .tabs { display: flex; gap: 6px; margin: 18px 0 4px; flex-wrap: wrap; }
+  .tabs button { background: transparent; color: var(--dim); border-color: var(--k2); }
+  .tabs button.on { background: var(--glow); color: var(--k); border-color: var(--w); }
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  @media (min-width: 640px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
+  .kpi { border: 3px solid var(--k2); background: #20120b; padding: 10px; }
+  .kpi b { display: block; font-size: 24px; color: var(--glow); }
+  .kpi span { font-size: 12px; color: var(--dim); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 6px; border-bottom: 2px solid var(--k2); vertical-align: top; }
+  th { color: var(--dim); font-weight: 400; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .bar { height: 10px; background: var(--or); min-width: 1px; }
+  td:has(.bar) { width: 30%; }
+  .scroll { overflow-x: auto; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #3a2416; }
+  .muted { color: var(--dim); font-size: 13px; }
+  .err { color: #ff8a7a; }
+  code { color: var(--glow); word-break: break-all; }
+</style>
+</head>
+<body>
+<header class="bar"><div class="wrap"><a class="home" href="../">Turkey Bowl '94</a><nav><a href="#" id="out" hidden>Sign out</a></nav></div></header>
+<main class="wrap">
+  <h1>Admin</h1>
+
+  <section id="login" hidden>
+    <p class="muted">Sign in with your admin email. We'll send you a link.</p>
+    <form id="lf" class="row"><label>Email<input id="email" type="email" required autocomplete="email"></label><button>Send link</button></form>
+    <p id="lmsg" class="muted"></p>
+  </section>
+
+  <section id="app" hidden>
+    <div class="row">
+      <label>From<input type="date" id="from"></label>
+      <label>To<input type="date" id="to"></label>
+      <label>Ref<select id="ref"><option value="">All</option><option value="-">(none)</option></select></label>
+      <button id="go">Apply</button>
+    </div>
+    <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="links">Links</button></div>
+    <p id="status" class="muted"></p>
+    <div id="view"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1/dist/umd/supabase.js"></script>
+<script>
+'use strict';
+const SB = supabase.createClient('https://uksgncqhstamacsyynim.supabase.co', 'sb_publishable_jBpfVLGpxx66gsnJGEnl-g_D6AtfJ6m');
+// every value the game can send, so unused ones show up as zero
+const LISTS = {
+  play_type: ['pass', 'handoff', 'keep'],
+  off_formation: ['Spread', 'Trips', 'Bunch', 'Backfield', 'Twin backs', 'Wall', 'Stack', 'Twins', 'I-back', 'Tight'],
+  def_formation: ['Box', 'Press', 'Deep shell', 'Diamond', 'Blitz look', 'Umbrella', 'Spread', 'Tight', 'Overload', 'Prevent'],
+  off_call: ['quick', 'mid', 'deep', 'run'],
+  def_call: ['man', 'zone', 'deep', 'pressure', 'blitz'],
+  read: ['go', 'slant', 'out', 'post', 'curl', 'flat', 'drawn'],
+  job: ['man', 'zone', 'blitz'],
+};
+const $ = id => document.getElementById(id), esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-', f1 = v => v == null || isNaN(v) ? '-' : (Math.round(v * 10) / 10).toFixed(1), day = t => new Date(t).toLocaleDateString('en-CA');
+const S = { tab: 'overview', ev: null, games: null };
+
+/* ---------- sign-in ---------- */
+$('lf').onsubmit = async e => {
+  e.preventDefault(); $('lmsg').textContent = 'Sending...';
+  const { error } = await SB.auth.signInWithOtp({ email: $('email').value.trim(), options: { emailRedirectTo: location.origin + location.pathname } });
+  $('lmsg').textContent = error ? 'Could not send: ' + error.message : 'Check your email for the sign-in link.';
+};
+$('out').onclick = async e => { e.preventDefault(); await SB.auth.signOut(); location.reload(); };
+SB.auth.onAuthStateChange((_, session) => show(session));
+let shown = null;
+async function show(session) {
+  const who = session && session.user ? session.user.email : null; if (who === shown) return; shown = who;
+  $('login').hidden = !!who; $('app').hidden = !who; $('out').hidden = !who;
+  if (!who) return;
+  const { data, error } = await SB.from('admins').select('email').limit(1);      // readable only by admins
+  if (error || !data || !data.length) { $('app').innerHTML = `<p class="err">${esc(who)} is not an admin.</p>`; return; }
+  const to = new Date(), from = new Date(Date.now() - 29 * 864e5); $('to').value = day(to); $('from').value = day(from);
+  const refs = await all(SB.from('v_players').select('ref').not('ref', 'is', null));
+  [...new Set(refs.map(r => r.ref))].sort().forEach(r => $('ref').insertAdjacentHTML('beforeend', `<option>${esc(r)}</option>`));
+  load();
+}
+
+/* ---------- data ---------- */
+async function all(q) {               // page through PostgREST's 1000-row limit
+  const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q.range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; }
+}
+const range = () => ({ a: new Date($('from').value + 'T00:00:00').toISOString(), b: new Date($('to').value + 'T23:59:59.999').toISOString(), ref: $('ref').value });
+const byRef = (q, ref) => ref === '-' ? q.is('ref', null) : ref ? q.eq('ref', ref) : q;
+async function load() {
+  const R = range(); $('status').textContent = 'Loading...';
+  try {
+    S.ev = await all(byRef(SB.from('events').select('player_id,game_id,type,created_at,data').gte('created_at', R.a).lte('created_at', R.b).order('id'), R.ref));
+    S.games = await all(byRef(SB.from('v_games').select('*').gte('started_at', R.a).lte('started_at', R.b), R.ref));
+    $('status').textContent = `${S.ev.length} events, ${S.games.length} games in range.`;
+  } catch (e) { $('status').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
+  render();
+}
+$('go').onclick = load;
+$('tabs').onclick = e => { const t = e.target.dataset.t; if (!t) return; S.tab = t; [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); render(); };
+
+/* ---------- views ---------- */
+const table = (head, rows, cls) => `<div class="scroll"><table><tr>${head.map(h => `<th class="${/^#|^n:/.test(h) ? 'n' : ''}">${esc(h.replace(/^n:/, ''))}</th>`).join('')}</tr>${rows.join('')}</table></div>`;
+const tr = (cells, attrs) => `<tr ${attrs || ''}>${cells.map(c => typeof c === 'number' ? `<td class="n">${c}</td>` : c && typeof c === 'object' ? `<td class="n">${c.n}</td>` : `<td>${c == null ? '' : c}</td>`).join('')}</tr>`;
+const barCell = (v, max) => `<div class="bar" style="width:${max ? Math.round(100 * v / max) : 0}%"></div>`;
+const count = (arr, f) => arr.reduce((m, x) => { const k = f(x); m[k] = (m[k] || 0) + 1; return m; }, {});
+function render() {
+  const v = $('view');
+  if (S.tab === 'links') return links(v);
+  if (!S.ev) return;
+  if (S.tab === 'overview') overview(v); else if (S.tab === 'players') players(v); else usage(v);
+}
+function overview(v) {
+  const E = S.ev, G = S.games, days = {};
+  for (let t = new Date($('from').value + 'T12:00:00'); day(t) <= $('to').value; t = new Date(+t + 864e5)) days[day(t)] = { p: new Set(), g: new Set() };
+  for (const e of E) { const d = days[day(e.created_at)]; if (!d) continue; d.p.add(e.player_id); if (e.type === 'game_start') d.g.add(e.game_id); }
+  const fin = G.filter(g => g.finished), quit = G.filter(g => !g.finished), maxP = Math.max(1, ...Object.values(days).map(d => d.p.size)), maxG = Math.max(1, ...Object.values(days).map(d => d.g.size));
+  const players = new Set(E.map(e => e.player_id)).size, avgQuit = quit.length ? quit.reduce((s, g) => s + g.plays, 0) / quit.length : null;
+  const modes = count(G, g => (g.mode || '?') + (g.mode === 'cpu' ? ' / ' + (g.difficulty || '?') : '')), quitAt = count(quit, g => g.plays), qMax = Math.max(1, ...Object.values(quitAt));
+  v.innerHTML = `<div class="kpis"><div class="kpi"><b>${players}</b><span>players</span></div><div class="kpi"><b>${G.length}</b><span>games started</span></div><div class="kpi"><b>${pct(fin.length, G.length)}</b><span>finished</span></div><div class="kpi"><b>${f1(avgQuit)}</b><span>plays before quitting</span></div></div>`
+    + `<h2>Daily</h2><p class="muted">Days with no players are left out.</p>` + table(['Day', 'n:Players', '', 'n:Games', ''], Object.entries(days).reverse().filter(([, x]) => x.p.size).map(([d, x]) => tr([d, x.p.size, barCell(x.p.size, maxP), x.g.size, barCell(x.g.size, maxG)])))
+    + `<h2>Games by mode</h2>` + table(['Mode / difficulty', 'n:Games', 'n:Finished', 'n:Finish rate'], Object.keys(modes).sort().map(k => { const g = G.filter(x => (x.mode || '?') + (x.mode === 'cpu' ? ' / ' + (x.difficulty || '?') : '') === k); return tr([esc(k), g.length, g.filter(x => x.finished).length, { n: pct(g.filter(x => x.finished).length, g.length) }]); }))
+    + `<h2>Where people quit</h2><p class="muted">Unfinished games, by how many plays they lasted.</p>` + table(['n:Plays', 'n:Games', ''], Object.keys(quitAt).map(Number).sort((a, b) => a - b).map(k => tr([k, quitAt[k], barCell(quitAt[k], qMax)])));
+}
+async function players(v) {
+  const R = range(); v.innerHTML = '<p class="muted">Loading players...</p>';
+  let P; try { P = await all(byRef(SB.from('v_players').select('*').gte('last_seen', R.a).lte('first_seen', R.b).order('last_seen', { ascending: false }), R.ref)); } catch (e) { v.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  v.innerHTML = `<p class="muted">${P.length} players active in range. Tap one for their games.</p>` + table(['Player', 'Ref', 'Last seen', 'n:Sessions', 'n:Games', 'n:Finished', 'n:Plays'],
+    P.map(p => tr([`<code>${esc(p.player_id)}</code>`, esc(p.ref || ''), new Date(p.last_seen).toLocaleString(), p.sessions, p.games_started, p.games_finished, p.plays], `class="click" data-p="${esc(p.player_id)}"`)));
+  v.querySelectorAll('tr[data-p]').forEach(r => r.onclick = () => player(v, r.dataset.p));
+}
+async function player(v, pid) {
+  v.innerHTML = '<p class="muted">Loading games...</p>';
+  const { data: G, error } = await SB.from('v_games').select('*').eq('player_id', pid).order('started_at', { ascending: false });
+  if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  v.innerHTML = `<p><button class="ghost" id="back">&larr; Players</button></p><h2>Player</h2><p><code>${esc(pid)}</code></p>` + table(['Started', 'Mode', 'Difficulty', 'n:Plays', 'Score', 'Winner', 'Finished'],
+    G.map(g => tr([g.started_at ? new Date(g.started_at).toLocaleString() : '?', esc(g.mode), esc(g.difficulty || ''), g.plays, g.score_me == null ? '' : `${g.score_me}-${g.score_opp}`, esc(g.winner || ''), g.finished ? 'yes' : 'no'], `class="click" data-g="${esc(g.game_id)}"`)));
+  $('back').onclick = () => players(v);
+  v.querySelectorAll('tr[data-g]').forEach(r => r.onclick = () => game(v, pid, r.dataset.g));
+}
+async function game(v, pid, gid) {
+  const { data: E, error } = await SB.from('events').select('type,client_ts,created_at,data').eq('game_id', gid).order('client_ts');
+  if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  v.innerHTML = `<p><button class="ghost" id="back">&larr; Games</button></p><h2>Game</h2><p><code>${esc(gid)}</code></p>` + table(['#', 'Down', 'Ball on', 'Side', 'Formations (O / D)', 'Play', 'Reads', 'Defense', 'n:Yards', 'Result'],
+    E.map((e, i) => { const d = e.data || {};
+      if (e.type !== 'play') return tr([{ n: '' }, '', '', '', `<b>${esc(e.type)}</b>`, esc(JSON.stringify(d)), '', '', { n: '' }, '']);
+      return tr([{ n: d.play_no != null ? d.play_no : '' }, `${d.down} &amp; ${d.distance}`, d.ball_on, d.me_off == null ? '' : d.me_off ? 'O' : 'D', esc(d.off_formation + ' / ' + d.def_formation), esc(d.play_type + (d.off_call ? ' (' + d.off_call + ')' : '')), esc((d.reads || []).join(' > ')), esc((d.def_call ? d.def_call + ': ' : '') + (d.def_calls || []).join(', ')), d.yards, esc(d.result)]); }));
+  $('back').onclick = () => player(v, pid);
+}
+function usage(v) {
+  const P = S.ev.filter(e => e.type === 'play').map(e => e.data || {});
+  const block = (title, key, list, note, multi) => {
+    const m = {}; for (const k of list) m[k] = { n: 0, y: 0 };
+    for (const d of P) { const ks = multi ? (d[key] || []) : [d[key]]; for (const k of ks) { if (k == null) continue; const c = m[k] = m[k] || { n: 0, y: 0 }; c.n++; c.y += +d.yards || 0; } }
+    const tot = Object.values(m).reduce((s, c) => s + c.n, 0), max = Math.max(1, ...Object.values(m).map(c => c.n));
+    return `<h2>${title}</h2>` + (note ? `<p class="muted">${note}</p>` : '') + table(['Call', 'n:Used', 'n:Share', '', 'n:Avg yards'],
+      Object.entries(m).sort((a, b) => b[1].n - a[1].n).map(([k, c]) => tr([esc(k), c.n, { n: pct(c.n, tot) }, barCell(c.n, max), { n: c.n ? f1(c.y / c.n) : '-' }])));
+  };
+  v.innerHTML = `<p class="muted">${P.length} plays in range. Yards are the offense's gain on the play (interceptions count as 0).</p>`
+    + block('Play type', 'play_type', LISTS.play_type) + block('Offensive call', 'off_call', LISTS.off_call, 'Quick, mid and deep go by the depth of the throw (or first read); runs are handoffs and keeps.')
+    + block('Offensive formation', 'off_formation', LISTS.off_formation) + block('Defensive formation', 'def_formation', LISTS.def_formation)
+    + block('Defensive call', 'def_call', LISTS.def_call, 'From the defenders\' jobs: blitz = 2+ rushers, pressure = 1, deep = 2+ deep zones, man = 2+ in man, otherwise zone. Yards are what the defense allowed.')
+    + block('Defender jobs', 'def_calls', LISTS.job, 'Each defender\'s job, counted per defender.', true)
+    + block('QB reads', 'reads', LISTS.read, 'Each route the QB was told to read, counted per read.', true);
+}
+function links(v) {
+  const base = new URL('../play/', location.href).href;
+  v.innerHTML = `<h2>Tagged links</h2><p class="muted">Share a link with <code>?ref=</code> to see where players come from. The first ref a player arrives with sticks to all their games.</p>
+    <div class="row"><label>Name<input id="lname" placeholder="e.g. reddit" maxlength="40"></label><button id="lmake">Make link</button></div><p id="lout"></p>`;
+  $('lmake').onclick = () => { const n = $('lname').value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, ''); if (!n) return;
+    const url = base + '?ref=' + encodeURIComponent(n); $('lout').innerHTML = `<code>${esc(url)}</code> <button class="ghost" id="lcopy">Copy</button>`;
+    $('lcopy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(url).then(() => { $('lcopy').textContent = 'Copied'; }); };
+}
+SB.auth.getSession().then(({ data }) => { if (!data.session) { $('login').hidden = false; } else show(data.session); });
+</script>
+</body>
+</html>
