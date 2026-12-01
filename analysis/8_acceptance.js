@@ -1,4 +1,4 @@
-// Acceptance for the strategy rebuild (rounds 1 and 1b): every criterion, measured on all 100 formation pairings (1st down at the 20).
+// Acceptance for the strategy rebuild (rounds 1 and 1b): every criterion, measured on all 100 formation pairings (1st down at the drive start).
 //   node analysis/8_acceptance.js [workers=4] [--robust] [--ai]
 //   --robust  also re-solves the equilibrium with each key CONFIG value at -10% and +10% (36 formation pairings each)
 //   --ai      also plays the trained AI against itself and reports how often drives score
