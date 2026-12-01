@@ -190,12 +190,12 @@ const CONFIG = {
     spotRadius: 0.8, spotGrace: 0.1,       // a defender standing this close to the landing spot more than spotGrace seconds before the ball has beaten the receiver to it
     deflectRadius: 0.55, deflectHeight: 2.7,   // a free defender this close to the ball's path while it is still low always tips it
     // the catch is decided by position, not chance: margin = how much closer the receiver is to the ball than the nearest defender (plus the catching-stat edge)
-    undercutBonus: 0.3,                    // a defender between QB and receiver plays the ball as if this much closer
+    undercutBonus: 0.3, undercutInt: 0.1,                  // a defender between QB and receiver plays the ball as if this much closer
     crowd: 0.25,                           // a second defender at the catch point costs the receiver this much margin
-    holdOn: 1.0,                           // the receiver must be at least this much closer to the ball than the defender to hold on to it
-    cleanMargin: 2.2, gather: 0.3,                    // at least this: caught in stride, he keeps running
-    coinBand: 0.12,                        // within this of dead even: a "50/50 ball", settled by a coin seeded from the play itself (same plans, same coin)
-    intMargin: 0.7,                        // the defender wins by this much (or undercut the route): intercepted. Wins by less: broken up
+    holdOn: 1.3,                           // the receiver must be at least this much closer to the ball than the defender to hold on to it
+    cleanMargin: 2.6, gather: 0.3,                    // at least this: caught in stride, he keeps running
+    coinBand: 0.06,                        // within this of dead even: a "50/50 ball", settled by a coin seeded from the play itself (same plans, same coin)
+    intMargin: 1.0,                        // the defender wins by this much (or undercut the route): intercepted. Wins by less: broken up
     // between coinBand and cleanMargin: a tight-window catch, down right there
   },
   cover: {
@@ -890,7 +890,7 @@ function resolveCatch(s) {
   const fifty = Math.abs(edge) < P.coinBand, won = fifty ? coin(b.x, b.y, r.x, r.y, D.x, D.y, s.step) === 1 : edge > 0;
   if (!won) {
     const A = D.assign, how = A.type === 'zone' ? 'zone' : A.type === 'man' && A.target === r.i ? (undercut ? 'jump' : 'close') : 'help';
-    if (!fifty && (undercut || margin <= -P.intMargin)) { ev(s, 'int', { by: D.i, margin, how }); return endPlay(s, { type: 'int', byI: D.i, jumped: undercut, margin, how }); }
+    if (!fifty && ((undercut && margin <= -P.undercutInt) || margin <= -P.intMargin)) { ev(s, 'int', { by: D.i, margin, how }); return endPlay(s, { type: 'int', byI: D.i, jumped: undercut, margin, how }); }
     ev(s, 'breakup', { by: D.i, margin, fifty, how });
     return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, margin, fifty, how });
   }

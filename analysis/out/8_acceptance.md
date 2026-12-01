@@ -1,4 +1,4 @@
-## Round 1 acceptance (12500 plan pairs: every formation pairing x every play x every call)
+## Acceptance, rounds 1 and 1b (12500 plan pairs: every formation pairing x every play x every call)
 
 ### 1. Identical plans give identical results
 4200 matchups re-run from fresh copies of the same two plans: **0 differed**. A "50/50 ball" (the seeded coin) decided 415 of 12500 plays (3.3%).
@@ -71,3 +71,42 @@ Moving the end of the first read's route sideways (9000 cases each):
 | --- | --- | --- | --- | --- |
 | 1.5 yd | 0.0 | 1.0 | 2.0 | 7% |
 | 3 yd | 0.0 | 1.0 | 6.0 | 12% |
+
+### 7. Interceptions and breakups: misread or bad throw?
+1429 of 9000 pass plays ended in an interception (785) or a breakup (644).
+
+| Why the throw was made | Share | Interceptions | Breakups |
+| --- | --- | --- | --- |
+| Misread: the QB saw a clean window and a defender's plan beat it | 95% | 747 | 609 |
+| Forced: no clean look, he tried the tightest window | 3% | 18 | 18 |
+| Hurried: thrown early and short with a rusher on him | 3% | 20 | 17 |
+
+How the misread throws were beaten: a zone defender reading the QB broke on the throw 68%; the receiver's man closed while the ball was in the air 15%; the receiver's man jumped the route 13%; another defender came off his own man 4%. On those throws the QB saw his receiver open by 3.2 yd on average.
+
+### 8. Robustness: each key CONFIG value at -10% and +10% (36 formation pairings)
+Unchanged on this sample: offense 3 calls above 10%, defense 3, value 5.8.
+
+| Value | -10%: calls off / def, value | +10%: calls off / def, value |
+| --- | --- | --- |
+| qb.throwMargin | 3 / 3, 5.4 | 3 / 4, 5.9 |
+| qb.tightMargin | 3 / 3, 5.8 | 3 / 3, 5.8 |
+| qb.hotMargin | 3 / 3, 5.4 | 3 / 2, 5.8 |
+| pass.speed | 3 / 3, 5.4 | 3 / 2, 6.1 |
+| pass.holdOn | 3 / 3, 5.7 | 3 / 2, 5.7 |
+| pass.cleanMargin | 3 / 3, 5.4 | 3 / 2, 6.1 |
+| speed.def | 2 / 4, 6.3 | 3 / 3, 5.8 |
+| accel.def | 3 / 4, 5.5 | 3 / 3, 5.9 |
+| speed.carrierMult | 3 / 2, 5.6 | 3 / 3, 5.9 |
+| tackle.radius | 3 / 4, 5.6 | 3 / 3, 5.8 |
+| cover.zoneReact | 2 / 2, 5.6 | 3 / 3, 6.0 |
+| cover.manReact | 3 / 4, 5.6 | 3 / 3, 5.8 |
+| cover.manTurn | 2 / 3, 5.6 | 3 / 3, 5.9 |
+| cover.manCutLag | 3 / 4, 5.6 | 3 / 3, 5.8 |
+| cover.zoneSink | 2 / 2, 6.0 | 3 / 4, 5.7 |
+| cover.runReactZone | 3 / 4, 5.5 | 3 / 4, 5.9 |
+| cover.runReactMan | 2 / 2, 6.0 | 3 / 4, 5.7 |
+| rush.home | 3 / 4, 5.4 | 3 / 3, 5.9 |
+| block.holdBase | 2 / 2, 5.9 | 3 / 4, 5.7 |
+| block.protHold | 3 / 4, 5.4 | 3 / 3, 5.9 |
+
+Across all 40 variations: offense 2-3 calls above 10%, defense 2-4, value 5.4-6.3. **Collapsed to one call on a side: none.** Fewer than 3 on a side: 11 of 40.
