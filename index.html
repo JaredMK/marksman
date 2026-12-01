@@ -1156,7 +1156,7 @@ const AI = (() => {
   // ---- reading the trained table
   const bucket = t => t <= 3 ? 'S' : t <= 9 ? 'M' : 'L';
   const sitKey = (los, down) => bucket(lineToGain(los) - los) + (down >= 3 ? 2 : 1);              // distance to go + early/late down
-  const vBucket = t => t <= 2 ? 1 : t <= 5 ? 2 : t <= 8 ? 3 : t <= 12 ? 4 : t <= 16 ? 5 : 6;      // the drive-value table is finer than the play tables: a 4-yard gain has to count for something
+  const vBucket = t => t <= 2 ? 1 : t <= 5 ? 2 : t <= 8 ? 3 : t <= 12 ? 4 : t <= 16 ? 5 : t <= 20 ? 6 : t <= 24 ? 7 : 8;      // the drive-value table is finer than the play tables: a 4-yard gain has to count for something
   const vKey = (los, down) => (los < (CONFIG.rules.firstDownAt || 0) ? 'a' : 'b') + vBucket(lineToGain(los) - los) + down;
   const flat = (n, v) => Array.from({ length: n }, () => v);
   const qOff = (sit, of, df) => (POL && (POL.off[sit + '|' + of + '|' + df] || POL.offC[of + '|' + df] || POL.offAll)) || flat(OFF_PLAYS.length, 30);
