@@ -104,7 +104,7 @@ button img.px{margin:2px 4px}
 #tl .track{position:absolute;left:0;right:0;top:31px;height:6px;background:#5a4630;box-shadow:0 2px 0 #000}
 #tlFill{position:absolute;left:0;top:31px;height:6px;background:var(--glow)}
 #tl .tick{position:absolute;top:22px;width:4px;height:24px;margin-left:-2px;display:none}
-#tlCatch{background:#6fd08a}#tlKey{background:var(--red)}
+#tlKey{background:var(--red)}
 #tlThumb{position:absolute;top:21px;width:14px;height:28px;margin-left:-7px;background:var(--w);border:2px solid #000}
 /* the throw marker: a gold flag above the track, dragged on its own to set when the QB throws */
 #tlThrow{position:absolute;top:-2px;display:none;transform:translateX(-50%);background:var(--glow);border:2px solid #000;line-height:0;pointer-events:none;padding:3px 4px;white-space:nowrap;box-shadow:0 2px 0 #000}
@@ -148,7 +148,7 @@ button img.px{margin:2px 4px}
       <div id="pBar" class="row">
         <div id="barL"></div>
         <div id="tlWrap"><button id="tlPlay" data-a="tlPlay" aria-label="Play preview"></button>
-          <div id="tl"><div class="track"></div><div id="tlFill"></div><div class="tick" id="tlCatch"></div><div class="tick" id="tlKey"></div><div id="tlThumb"></div><div id="tlThrow"></div></div>
+          <div id="tl"><div class="track"></div><div id="tlFill"></div><div class="tick" id="tlKey"></div><div id="tlThumb"></div><div id="tlThrow"></div></div>
           <button id="tlReset" class="ic" data-a="holdReset" aria-label="Throw time back to auto"></button>
           <span id="tlTime"></span></div>
         <div id="barR"></div>
@@ -241,8 +241,7 @@ const CONFIG = {
              missMs: 4000,       // how long the "what's missing" list stays up after tapping Lock in too early
              demoMs: 300,        // the one-time 1 > 2 > 3 > Run cue on the QB step: time per hop
              pulseMs: 420, dim: 0.5,   // blink rate of tap targets; opacity of players who aren't part of the current step
-             throwGrab: 40,      // px either side of the throw marker that still grabs it
-             chainGap: 1.6, chainAlpha: 0.55 },   // the read-order chain on the field: yards kept clear around each receiver, and how faint it is
+             throwGrab: 40 },    // px either side of the throw marker that still grabs it
   net:     { pingMs: 3000, timeoutMs: 45000, joinMs: 15000, probeMs: 6000 },   // remote play: heartbeat, give-up time, how long to look for a room, how long to check a saved room is still open
   cam: {                                   // the view: x/y = centre in yards, zoom 1 = the yard's width fills the screen
     ease: 6, zoomEase: 3.5,                // how quickly it pans and zooms toward where it wants to be (per second)
@@ -1001,7 +1000,7 @@ function analyze(run) {
   const by = m => Math.abs(m).toFixed(1) + ' yds';
   // how the defender beat a throw the QB thought was there
   const bait = r => `${O(0)} saw ${O(th.to)} open by ${Math.max(0, th.sep).toFixed(1)} yds, but ${D(r.byI)} ${r.how === 'zone' ? 'was reading him from his zone, broke on the throw' : r.how === 'close' ? 'closed on his man while the ball was in the air' : r.how === 'jump' ? 'jumped the route' : 'came off his own man'}`;
-  const rd = th && th.read > 0 ? ` (${ordinal(th.read + 1)} read; ${covTxt})` : '';
+  const rd = th && th.read > 0 ? ` (${ordinal(th.read + 1)} read${covTxt ? '; ' + covTxt : ''})` : '';
   if (r.type === 'sack') {
     if (sc) return { t: sc.t, text: `Nobody got open: ${covTxt}. ${O(0)} ran and ${D(r.byI)} got him`, focus: [['o', 0], ['d', r.byI]] };
     const w = whyFree(r.byI) || { t: r.t, text: `${D(r.byI)} came free — nobody blocked the rush`, focus: [['d', r.byI]] };
@@ -2231,13 +2230,11 @@ function updateTimeline() {
   $('tlThumb').style.left = pct(t); $('tlFill').style.width = pct(t);
   const tick = (id, v) => { const el = $(id); el.style.display = v == null ? 'none' : 'block'; if (v != null) el.style.left = pct(v); };
   const P = ph === 'planOff' ? ui.offPlan : null, pass = !!P && P.playType === 'pass', qb = pass && ui.step === 'qb';
-  const c = pass && P.reads.length && ui.preview ? ui.preview.events.find(e => e.type === 'catch') : null;
   const th = $('tlThrow'), rs = $('tlReset');
   th.style.display = qb || (pass && P.reads.length) ? 'block' : 'none'; rs.style.display = qb ? 'block' : 'none';
   if (pass) { th.style.left = pct(holdOf(P)); th.classList.toggle('dim', !qb); setHTML(th, I('gl', { c: PAL.k }) + I('ball', { c: '#7a3b12' }) + I('gr', { c: PAL.k }));
     if (qb && !SET.seenThrow && th.offsetParent) { SET.seenThrow = true; saveSet(); th.classList.add('nudge'); setTimeout(() => th.classList.remove('nudge'), 2600); } rs.disabled = P.hold == null; setHTML(rs, I('reset', { c: P.hold == null ? PAL.dim : PAL.w })); }
   setHTML($('tlTime'), ui.tlDrag === 'hold' ? T(holdOf(P).toFixed(1) + 's', { c: PAL.glow }) : T(t.toFixed(1) + 's'));
-  tick('tlCatch', c ? c.t : null);            // green = earliest catch
   tick('tlKey', ph === 'result' && ui.an ? ui.an.t : null);
   $('tlPlay').disabled = ph === 'play';
   setHTML($('tlPlay'), inPlay() ? T(ui.pb.playing ? '||' : '>') : T(ui.pvPlay ? 'Pause' : 'Preview', { c: PAL.k })); $('tlPlay').classList.toggle('pv', !inPlay());
@@ -2280,14 +2277,18 @@ function slotImg(n, pl) {
   u = c.toDataURL(); PICO.set(key, u); return u;
 }
 // the caption bar: the stepper while planning, the announcer while the play runs
+// recap text: a jersey number takes its team's colour (the same as on the field); a sentence gets one full stop, never two
+const numCol = w => { const m = /#\d+/.exec(w); if (!m || !game.teams) return null; const t = game.teams.findIndex(id => teamNames(id).includes(m[0])); return t < 0 ? null : tcol(t); };
+const TN = (str, c) => String(str).split(/\s+/).filter(Boolean).map(w => T(w, { c: numCol(w) || c })).join('');
+const stop = s => /[.!?]$/.test(s) ? s : s + '.';
 function capHTML() {
   const ph = ui.phase, pb = ui.pb, tag = (s, c) => T(s, { c: c || '#8a7a5c' });
   if (ph === 'play' || ph === 'result') {
     if (ph === 'result' && !pb.playing && pb.t >= ui.run.dur - 0.01)
-      return `<div class="big">${T(ui.result.head, { s: 3, c: PAL.glow })}</div><div>${ui.result.sub ? T(ui.result.sub + '.') : ''}${T(ui.an.text + '.', { c: PAL.dim })}</div>`;
-    if (pb.hold > 0 || (!pb.playing && Math.abs(pb.t - ui.an.t) < 0.12)) return `<div>${tag('Key moment:', PAL.red)}${T(ui.an.text + '.', { c: PAL.glow })}</div>`;
+      return `<div class="big">${T(ui.result.head, { s: 3, c: PAL.glow })}</div><div>${ui.result.sub ? TN(stop(ui.result.sub)) : ''}${TN(stop(ui.an.text), PAL.dim)}</div>`;
+    if (pb.hold > 0 || (!pb.playing && Math.abs(pb.t - ui.an.t) < 0.12)) return `<div>${tag('Key moment:', PAL.red)}${TN(stop(ui.an.text), PAL.glow)}</div>`;
     let line = ui.lines[0]; for (const l of ui.lines) if (l.t <= pb.t + 0.01) line = l;
-    return `<div>${ph === 'play' ? T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.red : '#5a1a14' }) + tag('Rec', PAL.w) : tag(pb.playing ? 'Play >' : 'Pause ||', PAL.w)}${T(line.text, { c: PAL.w })}</div>`;
+    return `<div>${ph === 'play' ? T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.red : '#5a1a14' }) + tag('Rec', PAL.w) : tag(pb.playing ? 'Play >' : 'Pause ||', PAL.w)}${TN(line.text, PAL.w)}</div>`;
   }
   if (ph === 'wait') return `<div>${T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.glow : '#5a4a1c' })}${T('Waiting for opponent...', { c: PAL.glow })}</div>`;
   if (ph === 'think') return `<div>${tag('Stby')}${T(`${tn(game.offense)} is drawing up a play...`, { c: PAL.glow })}</div>`;
@@ -2689,10 +2690,6 @@ function draw(now) {
         if (ca) ptext(ctx, `CATCH ${ca.t.toFixed(1)}S`, X + 8 + tw('CATCH 0.0S') > w ? X - 8 - tw('CATCH 0.0S') : X + 8, Y - 3, PAL.glow, 1, { shadow: '#000', sx: 1, sy: 1 }); }
       // highlight what the current step works on, dim the rest, and blink whatever can be tapped next
       const qbS = ui.step === 'qb', pt = p.playType, selA = p.players[ui.sel].assign, blk = edit && !qbS && !!selA && selA.type === 'block', bad1 = stepState(p, pv).qb;
-      if (pt === 'pass') for (let k = 1; k < p.reads.length; k++) {        // the read order as a faint chain, 1 -> 2 -> 3, at chest height
-        const a = p.players[p.reads[k - 1]], b = p.players[p.reads[k]], d = dist(a, b) || 1, u = { x: (b.x - a.x) / d, y: (b.y - a.y) / d }, up = 8 / view.s, g = CONFIG.ui.chainGap;
-        if (d > 2 * g + 0.5) drawLine([{ x: a.x + u.x * g, y: a.y + u.y * g + up }, { x: b.x - u.x * g, y: b.y - u.y * g + up }], PAL.w, { dash: [2, 2], w: 1, arrow: true, alpha: CONFIG.ui.chainAlpha });
-      }
       drawTeam(still(ui.defPlan.players, i => ({ tgt: blk && selA.target !== i })), dR, dT, { face: true });
       const bi = pt === 'handoff' && p.ballTo > 0 ? p.ballTo : 0;
       drawTeam(still(p.players, i => {
