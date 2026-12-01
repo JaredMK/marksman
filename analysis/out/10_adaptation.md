@@ -26,8 +26,6 @@ Adjusted yards per play (interception = -15) on each snap of a sequence, 1st dow
 | Mixes at random, memory off | 12.5 | 11.4 | 13.8 | 11.6 | 12.1 | 12.0 | 12.7 | 12.6 | 11.9 | 12.2 |
 | **Cost of mixing** | -0.9 | +0.6 | -1.1 | -0.7 | +0.9 | -0.7 | -0.3 | +0.8 | -0.1 | +0.0 |
 
-**Bait** (show one play four times, then call something else on snap 5): the switch gains 6.4 with the AI's memory on and 5.2 with it off (+1.2), over 128 tries.
-
 Per call, snaps 4-8, change from remembering: offense curlFlat -3.9, outs -3.6, deepShot -2.8, goCurl -2.1, draw -1.8, sweep -1.5, dive -1.4, mesh -1.4, slantFlat -1.0, qbDive -0.8, maxProtect -0.1, qbSweep +0.1, flat +0.5, slants +0.5. Defense (yards allowed) blitz2 +13.4, allBlitz +11.3, under +7.2, manSpy +6.4, cover3 +5.7, manFree +4.7, zoneBlitz +4.3, cover2 +3.7, manBlitz +2.4, prevent +2.3.
 
 ### Hard
@@ -53,8 +51,6 @@ Per call, snaps 4-8, change from remembering: offense curlFlat -3.9, outs -3.6, 
 | Mixes at random, AI remembers | 15.0 | 13.8 | 15.1 | 13.1 | 15.2 | 14.9 | 16.0 | 14.6 | 14.4 | 14.8 |
 | Mixes at random, memory off | 12.8 | 14.5 | 15.5 | 13.8 | 14.9 | 16.5 | 12.6 | 13.7 | 13.6 | 14.3 |
 | **Cost of mixing** | +2.3 | -0.7 | -0.4 | -0.7 | +0.3 | -1.6 | +3.4 | +0.9 | +0.8 | +0.4 |
-
-**Bait** (show one play four times, then call something else on snap 5): the switch gains 3.8 with the AI's memory on and 3.6 with it off (+0.2), over 127 tries.
 
 Per call, snaps 4-8, change from remembering: offense deepShot -6.3, goCurl -4.9, qbDive -3.0, draw -2.3, qbSweep -1.9, curlFlat -1.4, outs -1.4, sweep -1.3, flat -1.0, mesh -0.7, dive -0.6, slants -0.6, maxProtect -0.4, slantFlat +0.0. Defense (yards allowed) allBlitz +20.0, blitz2 +19.1, under +14.3, zoneBlitz +10.3, cover3 +10.1, manSpy +8.0, cover2 +5.8, manBlitz +5.8, prevent +5.5, manFree +4.5.
 
