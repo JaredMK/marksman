@@ -7,9 +7,9 @@
 
 | Offense \\ Defense | Man | Zone | Deep shell | Blitz | All-out blitz |
 | --- | --- | --- | --- | --- | --- |
-| Deep pass | 6.6 / 0 / 0 / 1 | 21.3 / 13 / 1 / 0 | 4.0 / 1 / 11 / 2 | 4.3 / 3 / 1 / 18 | 2.8 / 20 / 0 / 77 |
-| Mid pass | 5.9 / 0 / 0 / 0 | 6.3 / 3 / 1 / 0 | 6.1 / 0 / 1 / 0 | 10.2 / 4 / 0 / 0 | 38.2 / 81 / 0 / 0 |
-| Quick pass | 4.3 / 0 / 0 / 0 | 5.2 / 1 / 0 / 0 | 6.6 / 0 / 0 / 0 | 7.3 / 1 / 0 / 0 | 20.3 / 5 / 0 / 0 |
+| Deep pass | 6.6 / 0 / 0 / 1 | 21.9 / 11 / 1 / 0 | 4.0 / 0 / 11 / 2 | 4.2 / 3 / 1 / 18 | 3.7 / 20 / 0 / 77 |
+| Mid pass | 5.9 / 0 / 0 / 0 | 6.4 / 3 / 1 / 0 | 6.0 / 0 / 1 / 0 | 10.4 / 3 / 0 / 0 | 42.1 / 69 / 0 / 0 |
+| Quick pass | 4.3 / 0 / 0 / 0 | 5.2 / 1 / 0 / 0 | 6.6 / 0 / 0 / 0 | 7.4 / 1 / 0 / 0 | 20.5 / 2 / 0 / 0 |
 | Handoff | 4.1 / 0 / 0 / 0 | 3.9 / 0 / 0 / 0 | 6.3 / 0 / 0 / 0 | 2.1 / 0 / 0 / 0 | 1.5 / 0 / 0 / 0 |
 | QB keep | 4.2 / 0 / 0 / 0 | 4.3 / 0 / 0 / 0 | 6.1 / 0 / 0 / 0 | 2.3 / 0 / 0 / 0 | 0.0 / 0 / 0 / 0 |
 
@@ -17,15 +17,15 @@ Adjusted yards (interception = -15) for every play against every call:
 
 |  | manFree | manSpy | manBlitz | blitz2 | cover2 | cover3 | zoneBlitz | prevent | under | allBlitz |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| slants | 3.9 | 4.0 | 5.8 | 10.3 | 5.6 | 5.8 | 5.4 | 7.3 | 4.4 | 19.4 |
-| slantFlat | 3.4 | 4.2 | 5.6 | 8.8 | 6.4 | 7.0 | 5.2 | 7.5 | 4.9 | 17.1 |
-| flat | 4.1 | 5.0 | 6.0 | 9.3 | 3.8 | 8.0 | 4.6 | 7.8 | 6.9 | 11.5 |
-| outs | 3.4 | 6.5 | 7.2 | 12.9 | 4.6 | 6.7 | 8.4 | 7.6 | 6.0 | 29.8 |
-| mesh | 4.2 | 4.7 | 5.1 | 9.4 | 5.9 | 7.3 | 6.1 | 7.6 | 3.5 | 23.6 |
-| curlFlat | 3.5 | 0.7 | 8.7 | 14.7 | 4.9 | 6.8 | 6.4 | 5.5 | 4.9 | 37.6 |
-| goCurl | 4.9 | 14.7 | 8.1 | 16.4 | 5.2 | 7.1 | 6.5 | 6.5 | 7.4 | 38.7 |
-| deepShot | 7.4 | 13.7 | 8.4 | -0.8 | 0.8 | 1.6 | 9.6 | 3.9 | 23.4 | 1.5 |
-| maxProtect | -0.7 | 5.8 | -0.5 | 8.8 | 1.0 | 2.3 | -0.7 | 4.4 | 19.0 | 4.0 |
+| slants | 3.8 | 3.8 | 5.8 | 10.4 | 5.9 | 5.8 | 5.3 | 7.3 | 4.5 | 19.4 |
+| slantFlat | 3.3 | 4.1 | 5.5 | 8.9 | 6.3 | 7.0 | 5.2 | 7.5 | 5.0 | 17.1 |
+| flat | 4.1 | 4.9 | 6.0 | 9.3 | 3.8 | 8.0 | 4.6 | 7.8 | 7.2 | 11.5 |
+| outs | 3.4 | 6.5 | 7.1 | 13.0 | 4.7 | 6.7 | 8.6 | 7.6 | 6.0 | 30.5 |
+| mesh | 4.1 | 4.6 | 5.0 | 9.6 | 5.8 | 7.0 | 6.0 | 7.6 | 3.4 | 23.9 |
+| curlFlat | 3.5 | 0.6 | 8.7 | 15.1 | 4.9 | 6.8 | 6.4 | 5.4 | 4.9 | 41.5 |
+| goCurl | 4.9 | 14.7 | 8.1 | 17.4 | 5.2 | 7.0 | 6.6 | 6.4 | 7.8 | 42.6 |
+| deepShot | 7.5 | 13.7 | 8.6 | -0.6 | 1.9 | 2.4 | 8.4 | 5.3 | 24.3 | 2.4 |
+| maxProtect | -0.7 | 5.8 | -0.5 | 9.3 | 1.0 | 2.3 | -0.7 | 4.4 | 19.4 | 5.1 |
 | dive | 3.7 | 2.3 | 2.0 | 1.6 | 7.2 | 3.8 | 2.2 | 8.5 | 3.3 | 1.4 |
 | sweep | 6.5 | 5.9 | 3.5 | 2.1 | 4.7 | 5.1 | 1.8 | 7.6 | 4.2 | 1.6 |
 | draw | 4.1 | 2.4 | 2.1 | 1.8 | 7.0 | 4.0 | 2.1 | 8.4 | 4.2 | 1.4 |
@@ -33,8 +33,8 @@ Adjusted yards (interception = -15) for every play against every call:
 | qbSweep | 6.8 | 2.8 | 4.1 | 0.6 | 3.8 | 4.4 | 2.1 | 5.8 | 3.0 | -1.6 |
 
 ### 3. Equilibrium (on adjusted yards)
-- Offense: goCurl 43%, qbDive 32%, deepShot 16%, sweep 9% — **3 calls above 10%**
-- Defense: manFree 55%, cover2 19%, cover3 16%, zoneBlitz 10% — **4 calls above 10%**
+- Offense: goCurl 44%, qbDive 29%, deepShot 18%, sweep 9% — **3 calls above 10%**
+- Defense: manFree 53%, cover3 21%, cover2 19%, zoneBlitz 8% — **3 calls above 10%**
 - Value: 5.5 adjusted yards per play
 - Strictly dominated archetypes (another is at least 0.25 yd better in every column): offense none; defense none
 - Strictly dominated single calls: offense none; defense none
@@ -57,35 +57,63 @@ Adjusted yards (interception = -15) for every play against every call:
 
 | Against | 0 blockers | 1 blocker | 2 blockers |
 | --- | --- | --- | --- |
-| 1-man blitzes | 97% / -6.2 yd | 7% / 9.0 yd | 1% / -0.6 yd |
-| 2-man blitz | 96% / -6.1 yd | 76% / -0.7 yd | 17% / 8.8 yd |
-| All-out blitz | 100% / -6.4 yd | 79% / 3.0 yd | 73% / 4.0 yd |
-| Man (no blitz) | 0% / 8.6 yd | 1% / 7.4 yd | 1% / 2.6 yd |
-| Zones | 0% / 9.2 yd | 0% / 4.8 yd | 0% / 6.7 yd |
-| ALL | 39% / 2.9 yd | 17% / 5.4 yd | 9% / 4.3 yd |
+| 1-man blitzes | 97% / -6.2 yd | 7% / 9.2 yd | 1% / -0.6 yd |
+| 2-man blitz | 96% / -6.1 yd | 76% / -0.7 yd | 17% / 9.3 yd |
+| All-out blitz | 100% / -6.4 yd | 79% / 4.0 yd | 73% / 5.1 yd |
+| Man (no blitz) | 0% / 8.7 yd | 1% / 7.5 yd | 1% / 2.6 yd |
+| Zones | 0% / 9.5 yd | 0% / 5.2 yd | 0% / 6.8 yd |
+| ALL | 39% / 3.1 yd | 17% / 5.8 yd | 9% / 4.5 yd |
 
 ### 6. Small plan changes, small result changes
 Moving the end of the first read's route sideways (9000 cases each):
 
 | Nudge | Median change | 75th pct | 90th pct | Changed by more than 5 yd |
 | --- | --- | --- | --- | --- |
-| 1.5 yd | 0.0 | 1.0 | 2.0 | 6% |
-| 3 yd | 0.0 | 1.0 | 6.0 | 11% |
+| 1.5 yd | 0.0 | 1.0 | 2.0 | 7% |
+| 3 yd | 0.0 | 1.0 | 6.0 | 12% |
 
 ### 7. Interceptions and breakups: misread or bad throw?
-1351 of 9000 pass plays ended in an interception (79) or a breakup (1272).
+1388 of 9000 pass plays ended in an interception (79) or a breakup (1309).
 
 | Why the throw was made | Share | Interceptions | Breakups |
 | --- | --- | --- | --- |
-| Misread: the QB saw a clean window and a defender's plan beat it | 95% | 78 | 1210 |
-| Forced: no clean look, he tried the tightest window | 3% | 0 | 37 |
+| Misread: the QB saw a clean window and a defender's plan beat it | 96% | 78 | 1250 |
+| Forced: no clean look, he tried the tightest window | 2% | 0 | 34 |
 | Hurried: thrown early and short with a rusher on him | 2% | 1 | 25 |
 
-How the misread throws were beaten: a zone defender reading the QB broke on the throw 66%; the receiver's man closed while the ball was in the air 17%; the receiver's man jumped the route 14%; another defender came off his own man 3%. On those throws the QB saw his receiver open by 3.1 yd on average.
+How the misread throws were beaten: a zone defender reading the QB broke on the throw 66%; the receiver's man closed while the ball was in the air 18%; the receiver's man jumped the route 14%; another defender came off his own man 3%. On those throws the QB saw his receiver open by 3.1 yd on average.
+
+### 8. Robustness: each key CONFIG value at -10% and +10% (36 formation pairings)
+Unchanged on this sample: offense 4 calls above 10%, defense 3, value 5.7.
+
+| Value | -10%: calls off / def, value | +10%: calls off / def, value |
+| --- | --- | --- |
+| qb.throwMargin | 3 / 4, 6.0 | 4 / 3, 5.4 |
+| qb.tightMargin | 4 / 3, 5.7 | 4 / 2, 5.7 |
+| qb.hotMargin | 3 / 4, 5.9 | 4 / 3, 5.4 |
+| pass.speed | 4 / 3, 4.9 | 2 / 3, 6.6 |
+| pass.holdOn | 3 / 4, 6.1 | 4 / 4, 5.4 |
+| pass.cleanMargin | 4 / 3, 4.9 | 2 / 3, 6.6 |
+| speed.def | 3 / 2, 7.2 | 3 / 4, 4.1 |
+| accel.def | 2 / 4, 5.7 | 4 / 2, 5.9 |
+| speed.carrierMult | 3 / 3, 6.8 | 5 / 4, 4.6 |
+| tackle.radius | 2 / 4, 5.8 | 4 / 3, 5.8 |
+| cover.zoneReact | 3 / 2, 6.7 | 4 / 3, 4.7 |
+| cover.manReact | 2 / 4, 5.8 | 4 / 3, 5.8 |
+| cover.manTurn | 3 / 2, 6.7 | 3 / 4, 5.2 |
+| cover.manCutLag | 2 / 4, 5.8 | 3 / 3, 5.8 |
+| cover.zoneSink | 3 / 3, 7.3 | 4 / 4, 5.1 |
+| cover.runReactZone | 3 / 4, 5.7 | 4 / 3, 5.9 |
+| cover.runReactMan | 3 / 3, 7.3 | 4 / 4, 5.1 |
+| rush.home | 4 / 4, 5.7 | 4 / 2, 5.9 |
+| block.holdBase | 3 / 3, 7.3 | 4 / 4, 5.1 |
+| block.protHold | 4 / 4, 5.7 | 4 / 2, 6.1 |
+
+Across all 40 variations: offense 2-5 calls above 10%, defense 2-4, value 4.1-7.3. **Collapsed to one call on a side: none.** Fewer than 3 on a side: 13 of 40.
 
 ### 9. The trained AI against itself
 
 | Matchup | Drives | Touchdown | Turnover | Yards per play | Plays per drive |
 | --- | --- | --- | --- | --- | --- |
-| hard vs hard | 140 | 74% | 4% | 6.6 | 5.2 |
-| medium vs medium | 452 | 58% | 2% | 6.3 | 5.0 |
+| hard vs hard | 489 | 21% | 37% | 3.9 | 3.8 |
+| medium vs medium | 562 | 43% | 11% | 6.3 | 4.5 |

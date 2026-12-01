@@ -14,11 +14,12 @@ const KEYS = ['qb.throwMargin', 'qb.tightMargin', 'qb.hotMargin', 'pass.speed', 
   'cover.zoneReact', 'cover.manReact', 'cover.manTurn', 'cover.manCutLag', 'cover.zoneSink', 'cover.runReactZone', 'cover.runReactMan', 'rush.home', 'block.holdBase', 'block.protHold'];
 const SUB_O = ['Spread', 'Trips', 'Twins', 'Backfield', 'I-back', 'Wall'], SUB_D = ['Box', 'Deep shell', 'Press', 'Umbrella', 'Diamond', 'Spread'];
 function robust({ key, mult }) {       // one CONFIG value nudged; the play-by-call matrix on a 6 x 6 sample of formations
-  const path = key.split('.'); let o = C; for (const p of path.slice(0, -1)) o = o[p]; o[path[path.length - 1]] *= mult;
+  const path = key.split('.'), last = path[path.length - 1]; let o = C; for (const p of path.slice(0, -1)) o = o[p]; const was = o[last]; o[last] = was * mult;
   const M = {};
   for (const ofN of SUB_O) for (const dfN of SUB_D) { const of = L.offForm(ofN), df = L.defForm(dfN);
     A.OFF_PLAYS.forEach((pl, oi) => { const op = A.offPlan(oi, of, df.pts, L.LOS, L.ON); if (!op) return;
       A.DEF_PLAYS.forEach((dl, di) => { const c = (M[pl.id] = M[pl.id] || {})[dl.id] = M[pl.id][dl.id] || { n: 0, ay: 0 }; c.n++; c.ay += adj(L.score(L.run(op, A.defPlan(di, df, of.pts, L.LOS, L.DN), 1).result)); }); }); }
+  o[last] = was;                       // put it back: the worker goes on to other jobs
   return { key, mult, M };
 }
 function selfPlay({ level, games, seed }) { const r = require('./2_skill_ladder.js').work({ a: level, b: level, games, seed }), t = { plays: 0, yards: 0, drives: 0, tds: 0, tos: 0 }; for (const x of r.st) for (const k in t) t[k] += x[k]; return { level, t }; }
