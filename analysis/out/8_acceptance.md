@@ -82,3 +82,10 @@ Moving the end of the first read's route sideways (9000 cases each):
 | Hurried: thrown early and short with a rusher on him | 2% | 1 | 25 |
 
 How the misread throws were beaten: a zone defender reading the QB broke on the throw 66%; the receiver's man closed while the ball was in the air 17%; the receiver's man jumped the route 14%; another defender came off his own man 3%. On those throws the QB saw his receiver open by 3.1 yd on average.
+
+### 9. The trained AI against itself
+
+| Matchup | Drives | Touchdown | Turnover | Yards per play | Plays per drive |
+| --- | --- | --- | --- | --- | --- |
+| hard vs hard | 140 | 74% | 4% | 6.6 | 5.2 |
+| medium vs medium | 452 | 58% | 2% | 6.3 | 5.0 |

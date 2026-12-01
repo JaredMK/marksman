@@ -158,6 +158,7 @@ button img.px{margin:2px 4px}
    ===================================================================== */
 const CONFIG = {
   field: { width: 26, length: 60, endZone: 8, startYard: 20, minLos: 5 },
+  routes: { slant: 3, out: 6, post: 8, curl: 8, curlBack: 1.8 },   // yards past the line where each preset route breaks
   rules: { downs: 4, tdsToWin: 3, firstDownAt: 40 },   // crossing firstDownAt earns a fresh set of downs (null = score-or-bust)
   sim:   { dt: 1 / 60, maxTime: 10, timelineMax: 4 },
   speed: { qb: 6.6, off: 7.6, def: 7.8, carrierMult: 0.9, backpedal: 0.68 },      // defenders are a touch quicker than the men they chase, and carrying the ball costs a step: without dice that is what stops every catch turning into a long gain
@@ -364,14 +365,14 @@ function genForms(list, los, rng = Math.random) {
 }
 const ROUTES = ['go', 'slant', 'out', 'post', 'curl', 'flat'];
 function presetRoute(name, p, los, flip) {
-  const W = CONFIG.field.width, inn = (p.x < W / 2 ? 1 : -1) * (flip ? -1 : 1), out = -inn, up = d => Math.max(p.y + 1.5, los + d);
+  const W = CONFIG.field.width, RT = CONFIG.routes, inn = (p.x < W / 2 ? 1 : -1) * (flip ? -1 : 1), out = -inn, up = d => Math.max(p.y + 1.5, los + d);
   let pts, smooth = false;
   switch (name) {
     case 'go':     pts = [[p.x + (flip ? out * -2.5 : 0), los + 34]]; break;
-    case 'slant':  pts = [[p.x, up(3)], [p.x + inn * 8, up(3) + 7]]; break;
-    case 'out':    pts = [[p.x, up(6)], [p.x + out * 7, up(6)]]; break;
-    case 'post':   pts = [[p.x, up(8)], [p.x + inn * 8, up(8) + 14]]; break;
-    case 'curl':   pts = [[p.x, up(8)], [p.x + inn * 1.2, up(8) - 1.8]]; break;
+    case 'slant':  pts = [[p.x, up(RT.slant)], [p.x + inn * 8, up(RT.slant) + 7]]; break;
+    case 'out':    pts = [[p.x, up(RT.out)], [p.x + out * 7, up(RT.out)]]; break;
+    case 'post':   pts = [[p.x, up(RT.post)], [p.x + inn * 8, up(RT.post) + 14]]; break;
+    case 'curl':   pts = [[p.x, up(RT.curl)], [p.x + inn * 1.2, up(RT.curl) - RT.curlBack]]; break;
     case 'flat':   pts = [[p.x + out * 3, p.y + 0.6], [p.x + out * 8, los + 1.5]]; smooth = true; break;
     case 'dive':   pts = [[p.x, los + 8]]; break;
     case 'sweepL': pts = [[p.x - 5, p.y + 0.5], [p.x - 9, los + 5]]; smooth = true; break;
