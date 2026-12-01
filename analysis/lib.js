@@ -1,8 +1,8 @@
-// Shared helpers for the skill-vs-luck experiments. Loads the game's sim core from ../index.html WITHOUT modifying it.
+// Shared helpers for the skill-vs-luck experiments. Loads the game's sim core from ../play/index.html WITHOUT modifying it.
 // The only trick: in the in-memory copy, each random draw is tagged by its source so experiments can freeze sources one at a time.
 'use strict';
 const fs = require('fs'), path = require('path');
-const src = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+const src = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 // Since the strategy rebuild the sim has no random sources at all. This guard fails loudly if one ever comes back.
 if (/s\.rng\(|Math\.random\(/.test(src.slice(src.indexOf('Simulation — fixed timestep'), src.indexOf('post-play analysis')))) throw new Error('the sim uses a random number again');
 const SOURCES = [], COUNT = {}, freeze = () => {};

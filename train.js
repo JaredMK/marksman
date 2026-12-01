@@ -1,10 +1,10 @@
-// Trains the computer opponent by self-play and writes the result into index.html.
+// Trains the computer opponent by self-play and writes the result into play/index.html.
 //
 //   node train.js                 train, embed the policy, then print win rates
 //   node train.js --eval          only print win rates for the embedded policy
 //   options: --gens 14  --plays 7000 (per worker per generation)  --games 150 (per matchup)  --workers 4  --no-eval
 //
-// Method (deliberately simple): both sides call plays from the playbook in index.html. For every
+// Method (deliberately simple): both sides call plays from the playbook in play/index.html. For every
 // (distance-to-go, early/late down, offensive formation, defensive formation) we keep, per play, the
 // average of "did this drive end in a touchdown?" after calling it. Calls are chosen mostly in
 // proportion to how well they have done so far, with some random exploration. Older generations are
@@ -13,7 +13,7 @@
 'use strict';
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs'), path = require('path'), os = require('os');
-const FILE = path.join(__dirname, 'index.html');
+const FILE = path.join(__dirname, 'play', 'index.html');
 const arg = (name, def) => { const i = process.argv.indexOf('--' + name); return i < 0 ? def : +process.argv[i + 1]; };
 function load() {
   const html = fs.readFileSync(FILE, 'utf8');
@@ -148,7 +148,7 @@ async function main() {
     }
     const html = fs.readFileSync(FILE, 'utf8'), json = JSON.stringify(policy);
     fs.writeFileSync(FILE, html.replace(/\/\*POLICY_START\*\/[\s\S]*?\/\*POLICY_END\*\//, () => '/*POLICY_START*/' + json + '/*POLICY_END*/'));
-    console.log(`trained on ${total} plays in ${((Date.now() - t0) / 1000).toFixed(0)}s; wrote ${(json.length / 1024).toFixed(1)} KB policy into index.html`);
+    console.log(`trained on ${total} plays in ${((Date.now() - t0) / 1000).toFixed(0)}s; wrote ${(json.length / 1024).toFixed(1)} KB policy into play/index.html`);
     if (process.argv.includes('--no-eval')) return;
   } else {
     const m = fs.readFileSync(FILE, 'utf8').match(/\/\*POLICY_START\*\/([\s\S]*?)\/\*POLICY_END\*\//);

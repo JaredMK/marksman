@@ -5,7 +5,7 @@
 // and a block assignment on defense/offense.
 'use strict';
 const fs = require('fs'), path = require('path');
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'play', 'index.html'), 'utf8');
 new Function(html.match(/<script>([\s\S]*?)<\/script>/)[1])();
 const B = globalThis.BB, los = 20;
 const off = B.makeOffPlan(B.placeForm(B.OFF_FORMS[0], los, false)), P = off.players;     // Spread
