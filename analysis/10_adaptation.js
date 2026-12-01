@@ -31,7 +31,8 @@ exports.work = job => {
 
 if (require.main === module) (async () => {
   const W = +process.argv[2] || 4, seqs = +process.argv[3] || 16, jobs = [];
-  for (const level of ['medium', 'hard']) for (const memory of [1, 0]) {
+  const LEVELS = (process.argv[4] || 'medium,hard').split(',');
+  for (const level of LEVELS) for (const memory of [1, 0]) {
     A.OFF_PLAYS.forEach((p, i) => jobs.push({ kind: 'rep', level, memory, side: 'off', call: p.id, seqs, seed: 1000 + i }));
     A.DEF_PLAYS.forEach((p, i) => jobs.push({ kind: 'rep', level, memory, side: 'def', call: p.id, seqs, seed: 2000 + i }));
     for (const side of ['off', 'def']) for (let k = 0; k < 6; k++) jobs.push({ kind: 'mix', level, memory, side, call: 'mix', seqs: Math.ceil(seqs * 14 / 6), seed: 3000 + k });
@@ -43,7 +44,7 @@ if (require.main === module) (async () => {
   const line = (name, t) => [name, ...t.map(x => f1(x.y)), f1(avg(t, 0, 2)), f1(avg(t, 3, 8))], sign = v => (v >= 0 ? '+' : '') + f1(v);
   const diff = (name, a, b) => [name, ...a.map((x, k) => sign(x.y - b[k].y)), sign(avg(a, 0, 2) - avg(b, 0, 2)), sign(avg(a, 3, 8) - avg(b, 3, 8))];
   let md = `## 10. Adaptation: does the AI punish a habit?\n\nAdjusted yards per play (interception = -15) on each snap of a sequence, 1st down at the ${L.LOS} every time, formations dealt as in the game. "Memory off" is the same AI with nothing remembered, so the difference is what the habit costs. ${seqs} sequences per call per setting.\n\n`;
-  for (const level of ['medium', 'hard']) {
+  for (const level of LEVELS) {
     const g = (kind, side, memory) => agg(j => j.kind === kind && j.level === level && j.side === side && j.memory === memory);
     md += `### ${level[0].toUpperCase() + level.slice(1)}\n\n**Scripted offense** (yards it gains; lower = the AI's defense has caught on)\n\n` + L.table(head, [
       line('Repeats one play, AI remembers', g('rep', 'off', 1)), line('Repeats one play, memory off', g('rep', 'off', 0)), diff('**Cost of the habit**', g('rep', 'off', 1), g('rep', 'off', 0)),

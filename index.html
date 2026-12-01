@@ -223,7 +223,7 @@ const CONFIG = {
              offBalance: 0.7, breakEdge: 0 },      // a defender who shed a block within the last offBalance seconds misses his first tackle if the carrier's accel stat (plus breakEdge) is at least his tackling stat; once per carrier per play
   carrier: { look: 4.5, lanes: 9, fan: 2.3, blocked: 2.2, roomCap: 5, turnCost: 0.55, stick: 0.25, pathFan: 0.5 },   // running to daylight: test `lanes` headings across `fan` radians, `look` yards ahead; a blocked defender counts as `blocked` times farther away
   zone:    { min: 2.5, max: 10, def: 5 },
-  fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8, cueRead: 0.7, cueRing: 8,   // cueRead: seconds a "covered" ring lingers; cueRing: the widest ring drawn, in yards
+  fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8, cueRead: 0.7, cueMin: 1, cueRing: 8,   // cueRead: seconds a "covered" ring lingers; cueMin, cueRing: the smallest and widest ring drawn, in yards
           
              outro: { tackle: 1.4, int: 1.9, inc: 1.3, td: 3.0, oob: 0.5 } },   // seconds of on-field reaction after the whistle
   ui:      { hit: 2.1, handle: 1.5, margin: 2, warnMs: 2500,
@@ -256,7 +256,7 @@ const CONFIG = {
     adaptCtx: 0.5,                         // a snap from the same down, distance or formation counts this much extra (each)
     adaptKeep: 24, adaptMin: 0.25,         // snaps remembered; how sure it must be before it goes looking for the counter
     hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search
-    medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 1 },
+    medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 2 },
     easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0,   counters: 0 },
   },
 };
@@ -1236,10 +1236,10 @@ const AI = (() => {
     const sit = sitKey(c.los, c.down), q = qOff(sit, c.form.name, c.defForm.name).map(v => v / 100), press = pressLook(D, c.los);
     const plans = OFF_PLAYS.map((pl, i) => offPlan(i, c.form, D, c.los, c.names, !pl.pass ? 1 : L.noise >= 1 ? Math.floor(rng() * 3) : argmax(qTime(pl.id, press))));
     const avail = plans.map((p, i) => i).filter(i => plans[i]);
-    if (rng() < L.noise) return plans[avail[Math.floor(rng() * avail.length)]];
-    const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands);
     const defs = DEF_PLAYS.map((_, i) => defPlan(i, c.defForm, O, c.los, c.defNames));
-    const G = lean(DEF_PLAYS, defs, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def, { los: c.los, down: c.down, form: c.defForm.name }, 'def'), guess = G.p;
+    const G = lean(DEF_PLAYS, defs, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def, { los: c.los, down: c.down, form: c.defForm.name }, 'def'), guess = G.p, sure = 1 - G.lam;
+    if (L.noise >= 1 || rng() < L.noise * sure) return plans[avail[Math.floor(rng() * avail.length)]];      // the surer it is of their habit, the less it wanders
+    const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands);
     if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what beats it is on the table
       const top = defs[argmax(guess)]; for (const [, i] of avail.map(i => [sim(plans[i], top, c, rng), i]).sort((a, b) => b[0] - a[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
@@ -1249,7 +1249,7 @@ const AI = (() => {
       cands.forEach((i, k) => score[k] += sim(plans[i], dp, c, rng));
     }
     const s = score.map(v => v / (L.prior + L.samples));
-    return plans[cands[L.temp ? draw(softmax(s, L.temp), rng) : argmax(s)]];
+    return plans[cands[L.temp ? draw(softmax(s, L.temp * sure), rng) : argmax(s)]];
   }
   // c: { level, los, down, form (defense), offForm, names, offNames, mem, rng, offTeam, defTeam }
   function planDefense(c) {
@@ -1257,11 +1257,11 @@ const AI = (() => {
     if (!L) return randomDefense(c.form, O, c.los, c.names, rng);
     const sit = sitKey(c.los, c.down), q = qDef(sit, c.offForm.name, c.form.name).map(v => v / 100), press = pressLook(D, c.los);
     const plans = DEF_PLAYS.map((_, i) => defPlan(i, c.form, O, c.los, c.names));
-    if (rng() < L.noise) return plans[Math.floor(rng() * (plans.length - (L.noise >= 1 ? 1 : 0)))];   // easy never sends everyone
-    const cands = plans.map((_, i) => i).sort((a, b) => q[a] - q[b]).slice(0, L.cands);
     const offs = OFF_PLAYS.map((pl, i) => offPlan(i, c.offForm, D, c.los, c.offNames, pl.pass ? argmax(qTime(pl.id, press)) : 1));
     const oq = qOff(sit, c.offForm.name, c.form.name).map((v, i) => offs[i] ? v / 100 : -9);
-    const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p;
+    const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p, sure = 1 - G.lam;
+    if (L.noise >= 1 || rng() < L.noise * sure) return plans[Math.floor(rng() * (plans.length - (L.noise >= 1 ? 1 : 0)))];   // easy never sends everyone
+    const cands = plans.map((_, i) => i).sort((a, b) => q[a] - q[b]).slice(0, L.cands);
     if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what stops it is on the table
       const top = offs[argmax(guess)]; for (const [, i] of plans.map((p, i) => [sim(top, p, c, rng), i]).sort((a, b) => a[0] - b[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
@@ -1271,7 +1271,7 @@ const AI = (() => {
       cands.forEach((i, k) => score[k] += sim(op, plans[i], c, rng));
     }
     const s = score.map(v => v / (L.prior + L.samples));
-    return plans[cands[L.temp ? draw(softmax(s, L.temp, -1), rng) : argmax(s.map(v => -v))]];
+    return plans[cands[L.temp ? draw(softmax(s, L.temp * sure, -1), rng) : argmax(s.map(v => -v))]];
   }
   return { OFF_PLAYS, DEF_PLAYS, TIMING, offPlan, defPlan, randomOffense, randomDefense, sitKey, vKey, qOff, qDef, qForm, qTime, V, valueOf, pressLook,
            softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, lean, offSig, defSig, pickFormation, planOffense, planDefense, setPolicy(p) { POL = p; } };
@@ -1639,7 +1639,9 @@ function commentary(run) {
     tip: e => `Tipped by ${D(e.by)}!`, breakup: e => e.fifty ? `50/50 ball... knocked away by ${D(e.by)}!` : `Broken up by ${D(e.by)}: lost by ${(-e.edge).toFixed(1)} yd.`, int: e => `Picked off by ${D(e.by)}${e.edge != null ? `: lost by ${(-e.edge).toFixed(1)} yd` : ''}!`,
     tackle: e => e.tight ? `${D(e.by)} drops him right there.` : `${D(e.by)} brings down ${O(e.who)}.`, sack: e => `${D(e.by)} sacks ${O(e.who)}!`, td: e => `Touchdown, ${O(e.who)}!`,
   };
-  return [{ t: 0, text: 'Hut!' }].concat(run.events.filter(e => say[e.type]).map(e => ({ t: e.t, text: say[e.type](e) })));
+  const out = [{ t: 0, text: 'Hut!' }];                 // things that happen at the same instant share a line, so neither is skipped
+  for (const e of run.events) if (say[e.type]) { const l = out[out.length - 1], text = say[e.type](e); if (l.t === e.t && l.t > 0) l.text += ' ' + text; else out.push({ t: e.t, text }); }
+  return out;
 }
 
 /* ---------- plan editing ---------- */
@@ -2435,7 +2437,7 @@ function drawOffPlan(p, edit, alpha) {
   });
 }
 function openRing(x, y, sep, col, alpha) {       // a thin ring with a dark underline so it reads on grass; never smaller than a player
-  const X = fx(x), Y = fy(y), r = Math.max(5, Math.round(Math.min(sep, CONFIG.fx.cueRing) * view.s)), n = Math.ceil(6.283 * r * 1.5);
+  const X = fx(x), Y = fy(y), r = Math.round(clamp(sep, CONFIG.fx.cueMin, CONFIG.fx.cueRing) * view.s), n = Math.ceil(6.283 * r * 1.5);
   ctx.globalAlpha = alpha;
   for (let q = 0; q < n; q++) { const a = q / (r * 1.5), px = Math.round(X + Math.cos(a) * r), py = Math.round(Y + Math.sin(a) * r); ctx.fillStyle = PAL.k; ctx.fillRect(px, py + 1, 1, 1); ctx.fillStyle = col; ctx.fillRect(px, py, 1, 1); }
   R(ctx, X - 1, Y, 3, 1, col); R(ctx, X, Y - 1, 1, 3, col);
@@ -2585,10 +2587,6 @@ function draw(now) {
     } else drawOffPlan(ui.offPlan, false, 0.4);
     // what the QB judged on each read: a ring at the catch point as wide as the room he saw there (red: not enough, so he moved on; gold: enough, so he threw)
     const thE = run.events.find(e => e.type === 'throw'), endE = thE && run.events.find(e => e.t >= thE.t && (e.type === 'catch' || e.type === 'breakup' || e.type === 'int')), beat = endE && endE.type !== 'catch' && endE.by != null ? endE : null;
-    for (const e of run.events) {
-      if (e.type === 'covered' && e.x != null && e.sep >= 0 && pb.t >= e.t && pb.t < e.t + CONFIG.fx.cueRead) openRing(e.x, e.y, e.sep, PAL.red, 1 - 0.7 * (pb.t - e.t) / CONFIG.fx.cueRead);
-      if (e === thE && pb.t >= e.t && pb.t <= (endE ? endE.t : e.t + e.T) + 0.05) openRing(e.x, e.y, Math.max(0, e.sep), PAL.glow, 1);
-    }
     if (beat && pb.t >= (review ? thE.t : beat.t)) {      // the defender whose plan beat the read: his break on the ball, from the release
       const a = clamp(Math.floor(thE.t / run.dt), 0, run.frames.length - 1), b = clamp(Math.floor(Math.min(pb.t, beat.t) / run.dt), a, run.frames.length - 1), pts = [];
       for (let k = a; k <= b; k += 2) pts.push({ x: run.frames[k].d[beat.by][0], y: run.frames[k].d[beat.by][1] });
@@ -2604,6 +2602,10 @@ function draw(now) {
     }
     if (ot >= 0) loose = applyOutro(all, f, O, ot);
     all.sort((a, b) => (a.z - b.z) || (b.y - a.y)).forEach(q => drawP(q.r, q.t, q.x, q.y, q.o));
+    for (const e of run.events) {      // drawn over the players, so a ring with no room in it still shows
+      if (e.type === 'covered' && e.x != null && e.sep >= 0 && pb.t >= e.t && pb.t < e.t + CONFIG.fx.cueRead) openRing(e.x, e.y, e.sep, PAL.red, 1 - 0.6 * (pb.t - e.t) / CONFIG.fx.cueRead);
+      if (e === thE && pb.t >= e.t && pb.t <= (endE ? endE.t : e.t + e.T) + 0.05) openRing(e.x, e.y, Math.max(0, e.sep), PAL.glow, 1);
+    }
     if (loose) { const bx = fx(loose.x), by = fy(loose.y); ell(ctx, bx, by + 12, 3, 1, PAL.sh); drawBall(ctx, bx, by + 10 - loose.up, true); }
     else if (f.c < 0 && ot < 0) { const bx = fx(f.b[0]), by = fy(f.b[1]); ell(ctx, bx, by + 12, 3, 1, PAL.sh); drawBall(ctx, bx, by - Math.round(f.b[2] * view.s * 0.55), true); }
     for (const e of run.events) if (e.x != null && (e.type === 'brokenTackle' || e.type === 'tip' || e.type === 'engage')) puff(e.x, e.y, pb.t - e.t, e.type === 'engage' ? 5 : 10, Math.round(e.t * 1000), DUST);
