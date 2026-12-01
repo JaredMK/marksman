@@ -32,6 +32,11 @@
   .muted { color: var(--dim); font-size: 13px; }
   .err { color: #ff8a7a; }
   code { color: var(--glow); word-break: break-all; }
+  label.chk { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--w); padding-bottom: 10px; }
+  label.chk input { width: 18px; height: 18px; padding: 0; }
+  input.nick { width: 9em; padding: 4px 6px; font-size: 13px; }
+  .lab { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .lab label.chk { padding: 0; font-size: 12px; }
 </style>
 </head>
 <body>
@@ -50,6 +55,7 @@
       <label>From<input type="date" id="from"></label>
       <label>To<input type="date" id="to"></label>
       <label>Ref<select id="ref"><option value="">All</option><option value="-">(none)</option></select></label>
+      <label class="chk"><input type="checkbox" id="exme" checked> Exclude me</label>
       <button id="go">Apply</button>
     </div>
     <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="links">Links</button></div>
@@ -74,7 +80,24 @@ const LISTS = {
 };
 const $ = id => document.getElementById(id), esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-', f1 = v => v == null || isNaN(v) ? '-' : (Math.round(v * 10) / 10).toFixed(1), day = t => new Date(t).toLocaleDateString('en-CA');
-const S = { tab: 'overview', ev: null, games: null };
+const S = { tab: 'overview', ev: null, games: null, lab: {} };
+// player labels (admin-only table): a nickname and "this is me". With Exclude me on, is_me players drop out of every stat, chart and list
+const isMe = pid => !!(S.lab[pid] && S.lab[pid].is_me), excl = () => $('exme').checked, keep = pid => !(excl() && isMe(pid));
+const EV = () => (S.ev || []).filter(e => keep(e.player_id)), GM = () => (S.games || []).filter(g => keep(g.player_id));
+const nick = pid => S.lab[pid] && S.lab[pid].nickname, who = pid => nick(pid) ? `<b>${esc(nick(pid))}</b> <code>${esc(pid)}</code>` : `<code>${esc(pid)}</code>`;
+async function loadLabels() { const { data } = await SB.from('player_labels').select('player_id,nickname,is_me'); S.lab = {}; (data || []).forEach(l => S.lab[l.player_id] = l); }
+const labelBox = pid => `<span class="lab"><input class="nick" data-p="${esc(pid)}" value="${esc(nick(pid) || '')}" placeholder="nickname" maxlength="40"><label class="chk"><input type="checkbox" class="isme" data-p="${esc(pid)}"${isMe(pid) ? ' checked' : ''}> This is me</label></span>`;
+function wireLabels(root, after) {           // save on change; inputs inside a clickable row don't open it
+  root.querySelectorAll('.lab').forEach(l => l.onclick = e => e.stopPropagation());
+  const save = async pid => { const n = root.querySelector(`input.nick[data-p="${CSS.escape(pid)}"]`), m = root.querySelector(`input.isme[data-p="${CSS.escape(pid)}"]`);
+    const row = { player_id: pid, nickname: n.value.trim() || null, is_me: m.checked, updated_at: new Date().toISOString() };
+    const { error } = await SB.from('player_labels').upsert(row); $('status').textContent = error ? 'Could not save label: ' + error.message : 'Saved.'; if (!error) { S.lab[pid] = row; if (after) after(); } };
+  root.querySelectorAll('input.nick').forEach(i => { i.onchange = () => save(i.dataset.p); i.onkeydown = e => { if (e.key === 'Enter') i.blur(); }; });
+  root.querySelectorAll('input.isme').forEach(i => i.onchange = () => save(i.dataset.p));
+}
+try { $('exme').checked = localStorage.getItem('tb.admin.exme') !== '0'; } catch (e) {}
+$('exme').onchange = () => { try { localStorage.setItem('tb.admin.exme', $('exme').checked ? '1' : '0'); } catch (e) {} showStatus(); render(); };
+const showStatus = () => { if (S.ev) $('status').textContent = `${EV().length} events, ${GM().length} games in range` + (excl() ? ' (excluding you).' : '.'); };
 
 /* ---------- sign-in ---------- */
 $('lf').onsubmit = async e => {
@@ -92,6 +115,7 @@ async function show(session) {
   const { data, error } = await SB.from('admins').select('email').limit(1);      // readable only by admins
   if (error || !data || !data.length) { $('app').innerHTML = `<p class="err">${esc(who)} is not an admin.</p>`; return; }
   const to = new Date(), from = new Date(Date.now() - 29 * 864e5); $('to').value = day(to); $('from').value = day(from);
+  await loadLabels();
   const refs = await all(SB.from('v_players').select('ref').not('ref', 'is', null));
   [...new Set(refs.map(r => r.ref))].sort().forEach(r => $('ref').insertAdjacentHTML('beforeend', `<option>${esc(r)}</option>`));
   load();
@@ -108,11 +132,11 @@ async function load() {
   try {
     S.ev = await all(byRef(SB.from('events').select('player_id,game_id,type,created_at,data').gte('created_at', R.a).lte('created_at', R.b).order('id'), R.ref));
     S.games = await all(byRef(SB.from('v_games').select('*').gte('started_at', R.a).lte('started_at', R.b), R.ref));
-    $('status').textContent = `${S.ev.length} events, ${S.games.length} games in range.`;
+    showStatus();
   } catch (e) { $('status').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
   render();
 }
-$('go').onclick = load;
+$('go').onclick = async () => { await loadLabels(); load(); };
 $('tabs').onclick = e => { const t = e.target.dataset.t; if (!t) return; S.tab = t; [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); render(); };
 
 /* ---------- views ---------- */
@@ -127,7 +151,7 @@ function render() {
   if (S.tab === 'overview') overview(v); else if (S.tab === 'players') players(v); else usage(v);
 }
 function overview(v) {
-  const E = S.ev, G = S.games, days = {};
+  const E = EV(), G = GM(), days = {};
   for (let t = new Date($('from').value + 'T12:00:00'); day(t) <= $('to').value; t = new Date(+t + 864e5)) days[day(t)] = { p: new Set(), g: new Set() };
   for (const e of E) { const d = days[day(e.created_at)]; if (!d) continue; d.p.add(e.player_id); if (e.type === 'game_start') d.g.add(e.game_id); }
   const fin = G.filter(g => g.finished), quit = G.filter(g => !g.finished), maxP = Math.max(1, ...Object.values(days).map(d => d.p.size)), maxG = Math.max(1, ...Object.values(days).map(d => d.g.size));
@@ -141,30 +165,32 @@ function overview(v) {
 async function players(v) {
   const R = range(); v.innerHTML = '<p class="muted">Loading players...</p>';
   let P; try { P = await all(byRef(SB.from('v_players').select('*').gte('last_seen', R.a).lte('first_seen', R.b).order('last_seen', { ascending: false }), R.ref)); } catch (e) { v.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-  v.innerHTML = `<p class="muted">${P.length} players active in range. Tap one for their games.</p>` + table(['Player', 'Ref', 'Last seen', 'n:Sessions', 'n:Games', 'n:Finished', 'n:Plays'],
-    P.map(p => tr([`<code>${esc(p.player_id)}</code>`, esc(p.ref || ''), new Date(p.last_seen).toLocaleString(), p.sessions, p.games_started, p.games_finished, p.plays], `class="click" data-p="${esc(p.player_id)}"`)));
+  const hid = P.filter(p => !keep(p.player_id)).length; P = P.filter(p => keep(p.player_id));
+  v.innerHTML = `<p class="muted">${P.length} players active in range${hid ? ` (${hid} of yours hidden by Exclude me)` : ''}. Tap a row for their games.</p>` + table(['Player', 'Label', 'Ref', 'Last seen', 'n:Sessions', 'n:Games', 'n:Finished', 'n:Plays'],
+    P.map(p => tr([who(p.player_id), labelBox(p.player_id), esc(p.ref || ''), new Date(p.last_seen).toLocaleString(), p.sessions, p.games_started, p.games_finished, p.plays], `class="click" data-p="${esc(p.player_id)}"`)));
   v.querySelectorAll('tr[data-p]').forEach(r => r.onclick = () => player(v, r.dataset.p));
+  wireLabels(v, () => players(v));
 }
 async function player(v, pid) {
   v.innerHTML = '<p class="muted">Loading games...</p>';
   const { data: G, error } = await SB.from('v_games').select('*').eq('player_id', pid).order('started_at', { ascending: false });
   if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
-  v.innerHTML = `<p><button class="ghost" id="back">&larr; Players</button></p><h2>Player</h2><p><code>${esc(pid)}</code></p>` + table(['Started', 'Mode', 'Difficulty', 'n:Plays', 'Score', 'Winner', 'Finished'],
+  v.innerHTML = `<p><button class="ghost" id="back">&larr; Players</button></p><h2>Player</h2><p>${who(pid)}</p><p>${labelBox(pid)}</p>` + table(['Started', 'Mode', 'Difficulty', 'n:Plays', 'Score', 'Winner', 'Finished'],
     G.map(g => tr([g.started_at ? new Date(g.started_at).toLocaleString() : '?', esc(g.mode), esc(g.difficulty || ''), g.plays, g.score_me == null ? '' : `${g.score_me}-${g.score_opp}`, esc(g.winner || ''), g.finished ? 'yes' : 'no'], `class="click" data-g="${esc(g.game_id)}"`)));
-  $('back').onclick = () => players(v);
+  $('back').onclick = () => players(v); wireLabels(v, () => player(v, pid));
   v.querySelectorAll('tr[data-g]').forEach(r => r.onclick = () => game(v, pid, r.dataset.g));
 }
 async function game(v, pid, gid) {
   const { data: E, error } = await SB.from('events').select('type,client_ts,created_at,data').eq('game_id', gid).order('client_ts');
   if (error) { v.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
-  v.innerHTML = `<p><button class="ghost" id="back">&larr; Games</button></p><h2>Game</h2><p><code>${esc(gid)}</code></p>` + table(['#', 'Down', 'Ball on', 'Side', 'Formations (O / D)', 'Play', 'Reads', 'Defense', 'n:Yards', 'Result'],
+  v.innerHTML = `<p><button class="ghost" id="back">&larr; Games</button></p><h2>Game</h2><p>${who(pid)}<br><span class="muted">game <code>${esc(gid)}</code></span></p>` + table(['#', 'Down', 'Ball on', 'Side', 'Formations (O / D)', 'Play', 'Reads', 'Defense', 'n:Yards', 'Result'],
     E.map((e, i) => { const d = e.data || {};
       if (e.type !== 'play') return tr([{ n: '' }, '', '', '', `<b>${esc(e.type)}</b>`, esc(JSON.stringify(d)), '', '', { n: '' }, '']);
       return tr([{ n: d.play_no != null ? d.play_no : '' }, `${d.down} &amp; ${d.distance}`, d.ball_on, d.me_off == null ? '' : d.me_off ? 'O' : 'D', esc(d.off_formation + ' / ' + d.def_formation), esc(d.play_type + (d.off_call ? ' (' + d.off_call + ')' : '')), esc((d.reads || []).join(' > ')), esc((d.def_call ? d.def_call + ': ' : '') + (d.def_calls || []).join(', ')), d.yards, esc(d.result)]); }));
   $('back').onclick = () => player(v, pid);
 }
 function usage(v) {
-  const P = S.ev.filter(e => e.type === 'play').map(e => e.data || {});
+  const P = EV().filter(e => e.type === 'play').map(e => e.data || {});
   const block = (title, key, list, note, multi) => {
     const m = {}; for (const k of list) m[k] = { n: 0, y: 0 };
     for (const d of P) { const ks = multi ? (d[key] || []) : [d[key]]; for (const k of ks) { if (k == null) continue; const c = m[k] = m[k] || { n: 0, y: 0 }; c.n++; c.y += +d.yards || 0; } }
