@@ -1293,7 +1293,7 @@ const PAL = { k: '#2a1810', w: '#fff6d8', dim: '#cfc09a', glow: '#ffd76a', red: 
   cream: '#efe2bf', or: '#e8742a', jeans: '#4a6aa0', jeans2: '#34508a', sh: 'rgba(42,24,10,.34)' };
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
-const SET_DEF = { slowmo: true, sound: true, level: 'medium' };
+const SET_DEF = { slowmo: true, sound: true, level: 'medium', autoNext: true };
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {} return Object.assign({}, SET_DEF, o); })();
 const saveSet = () => { try { localStorage.setItem('turkeybowl', JSON.stringify(SET)); } catch (e) {} };
 // saved games: one local game (vs computer or same phone), written after every completed play, plus the room code and score of an online game.
@@ -1592,8 +1592,8 @@ function reveal() {                    // both formations are locked: show them,
 }
 function setPhase(ph) {
   ui.phase = ph; ui.warn = null; ui.hoBad = false; ui.undo = []; ui.scrub = 0; ui.pvPlay = false; ui.arm = ui.clearArm = false; ui.miss = null; clearTimeout(ui.stepT);
-  if (ph === 'planOff') { ui.sel = ui.mate = 1; ui.step = 'routes'; }
-  if (ph === 'planDef') ui.sel = 0;
+  if (ph === 'planOff') { ui.sel = ui.mate = lrOrder(ui.offPlan.players, 1)[0]; ui.step = 'routes'; }
+  if (ph === 'planDef') ui.sel = lrOrder(ui.defPlan.players, 0)[0];
   if (ph === 'planOff' || ph === 'planDef') planChanged(false);
   updateUI();
 }
@@ -1699,17 +1699,26 @@ function setStep(s) {
   ui.step = s;
   if (s === 'qb') { ui.mate = ui.sel; ui.sel = 0;         // the QB is selected the moment his step starts
     if (!SET.seenReads && ui.offPlan.playType === 'pass') { SET.seenReads = true; saveSet(); ui.demo = true; clearTimeout(ui.demoT); ui.demoT = setTimeout(() => { if (ui.demo) { ui.demo = false; updateUI(); } }, CONFIG.ui.demoMs * 7); } }
-  else { const n = ui.offPlan.players.findIndex((q, i) => i > 0 && !q.assign); ui.sel = n > 0 ? n : ui.mate || 1; }
+  else { const n = lrOrder(ui.offPlan.players, 1).find(i => !ui.offPlan.players[i].assign); ui.sel = n > 0 ? n : ui.mate || lrOrder(ui.offPlan.players, 1)[0]; }
 }
 // a teammate just got a job: move to the next one who has none, and on to the QB once the last one is set
 function jobSet(wasDone, had) {
   const p = ui.offPlan;
   advanceSel(p.players, 1, had);
-  if (wasDone || !routesDone(p)) return;
+  if (!SET.autoNext || wasDone || !routesDone(p)) return;
   clearTimeout(ui.stepT);
   ui.stepT = setTimeout(() => { if (ui.phase === 'planOff' && ui.step === 'routes' && !ui.ptr && !ui.paused) { setStep('qb'); planChanged(true); } }, CONFIG.ui.stepMs);
 }
-function advanceSel(list, from, was) { if (was) return; const n = list.findIndex((p, i) => i >= from && !p.assign); if (n >= 0) ui.sel = n; }
+// players are always listed, and stepped through, left to right across the field (from = 1 leaves the QB out)
+const lrOrder = (list, from) => list.map((_, i) => i).filter(i => i >= from).sort((a, b) => list[a].x - list[b].x || a - b);
+// with auto-next on, a job just given moves to the next player on the right who has none (wrapping round); with it off the player stays selected and "Next player" moves on
+function advanceSel(list, from, was) { if (was || !SET.autoNext) return; const o = lrOrder(list, from), at = o.indexOf(ui.sel); for (let k = 1; k <= o.length; k++) { const i = o[(at + k) % o.length]; if (!list[i].assign) { ui.sel = i; return; } } }
+// the "Next player" button: the next one to the right; on the last player it reads "Done" and moves on (offense: to the QB step; defense: Lock in, which says what is still missing)
+function nextPlayer() {
+  const off = ui.phase === 'planOff', list = (off ? ui.offPlan : ui.defPlan).players, o = lrOrder(list, off ? 1 : 0), at = o.indexOf(ui.sel);
+  ui.arm = false;
+  if (at < o.length - 1) ui.sel = o[at + 1]; else if (off) { setStep('qb'); planChanged(true); } else actions.lock();
+}
 const holdOf = p => p.hold == null ? CONFIG.qb.holdAuto : p.hold;
 const actions = {
   warnX() { ui.warn = ui.miss = null; },
@@ -1733,6 +1742,8 @@ const actions = {
   },
   saveNew() { SAVE.clear(SAVE.K.game); ui.save = null; },
   slowmo() { SET.slowmo = !SET.slowmo; saveSet(); },
+  autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
+  nextPlayer() { nextPlayer(); },
   sound() { SET.sound = !SET.sound; saveSet(); },
   quick(v) { ui.level = SET.level = v; saveSet(); startMatch('cpu'); },
   pvp() { ui.net = null; startMatch('pvp'); },
@@ -2183,6 +2194,7 @@ function updateUI() {
   const stepper = pills => pills.join(`<span class="chev">${I('chev', { c: PAL.dim })}</span>`);
   // one chip per player: his number, and under it what he's doing right now
   const chip = (i, n, job, on, need) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}<br>${T(job, { c: on ? PAL.k : need ? PAL.glow : PAL.dim })}</button>`;
+  const nextBtn = (list, from, a) => { if (SET.autoNext) return ''; const o = lrOrder(list, from), last = o[o.length - 1] === ui.sel; return row(btn('nextPlayer', last ? 'Done' : 'Next player', { cls: 'go', dis: !a })); };      // only with auto-next off
   const planBar = miss => btn('undo', '', { cls: 'ic', dis: !ui.undo.length, raw: I('undo', { c: ui.undo.length ? PAL.w : PAL.dim }) })
     + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + btn('lock', 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') });   // never truly disabled: tapping it early says what's missing
   if (ph === 'formOff' || ph === 'formDef') {
@@ -2198,8 +2210,8 @@ function updateUI() {
       pill('Routes', !qb ? 'cur' : need.routes ? 'need' : 'done', 'routes'), pill('QB', qb ? 'cur' : !need.qb ? 'done' : need.routes ? 'fut' : 'need', 'qb')]);
     if (!qb) {                       // green: one teammate's job
       const job = q => !q.assign ? '?' : q.assign.type === 'block' ? 'Block' : q.assign.preset === 'custom' ? 'Drawn' : q.assign.preset;
-      top = row(P.slice(1).map((q, k) => chip(k + 1, num(k + 1), job(q), ui.sel === k + 1, !q.assign)).join(''), 'chips')
-        + pan('fld', row(drawn + ['go', 'slant', 'out'].map(n => pb(n)).join('')) + row(['post', 'curl', 'flat', 'block'].map(n => pb(n)).join('')));
+      top = row(lrOrder(P, 1).map(i => chip(i, num(i), job(P[i]), ui.sel === i, !P[i].assign)).join(''), 'chips')
+        + pan('fld', row(drawn + ['go', 'slant', 'out'].map(n => pb(n)).join('')) + row(['post', 'curl', 'flat', 'block'].map(n => pb(n)).join('')) + nextBtn(P, 1, a));
     } else {                         // gold: the quarterback's call. Reads and the ball carrier are picked on the field; the second row mirrors them.
       const pt = p.playType, can = i => hasRoute(P[i]), elig = [1, 2, 3].filter(can).length;
       const big = ['Pass', 'Handoff', 'Keep'].map((l, i) => { const on = pt === ['pass', 'handoff', 'keep'][i]; return btn('play', l, { v: i, on, raw: `<img class="px" alt="" src="${playIcon(i, on ? PAL.k : PAL.w)}" style="width:56px;height:28px"><br>` }); }).join('');
@@ -2222,8 +2234,8 @@ function updateUI() {
     const p = ui.defPlan, a = p.players[ui.sel].assign, n = q => q.role.replace('#', '');
     const job = q => !q.assign ? '?' : q.assign.type === 'man' ? 'Man ' + n(ui.offPlan.players[q.assign.target]) : q.assign.type;
     steps = stepper([pill('Formation', 'done'), pill('Assignments', 'cur')]);
-    top = row(p.players.map((q, i) => chip(i, n(q), job(q), ui.sel === i, !q.assign)).join(''), 'chips')
-      + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join('')));
+    top = row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign)).join(''), 'chips')
+      + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join('')) + nextBtn(p.players, 0, a));
     showTl = true; act = planBar(missing().length);
   } else if (ph === 'play' || ph === 'result') {
     showTl = true;
@@ -2239,7 +2251,7 @@ function updateUI() {
   const cvr = $('cover'), big = (s, c) => `<div class="box">${T(s, { s: 4, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="box">${T(s, { c: c || PAL.w })}</div>`;
   const card = (title, body) => `<div class="card"><div class="hd">${T(title, { c: PAL.glow })}</div>${body}</div>`, gear = (label, cls) => btn('settings', label, { cls, raw: I('gear') });
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
-  if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }));
+  if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
   else if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
   else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));
