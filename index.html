@@ -170,13 +170,15 @@ const CONFIG = {
     cycles: 3, pocket: 5,                          // after his last read he settles for a tight window or runs, unless nobody free is within `pocket` yards: then he goes through them again (at most `cycles` trips). Reads 2 and 3 are optional.
     giveUp: 4.5,                                   // hard limit on looking
     // No dice anywhere: the QB works out the window. "Window" = yards his man will have on the nearest defender when the ball comes down.
-    throwMargin: 1.9, marginPerYd: 0.008,           // a clean look: he throws as soon as a read has this much, plus marginPerYd for every yard the ball has to travel (a long ball needs a bigger window)
-    tightMargin: 0.9,                              // out of clean looks, the tightest window he will still try before he tucks it and runs
-    hurryDelay: 0.12, hurryFloor: -0.4,            // a free rusher inside pressureRadius: after this beat he gets rid of it to his best read, unless even that is this far underwater (then he eats it)
+    // The read. "Window" = yards between the landing spot and the nearest defender as the QB projects him: where he is now, carried along at his current speed and direction.
+    throwMargin: 1.6, marginPerYd: 0.04,           // a clean look: he throws as soon as a read shows this much, plus marginPerYd for every yard the ball has to travel
+    tightMargin: 1.0,                              // out of clean looks, the tightest window he will still try before he tucks it and runs
+    hotMargin: 4,                                  // with a blitz coming, a read showing this much has been left uncovered: he goes straight to it
+    hurryDelay: 0.12, hurryFloor: 0.6,             // a free rusher inside pressureRadius: after this beat he gets rid of it to his best read, unless even that shows less than this (then he throws it away)
     scramble: { lanes: 9, ahead: 4, sideCost: 0.25, engaged: 1.6 },   // the lane he runs for: most room this far past the line, less a cost per yard sideways (blocked defenders count as farther away)
   },
   rush: { greenDog: 1.6, count: 3.0, every: 1.0,   // a man defender whose man stays in to block comes after this long; on the "Mississippi" count the closest free defender comes too
-          home: 1.9, creep: 0.3 },                 // a called blitz is timed: unblocked, the rusher reaches the QB at `home` seconds (never slower than `creep` of his speed on the way)
+          home: 1.9, creep: 0.3, hotRange: 12 },   // hotRange: a free blitzer this close to the QB is a blitz he can see                 // a called blitz is timed: unblocked, the rusher reaches the QB at `home` seconds (never slower than `creep` of his speed on the way)
   handoff: { time: 0.2, range: 5, window: 1.6, pitchSpeed: 18 },   // the exchange can happen from time until window; if the carrier isn't in range by then, the QB keeps it
   pass: {
     speed: 32, lob: 0.0004, minFlight: 0.25, // flight time = d/speed + lob*d² — deep balls hang. Quick enough that a window is decided by separation at the throw, not by a foot race during the flight
@@ -190,7 +192,8 @@ const CONFIG = {
     // the catch is decided by position, not chance: margin = how much closer the receiver is to the ball than the nearest defender (plus the catching-stat edge)
     undercutBonus: 0.3,                    // a defender between QB and receiver plays the ball as if this much closer
     crowd: 0.25,                           // a second defender at the catch point costs the receiver this much margin
-    cleanMargin: 1.5, gather: 0.3,                    // at least this: caught in stride, he keeps running
+    holdOn: 1.0,                           // the receiver must be at least this much closer to the ball than the defender to hold on to it
+    cleanMargin: 2.2, gather: 0.3,                    // at least this: caught in stride, he keeps running
     coinBand: 0.12,                        // within this of dead even: a "50/50 ball", settled by a coin seeded from the play itself (same plans, same coin)
     intMargin: 0.7,                        // the defender wins by this much (or undercut the route): intercepted. Wins by less: broken up
     // between coinBand and cleanMargin: a tight-window catch, down right there
@@ -198,14 +201,14 @@ const CONFIG = {
   cover: {
     manLag: 0.12, manCushion: 0.8, manTurnGap: 1.5, manKeepCushion: 3, manClose: 0.5, manInside: 0.9,   // a man defender on top of his receiver shades this far to the inside: he takes away the slant and gives up the out
     manCutLag: 0.1, cutCos: 0.82, cutWindow: 0.2, cutRecover: 0.75,   // a sharp cut (direction change past cutCos within cutWindow s) adds this much lag to the man covering him, fading over cutRecover s
-    manTurn: 0.62, manTurnSpeed: 0.5,      // flipping from backpedal to a run costs the man defender this long at this fraction of his speed: a go route gets on top of him
-    manReact: 0.12, zoneReact: 0.16, otherReact: 0.45, otherBreakRadius: 8,
+    manTurn: 0.9, manTurnSpeed: 0.5,      // flipping from backpedal to a run costs the man defender this long at this fraction of his speed: a go route gets on top of him
+    zoneReact: 0.1, manReact: 0.15, manTrailReact: 0.3, otherReact: 0.42, otherBreakRadius: 8,   // seconds from release to breaking on the ball: watching the QB from a zone / on top of his man / trailing with his back to it / not his man
     zoneLag: 0.18, zoneBreak: 3.5,
-    zoneCushion: 1.2, zoneSink: 30, zoneDrift: 0.4, zoneShade: 0.6, zoneJump: 2.5,   // a zone defender stays this far on top of the deepest receiver in his zone, carrying him up to zoneSink yards past the zone's edge; with nobody in it he drifts this fraction toward the nearest receiver
-    runReactMan: 0.9, runReactZone: 0.7, rallyReact: 0.15, scrambleReact: 0.15,   // seconds before a defender turns to a designed run / to a catch he wasn't already breaking on / to a scrambling QB
+    zoneCushion: 1.2, zoneSink: 7, zoneDrift: 0.4, zoneShade: 0.6, zoneJump: 2.5,   // a zone defender stays this far on top of the deepest receiver in his zone, carrying him up to zoneSink yards past the zone's edge; with nobody in it he drifts this fraction toward the nearest receiver
+    runReactMan: 0.75, runReactZone: 0.55, rallyReact: 0.15, scrambleReact: 0.15,   // seconds before a defender turns to a designed run / to a catch he wasn't already breaking on / to a scrambling QB
     runReactBlitz: 0.5,                    // a called blitzer is committed to the QB: he is this late turning to a handoff, so a run away from him gets outside
-    runReactPerYd: 0.15, rallyPerYd: 0.03, runReactDepth: 4, runReactChase: 0.3,   // deeper than runReactDepth past the line, every yard adds this to how late a defender sees a run; a man defender chasing his receiver away adds runReactChase
-    keepRead: 0.55, spyCushion: 3.5,
+    runReactPerYd: 0.08, rallyPerYd: 0.03, runReactDepth: 4, runReactChase: 0.3,   // deeper than runReactDepth past the line, every yard adds this to how late a defender sees a run; a man defender chasing his receiver away adds runReactChase
+    keepRead: 0.35, spyCushion: 3.5,
     rushCount: 0.8,                       // "one-Mississippi": nobody crosses the line of scrimmage before this
   },
   block: {
@@ -238,7 +241,7 @@ const CONFIG = {
   },
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
-  stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, blocking: 0.3, tackling: 0.5 },   // how much a 50-point stat edge moves things (catching: yards of catch margin)
+  stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, react: 0.3, blocking: 0.3, tackling: 0.5 },   // how much a 50-point stat edge moves things (catching: yards of catch margin)
   ai: {
     thinkMs: 650,                          // pause so the computer's turn is visible
     modelTemp: 0.08,                       // softmax temperature when guessing what the opponent will call
@@ -780,23 +783,30 @@ function leadPoint(s, r, iters) {    // where to put the ball so it and the rece
 }
 // The QB's judgement, and the heart of the passing game: if he throws to r now, how many yards will r have on the nearest defender when the ball arrives?
 // Each free defender keeps doing what he is doing for his reaction time, then runs flat out at the landing spot.
-// Windows are measured in yards of lateness: (when the defender can get to the spot) minus (when the ball does), times his speed. Negative = he beats it there.
-function etaTo(e, px, py) {          // seconds for e to reach a point, given the speed he already has toward it and his acceleration
-  const dx = px - e.x, dy = py - e.y, D = hyp(dx, dy); if (D < 0.05) return 0;
-  const v0 = clamp((e.vx * dx + e.vy * dy) / D, 0, e.max), ta = (e.max - v0) / e.acc, da = v0 * ta + 0.5 * e.acc * ta * ta;
-  return D <= da ? (Math.sqrt(v0 * v0 + 2 * e.acc * D) - v0) / e.acc : ta + (D - da) / e.max;
-}
-const breakReact = (d, r, x, y) => { const K = CONFIG.cover, A = d.assign; return A.type === 'man' && A.target === r.i ? K.manReact : A.type === 'zone' && (d.carry === r.i || hyp(A.x - x, A.y - y) <= A.r + K.zoneBreak) ? K.zoneReact : K.otherReact; };
+// What the QB sees. He cannot know what a defender is about to do, only where each one is and how he is moving right now.
+// He carries every free defender forward on that line for as long as the ball will be in the air; the window is how close the nearest of them comes to the landing spot.
+// So a defender can bait him: sit still underneath and break on the throw, or trail and close late. The read is honest, the defender's plan is hidden.
 function throwWindow(s, r) {
   if (r.stun > 0 || r.eng) return { m: -9, x: -9, d: 0, who: -1 };
   const p = leadPoint(s, r, 3); let m = 99, who = -1;
   for (const d of s.def) {
     if (d.stun > 0 || d.eng) continue;
-    const late = (breakReact(d, r, p.x, p.y) + etaTo(d, p.x, p.y) - p.tau) * d.max;
-    if (late < m) { m = late; who = d.i; }
+    const ex = d.vx * p.tau, ey = d.vy * p.tau, L = ex * ex + ey * ey, u = L < 1e-6 ? 0 : clamp(((p.x - d.x) * ex + (p.y - d.y) * ey) / L, 0, 1);     // closest he comes on that line
+    const sep = hyp(d.x + ex * u - p.x, d.y + ey * u - p.y);
+    if (sep < m) { m = sep; who = d.i; }
   }
   const d = dist(s.qb, p); return { m, who, p, d, x: m - CONFIG.qb.marginPerYd * d };      // x = the window with the length of the throw taken off
 }
+// How long after the ball leaves the QB's hand a defender takes to break on it. Set by where he is looking and by his ball skills (the catching stat), nothing else:
+// a zone defender is watching the QB; a man defender on top of his receiver can see both; one trailing has his back to the ball; anyone else has to notice it.
+function breakReact(d, r, x, y) {
+  const K = CONFIG.cover, A = d.assign;
+  const base = A.type === 'zone' && (d.carry === r.i || hyp(A.x - x, A.y - y) <= A.r + K.zoneBreak) ? K.zoneReact
+    : A.type === 'man' && A.target === r.i ? (d.y >= r.y ? K.manReact : K.manTrailReact) : K.otherReact;
+  return base * clamp(1 - (statOf(d, 'catching') - 50) / 50 * CONFIG.stats.react, 0.5, 1.5);
+}
+// a blitz leaves somebody uncovered: is a free rusher on his way?
+const blitzOn = s => s.def.some(d => d.assign.type === 'blitz' && d.stun <= 0 && !d.eng && dist(d, s.qb) <= CONFIG.rush.hotRange);
 function bestWindow(s) { let best = null; for (const r of s.reads) { const w = throwWindow(s, r); if (!best || w.x > best.w.x) best = { r, w }; } return best; }
 function tuck(s, pressure) { const q = s.qb; s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = scrambleLane(s, q); q.ps = 0; q.pathDone = false; ev(s, 'scramble', { pressure }); }
 function qbReads(s) {                 // one look at each read for a clean window; then the best tight one; then run. A free rusher in his face forces the ball out early and short.
@@ -813,8 +823,12 @@ function qbReads(s) {                 // one look at each read for a clean windo
       return endPlay(s, { type: 'incomplete', why: 'thrown away' });
     }
   } else s.pressT = null;
+  if (!s.hot && blitzOn(s)) {          // he sees the blitz: if one of his reads has been left alone, that is where the ball goes ("hot")
+    const k = s.reads.findIndex(o => throwWindow(s, o).x >= Q.hotMargin);
+    if (k >= 0) { s.hot = true; if (k !== s.readIdx) { s.readIdx = k; s.readSince = s.t - Q.readMin; } ev(s, 'hot', { who: s.reads[k].i }); }
+  }
   const r = s.reads[s.readIdx], look = s.t - s.readSince, w = throwWindow(s, r);
-  if (w.m >= Q.throwMargin + Q.marginPerYd * w.d && look >= Q.readMin) return throwBall(s, r, w, 0);
+  if (w.x >= Q.throwMargin && look >= Q.readMin) return throwBall(s, r, w, 0);
   if (look < Q.readTime) return;
   ev(s, 'covered', { k: s.readIdx, who: r.i, sep: w.m, by: w.who });
   if (++s.looked >= s.reads.length || s.t >= Q.giveUp) {             // been through them all
@@ -862,7 +876,7 @@ function resolveCatch(s) {
     .sort((a, c) => hyp(a.x - b.x, a.y - b.y) - hyp(c.x - b.x, c.y - b.y));
   if (b.x < 0 || b.x > W || b.y > FIELD_TOP()) return endPlay(s, { type: 'incomplete', why: 'out of bounds' });
   if (!offIn && !defs.length) return endPlay(s, { type: 'incomplete', why: 'nobody', missBy: dOff });
-  if (!offIn) { ev(s, 'int', { by: defs[0].i }); return endPlay(s, { type: 'int', byI: defs[0].i, jumped: true, missBy: dOff }); }
+  if (!offIn) { ev(s, 'int', { by: defs[0].i, how: 'short' }); return endPlay(s, { type: 'int', byI: defs[0].i, jumped: true, missBy: dOff, how: 'short' }); }
   let near = null, nd = 1e9;
   for (const d of s.def) { const dd = dist(d, r); if (d.stun <= 0 && dd < nd) { nd = dd; near = d; } }
   const got = (o) => { b.state = 'held'; b.holder = r; b.x = r.x; b.y = r.y; s.caught = true; r.path = null; ev(s, 'catch', Object.assign({ who: r.i, x: r.x, y: r.y, sep: nd, nearI: near ? near.i : -1, contested: false, defI: -1 }, o)); };
@@ -872,11 +886,13 @@ function resolveCatch(s) {
   const early = D.spotT != null ? Math.max(0, s.t - D.spotT - P.spotGrace) * D.max : 0;       // a defender already waiting at the spot has beaten the receiver to it by this much
   const margin = hyp(D.x - b.x, D.y - b.y) - early - (undercut ? P.undercutBonus : 0) - dOff
     + (statOf(r, 'catching') - statOf(D, 'catching')) / 50 * CONFIG.stats.catching - (defs.length > 1 ? P.crowd : 0);
-  const fifty = Math.abs(margin) < P.coinBand, won = fifty ? coin(b.x, b.y, r.x, r.y, D.x, D.y, s.step) === 1 : margin > 0;
+  const edge = margin - P.holdOn;                                       // he has to beat the defender to the ball by holdOn to hang on to it: a defender arriving with the ball knocks it loose
+  const fifty = Math.abs(edge) < P.coinBand, won = fifty ? coin(b.x, b.y, r.x, r.y, D.x, D.y, s.step) === 1 : edge > 0;
   if (!won) {
-    if (!fifty && (undercut || margin <= -P.intMargin)) { ev(s, 'int', { by: D.i, margin }); return endPlay(s, { type: 'int', byI: D.i, jumped: undercut, margin }); }
-    ev(s, 'breakup', { by: D.i, margin, fifty });
-    return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, margin, fifty });
+    const A = D.assign, how = A.type === 'zone' ? 'zone' : A.type === 'man' && A.target === r.i ? (undercut ? 'jump' : 'close') : 'help';
+    if (!fifty && (undercut || margin <= -P.intMargin)) { ev(s, 'int', { by: D.i, margin, how }); return endPlay(s, { type: 'int', byI: D.i, jumped: undercut, margin, how }); }
+    ev(s, 'breakup', { by: D.i, margin, fifty, how });
+    return endPlay(s, { type: 'incomplete', why: 'breakup', byI: D.i, margin, fifty, how });
   }
   const clean = !fifty && margin >= P.cleanMargin;
   got({ contested: true, defI: D.i, margin, fifty, tight: !clean });
@@ -963,6 +979,8 @@ function analyze(run) {
   const cov = [...new Set(E.filter(e => e.type === 'covered').map(e => O(e.who)))], covTxt = cov.length ? `${cov.join(' and ')} ${cov.length > 1 ? 'were' : 'was'} covered` : '';
   const pres = th && th.pressure ? ` ${O(0)} was hurried: the ball came out ${th.short.toFixed(1)} yds short.` : th && th.tight ? ' No clean look, so he took the tightest window.' : '';
   const by = m => Math.abs(m).toFixed(1) + ' yds';
+  // how the defender beat a throw the QB thought was there
+  const bait = r => `${O(0)} saw ${O(th.to)} open by ${Math.max(0, th.sep).toFixed(1)} yds, but ${D(r.byI)} ${r.how === 'zone' ? 'was reading him from his zone, broke on the throw' : r.how === 'close' ? 'closed on his man while the ball was in the air' : r.how === 'jump' ? 'jumped the route' : 'came off his own man'}`;
   const rd = th && th.read > 0 ? ` (${ordinal(th.read + 1)} read; ${covTxt})` : '';
   if (r.type === 'sack') {
     if (sc) return { t: sc.t, text: `Nobody got open: ${covTxt}. ${O(0)} ran and ${D(r.byI)} got him`, focus: [['o', 0], ['d', r.byI]] };
@@ -972,10 +990,10 @@ function analyze(run) {
     return w;
   }
   if (r.type === 'int') return { t: r.t, focus: [['d', r.byI], ['o', th.to]],
-    text: (r.missBy != null ? `${D(r.byI)} was sitting on it — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.` : r.jumped ? `${D(r.byI)} undercut the route in front of ${O(th.to)}.` : `${D(r.byI)} beat ${O(th.to)} to the spot by ${by(r.margin)}.`) + pres + rd };
+    text: (r.missBy != null ? `${D(r.byI)} was sitting on it — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.` : bait(r) + (r.jumped ? ` and undercut ${O(th.to)}.` : ` and beat ${O(th.to)} to the spot by ${by(r.margin)}.`)) + pres + rd };
   if (r.type === 'incomplete') {
     if (r.why === 'tipped') return { t: r.t, text: `${D(r.byI)} tipped it in the throwing lane`, focus: [['d', r.byI]] };
-    if (r.why === 'breakup') return { t: r.t, text: (r.fifty ? `50/50 ball: ${D(r.byI)} and ${O(th.to)} got there together, and ${D(r.byI)} knocked it away.` : `${D(r.byI)} got to the ball ${by(r.margin)} ahead of ${O(th.to)} and broke it up.`) + pres + rd, focus: [['d', r.byI], ['o', th.to]] };
+    if (r.why === 'breakup') return { t: r.t, text: (r.fifty ? `50/50 ball: ${D(r.byI)} and ${O(th.to)} got there together, and ${D(r.byI)} knocked it away.` : `${bait(r)} and got there ${by(r.margin)} ahead of ${O(th.to)} to break it up.`) + pres + rd, focus: [['d', r.byI], ['o', th.to]] };
     if (r.why === 'nobody') return { t: r.t, text: `Off target — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.${pres}`, focus: [['o', th.to]] };
     if (r.why === 'thrown away') return { t: r.t, text: `Nobody got open${covTxt ? ': ' + covTxt : ''}. With the rush on him ${O(0)} threw it away`, focus: [['o', 0]] };
     return { t: r.t, text: th ? `Thrown ${r.why}.${pres}` : 'Play broke down', focus: th ? [['o', th.to]] : [] };
@@ -1092,7 +1110,7 @@ const AI = (() => {
   const DEF_PLAYS = [
     { id: 'manFree',   cat: 'man',      build(D, O, los) { const o = shallow(D), W = CONFIG.field.width; D[o[3]].assign = zone(W / 2, los + 13, 12); manUp(D, o.slice(0, 3), O); } },      // the free safety has the whole width
     { id: 'manSpy',    cat: 'man',      build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = { type: 'man', target: 0 }; manUp(D, q.slice(1), O); } },
-    { id: 'manBlitz',  cat: 'pressure', build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = blitz(); manUp(D, q.slice(1), O); } },
+    { id: 'manBlitz',  cat: 'pressure', build(D, O, los) { const o = shallow(D), W = CONFIG.field.width; D[o[3]].assign = zone(W / 2, los + 13, 12); manUp(D, o.slice(0, 3), O); D[nearQB(D, O).find(i => i !== o[3])].assign = blitz(); } },      // man-free, but the man defender nearest the QB comes: his receiver is left hot
     { id: 'blitz2',    cat: 'blitz',    build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = blitz(); D[q[1]].assign = blitz(); manUp(D, q.slice(2), O); } },
     { id: 'cover2',    cat: 'deep',     build(D, O, los) { const o = shallow(D), W = CONFIG.field.width, u = leftToRight(D, o.slice(0, 2)), d = leftToRight(D, o.slice(2)); u.forEach((i, k) => D[i].assign = zone(W * (k ? 0.73 : 0.27), los + 5, 5.5)); d.forEach((i, k) => D[i].assign = zone(W * (k ? 0.73 : 0.27), los + 14, 7)); } },
     { id: 'cover3',    cat: 'deep',     build(D, O, los) { const o = shallow(D), W = CONFIG.field.width; D[o[0]].assign = zone(W / 2, los + 4.5, 6); leftToRight(D, o.slice(1)).forEach((i, k) => D[i].assign = zone(W * (1 + 2 * k) / 6, los + (k === 1 ? 13 : 12), 6)); } },
@@ -1555,6 +1573,7 @@ function commentary(run) {
   const O = i => run.offNames[i], D = i => run.defNames[i], say = {
     read: e => `${O(0)} looks for ${O(e.who)}...`,
     covered: e => `${O(e.who)} is covered${e.pressure ? ' and the rush is here!' : '.'}`,
+    hot: e => `Blitz! ${O(0)} sees ${O(e.who)} left alone.`,
     rush: e => `${D(e.by)} is coming after the QB!`,
     throw: e => e.pressure ? `${O(0)} is hurried. He gets it away to ${O(e.to)}!` : e.tight ? `Nothing clean. He fits it in to ${O(e.to)}!` : `${O(e.to)} is open. Ball's away!`,
     catch: e => e.fifty ? `50/50 ball... ${O(e.who)} comes down with it!` : e.tight ? `Tight window, but ${O(e.who)} holds on!` : `Caught by ${O(e.who)}${e.contested ? ' in traffic' : ''}!`,
