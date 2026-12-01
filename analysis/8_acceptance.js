@@ -1,6 +1,6 @@
 // Acceptance for the strategy rebuild (rounds 1 and 1b): every criterion, measured on all 100 formation pairings (1st down at the drive start).
 //   node analysis/8_acceptance.js [workers=4] [--robust] [--ai]
-//   --robust  also re-solves the equilibrium with each key CONFIG value at -10% and +10% (36 formation pairings each)
+//   --robust  also re-solves the equilibrium with each key CONFIG value at -10% and +10% (all 100 formation pairings each; about 25 minutes on 4 cores)
 //   --ai      also plays the trained AI against itself and reports how often drives score
 // The sim has no random numbers any more, so every cell is a single replay.
 'use strict';
@@ -12,15 +12,16 @@ const sig = r => JSON.stringify([r.result, r.events.map(e => [e.type, Math.round
 const clone = o => JSON.parse(JSON.stringify(o));
 const KEYS = ['qb.throwMargin', 'qb.tightMargin', 'qb.hotMargin', 'pass.speed', 'pass.holdOn', 'pass.cleanMargin', 'speed.def', 'accel.def', 'speed.carrierMult', 'tackle.radius',
   'cover.zoneReact', 'cover.manReact', 'cover.manTurn', 'cover.manCutLag', 'cover.zoneSink', 'cover.runReactZone', 'cover.runReactMan', 'rush.home', 'block.holdBase', 'block.protHold'];
-const SUB_O = ['Spread', 'Trips', 'Twins', 'Backfield', 'I-back', 'Wall'], SUB_D = ['Box', 'Deep shell', 'Press', 'Umbrella', 'Diamond', 'Spread'];
-function robust({ key, mult }) {       // one CONFIG value nudged; the play-by-call matrix on a 6 x 6 sample of formations
+function robust({ key, mult }) {       // one CONFIG value nudged; every play against every call in all 100 formation pairings, pooled and pairing by pairing
   const path = key.split('.'), last = path[path.length - 1]; let o = C; for (const p of path.slice(0, -1)) o = o[p]; const was = o[last]; o[last] = was * mult;
-  const M = {};
-  for (const ofN of SUB_O) for (const dfN of SUB_D) { const of = L.offForm(ofN), df = L.defForm(dfN);
-    A.OFF_PLAYS.forEach((pl, oi) => { const op = A.offPlan(oi, of, df.pts, L.LOS, L.ON); if (!op) return;
-      A.DEF_PLAYS.forEach((dl, di) => { const c = (M[pl.id] = M[pl.id] || {})[dl.id] = M[pl.id][dl.id] || { n: 0, ay: 0 }; c.n++; c.ay += adj(L.score(L.run(op, A.defPlan(di, df, of.pts, L.LOS, L.DN), 1).result)); }); }); }
+  const M = {}, { lp } = require('./lp.js'), DP = A.DEF_PLAYS.map(p => p.id); let ann = 0, n = 0, co = Infinity, cd = Infinity;
+  for (const of of B.OFF_FORMS) for (const df of B.DEF_FORMS) { const X = [];
+    A.OFF_PLAYS.forEach((pl, oi) => { const op = A.offPlan(oi, of, df.pts, L.LOS, L.ON); if (!op) return; const row = [];
+      A.DEF_PLAYS.forEach((dl, di) => { const c = (M[pl.id] = M[pl.id] || {})[dl.id] = M[pl.id][dl.id] || { n: 0, ay: 0 }, y = adj(L.score(L.run(op, A.defPlan(di, df, of.pts, L.LOS, L.DN), 1).result)); c.n++; c.ay += y; row.push(y); }); X.push(row); });
+    const v = lp(X).value, a = v - Math.max(...X.map(r => Math.min(...r))), b = Math.min(...DP.map((_, j) => Math.max(...X.map(r => r[j])))) - v;       // what announcing its call costs each side in this pairing
+    n++; if (a <= 0.05 || b <= 0.05) ann++; co = Math.min(co, a); cd = Math.min(cd, b); }
   o[last] = was;                       // put it back: the worker goes on to other jobs
-  return { key, mult, M };
+  return { key, mult, M, ann, n, co, cd };
 }
 function selfPlay({ level, games, seed }) { const r = require('./2_skill_ladder.js').work({ a: level, b: level, games, seed }), t = { plays: 0, yards: 0, drives: 0, tds: 0, tos: 0 }; for (const x of r.st) for (const k in t) t[k] += x[k]; return { level, t }; }
 exports.work = (job) => {
@@ -109,11 +110,11 @@ if (require.main === module) (async () => {
         `\n\nHow the misread throws were beaten: ` + Object.keys(HOW).map(h => [h, mis.filter(x => x.how === h).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).map(([h, c]) => `${HOW[h]} ${pc(c / mis.length)}`).join('; ') + `. On those throws the QB saw his receiver open by ${f1(L.mean(mis.map(x => x.sep)))} yd on average.`;
     })() +
     (rob ? (() => {      // 8. robustness
-      const eqOf = r => { const ops = OP.filter(o => r.M[o]), e = solve(ops, DP, (a, c) => r.M[a][c].ay / r.M[a][c].n); return { o: e.p.filter(v => v >= 0.1).length, d: e.q.filter(v => v >= 0.1).length, v: e.value, om: mix(ops, e.p), dm: mix(DP, e.q) }; };
+      const eqOf = r => { const ops = OP.filter(o => r.M[o]), e = solve(ops, DP, (a, c) => r.M[a][c].ay / r.M[a][c].n); return { o: e.p.filter(v => v >= 0.1).length, d: e.q.filter(v => v >= 0.1).length, v: e.value, om: mix(ops, e.p), dm: mix(DP, e.q), ann: r.ann, n: r.n, co: r.co, cd: r.cd }; };
       const base = eqOf(rob[0]), rows = rob.slice(1).map(r => Object.assign({ key: r.key, mult: r.mult }, eqOf(r))), bad = rows.filter(r => r.o < 2 || r.d < 2), two = rows.filter(r => r.o < 3 || r.d < 3);
-      return `\n\n### 8. Robustness: each key CONFIG value at -10% and +10% (36 formation pairings)\nUnchanged on this sample: offense ${base.o} calls above 10%, defense ${base.d}, value ${f1(base.v)}.\n\n` +
-        L.table(['Value', '-10%: calls off / def, value', '+10%: calls off / def, value'], KEYS.map(k => { const a = rows.find(r => r.key === k && r.mult < 1), b = rows.find(r => r.key === k && r.mult > 1); return [k, `${a.o} / ${a.d}, ${f1(a.v)}`, `${b.o} / ${b.d}, ${f1(b.v)}`]; })) +
-        `\n\nAcross all ${rows.length} variations: offense ${Math.min(...rows.map(r => r.o))}-${Math.max(...rows.map(r => r.o))} calls above 10%, defense ${Math.min(...rows.map(r => r.d))}-${Math.max(...rows.map(r => r.d))}, value ${f1(Math.min(...rows.map(r => r.v)))}-${f1(Math.max(...rows.map(r => r.v)))}. **Collapsed to one call on a side: ${bad.length ? bad.map(r => `${r.key} x${r.mult} (${r.om} | ${r.dm})`).join('; ') : 'none'}.** Fewer than 3 on a side: ${two.length} of ${rows.length}.`;
+      return `\n\n### 8. Robustness: each key CONFIG value at -10% and +10% (all ${base.n} formation pairings)\nUnchanged: offense ${base.o} calls above 10%, defense ${base.d}, value ${f1(base.v)}; pairings with a call a side could announce: ${base.ann}. Each cell: calls above 10% for offense / defense on the pooled matrix, its value, then the number of pairings with an announceable call.\n\n` +
+        L.table(['Value', '-10%: calls off / def, value, announceable', '+10%: calls off / def, value, announceable'], KEYS.map(k => { const a = rows.find(r => r.key === k && r.mult < 1), b = rows.find(r => r.key === k && r.mult > 1); return [k, `${a.o} / ${a.d}, ${f1(a.v)}, ${a.ann}`, `${b.o} / ${b.d}, ${f1(b.v)}, ${b.ann}`]; })) +
+        `\n\nAcross all ${rows.length} variations: offense ${Math.min(...rows.map(r => r.o))}-${Math.max(...rows.map(r => r.o))} calls above 10%, defense ${Math.min(...rows.map(r => r.d))}-${Math.max(...rows.map(r => r.d))}, value ${f1(Math.min(...rows.map(r => r.v)))}-${f1(Math.max(...rows.map(r => r.v)))}. **Collapsed to one call on a side: ${bad.length ? bad.map(r => `${r.key} x${r.mult} (${r.om} | ${r.dm})`).join('; ') : 'none'}.** Fewer than 3 on a side: ${two.length} of ${rows.length}. Pairings with an announceable call: ${Math.min(...rows.map(r => r.ann))}-${Math.max(...rows.map(r => r.ann))} of ${base.n} (${rows.filter(r => r.ann === 0).length} of ${rows.length} variations have none); worst: ${rows.slice().sort((x, y) => y.ann - x.ann).slice(0, 3).map(r => `${r.key} x${r.mult} ${r.ann}`).join(', ')}.`;
     })() : '') +
     (ai ? (() => { const row = lv => { const t = { plays: 0, yards: 0, drives: 0, tds: 0, tos: 0 }; for (const r of ai.filter(x => x.level === lv)) for (const k in t) t[k] += r.t[k]; return [lv + ' vs ' + lv, t.drives, pc(t.tds / t.drives), pc(t.tos / t.drives), f1(t.yards / t.plays), f1(t.plays / t.drives)]; };
       return `\n\n### 9. The trained AI against itself\n\n` + L.table(['Matchup', 'Drives', 'Touchdown', 'Turnover', 'Yards per play', 'Plays per drive'], [row('hard'), row('medium')]); })() : '') + '\n');

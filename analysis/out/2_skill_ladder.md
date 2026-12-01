@@ -4,28 +4,28 @@
 
 |  | masher | playbook | heuristic | medium | hard |
 | --- | --- | --- | --- | --- | --- |
-| masher | - | 15% | 0% | 3% | 0% |
-| playbook | 85% | - | 0% | 3% | 0% |
-| heuristic | 100% | 100% | - | 25% | 3% |
-| medium | 98% | 98% | 75% | - | 0% |
-| hard | 100% | 100% | 98% | 100% | - |
+| masher | - | 33% | 0% | 3% | 0% |
+| playbook | 68% | - | 3% | 3% | 0% |
+| heuristic | 100% | 98% | - | 3% | 0% |
+| medium | 98% | 98% | 98% | - | 10% |
+| hard | 100% | 100% | 100% | 90% | - |
 
 ### Yards per play by the row coach's offense against the column coach's defense
 
 |  | masher | playbook | heuristic | medium | hard |
 | --- | --- | --- | --- | --- | --- |
-| masher | - | 4.5 | 4.3 | 4.8 | 4.4 |
-| playbook | 6.3 | - | 4.5 | 4.4 | 3.9 |
-| heuristic | 8.6 | 6.9 | - | 5.8 | 5.1 |
-| medium | 9.7 | 7.5 | 7.1 | - | 4.7 |
-| hard | 11.6 | 9.7 | 10.4 | 8.2 | - |
+| masher | - | 5.2 | 4.1 | 4.3 | 4.0 |
+| playbook | 5.9 | - | 4.6 | 4.6 | 3.7 |
+| heuristic | 7.7 | 7.0 | - | 5.9 | 4.8 |
+| medium | 9.7 | 8.3 | 9.2 | - | 5.2 |
+| hard | 11.6 | 10.4 | 11.5 | 7.5 | - |
 
 ### Share of the row coach's drives that end in a touchdown, against the column coach
 
 |  | masher | playbook | heuristic | medium | hard |
 | --- | --- | --- | --- | --- | --- |
-| masher | - | 20% | 10% | 21% | 11% |
-| playbook | 41% | - | 10% | 11% | 6% |
-| heuristic | 71% | 52% | - | 38% | 14% |
-| medium | 74% | 64% | 55% | - | 13% |
-| hard | 86% | 86% | 93% | 73% | - |
+| masher | - | 27% | 8% | 12% | 11% |
+| playbook | 34% | - | 13% | 12% | 9% |
+| heuristic | 61% | 54% | - | 28% | 12% |
+| medium | 83% | 76% | 84% | - | 29% |
+| hard | 87% | 88% | 99% | 62% | - |
