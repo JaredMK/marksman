@@ -48,7 +48,8 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:
 #panel{padding:5px 6px calc(6px + env(safe-area-inset-bottom));background:var(--panel);border-top:2px solid #000;display:flex;flex-direction:column;gap:5px}
 #pTop{display:flex;flex-direction:column;gap:5px}
 /* tutorial: one tip at the top of the panel, and the thing to tap next blinks */
-#tip{display:none;padding:6px 8px;background:var(--glow);border:2px solid #000;line-height:1.5;text-align:left}
+#tip{display:none;padding:6px 8px;background:#e2d0ff;border:2px solid #000;box-shadow:inset 0 0 0 2px #7a52b8;line-height:1.5;text-align:left}
+#tip button{margin:4px 0 0;float:right}
 #tip.show{display:block}
 .tut{outline:3px solid var(--glow);outline-offset:2px;animation:tutp 1s steps(1) infinite}
 @keyframes tutp{50%{outline-color:transparent}}
@@ -1647,34 +1648,44 @@ function startMatch(mode) {
   startDown();
 }
 // tutorial: a practice game on Easy, one down on offense, then one on defense, with a tip for each step. Not saved, not tracked.
+// A tip is [text, what to blink, optional button]; *word* in a tip is drawn bold.
 function startTut() {
   newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' } }); SAVE.clear(SAVE.K.game); ui.save = null;
-  ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.tut = { n: 1 };
-  startDown();
+  ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.tut = { n: 1, r: 0, pvOff: false, pvDef: false };
+  cover('Welcome to the Turkey Bowl!', `Thanksgiving 1994, the annual family game in the backyard: Team ${tn(0)} against Team ${tn(1)}. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`, "Let's play", startDown);
 }
-function tutTip() {                    // [tip, what to blink] for wherever the player is
-  const ph = ui.phase, n = ui.tut.n, nxt = (last, lbl) => SET.autoNext ? null : [`Tap ${last ? lbl : 'Next player'}.`, '[data-a="nextPlayer"]'];
-  if (ph === 'formOff') return ["You're on offense. Pick a formation, then tap Lock formation.", '[data-a="lockForm"]'];
+function tutTip() {
+  const ph = ui.phase, T2 = ui.tut, nxt = (last, lbl) => SET.autoNext ? null : [`Tap ${last ? lbl : 'Next player'}.`, '[data-a="nextPlayer"]'];
+  if (ph === 'formOff') return ["You're on offense. Pick one of the three formations, then tap Lock formation.", '[data-a="lockForm"]'];
   if (ph === 'formDef') return ["Now you're on defense. Pick a formation, then tap Lock formation.", '[data-a="lockForm"]'];
   if (ph === 'planOff') {
     const p = ui.offPlan, P = p.players;
     if (ui.step === 'routes') {
-      const a = P[ui.sel].assign, o = lrOrder(P, 1), last = o[o.length - 1] === ui.sel;
-      if (!a) return [`Give ${P[ui.sel].role} a route. Tap one below, or drag from him on the field to draw your own.`, null];
-      if (a.type === 'block' && a.target == null) return ["He'll block whoever rushes nearest. Tap a defender to pick one yourself.", '[data-a="nextPlayer"]'];
+      const a = P[ui.sel].assign, o = lrOrder(P, 1), last = o[o.length - 1] === ui.sel, who = P[ui.sel].role;
+      if (last && (!a || (a.type === 'block' && a.target == null))) return a ? ['Now tap a defender for him to block.', null] : [`For ${who}, tap *Block*, then tap a defender for him to block.`, '[data-a="preset"][data-v="block"]'];
+      if (!a) return [`Give ${who} a route. Tap one below, or drag from him on the field to draw your own.`, null];
       return nxt(last, 'QB') || ['', null];
     }
     if (p.playType !== 'pass') return ['Tap Lock in to run the play.', '[data-a="lock"]'];
     if (!p.reads.length) return ['Now the QB. Tap the receiver he should look at first.', null];
-    return ['He checks his reads in order and runs if no one is open. Add more, or tap Lock in. The football on the timeline sets when he throws.', '[data-a="lock"]'];
+    if (p.reads.length === 1) return ['He checks his reads in order and runs if no one is open. Tap another receiver for him to check second.', null];
+    if (!T2.pvOff) return ['Tap *Preview* to watch how everyone will move.', '[data-a="tlPlay"]'];
+    return ['Tap Lock in to run the play.', '[data-a="lock"]'];
   }
   if (ph === 'planDef') {
-    const P = ui.defPlan.players, a = P[ui.sel].assign, o = lrOrder(P, 0), last = o[o.length - 1] === ui.sel;
-    if (!a) return [`Give ${P[ui.sel].role} a job. Man covers a receiver, Zone guards an area, Blitz goes after the QB.`, null];
+    const P = ui.defPlan.players, a = P[ui.sel].assign, o = lrOrder(P, 0), last = o[o.length - 1] === ui.sel, who = P[ui.sel].role;
+    if (!a) return [`Give ${who} a job. *Man* covers a receiver, *Zone* guards an area, *Blitz* goes after the QB.`, null];
+    if (a.type === 'man' && !T2.manSeen) return [`${who} is covering ${ui.offPlan.players[a.target].role}. To cover someone else, tap that receiver on the field.`, null, ['tutMan', 'Got it']];
+    if (last && !T2.pvDef) return ['Want to see it first? Tap *Preview*. Tap Done when you are ready.', '[data-a="tlPlay"]'];
     return nxt(last, 'Done') || ['', null];
   }
   if (ph === 'play') return ['Watch the play.', null];
-  if (ph === 'result') return n === 1 ? ['Tap Replay to see it again. Next down puts you on defense.', '[data-a="next"]'] : ["That's one down each way. Tap Finish.", '[data-a="next"]'];
+  if (ph === 'result') {
+    if (T2.n === 2) return ['Tap Finish.', '[data-a="next"]'];
+    if (T2.r === 0) return ['Tap Replay to see it again.', '[data-a="replay"]', ['tutStep', 'Next']];
+    if (T2.r === 1) return ['You get four downs to reach the first-down line (the blue line) or score a touchdown in the end zone by the house.', null, ['tutStep', 'Next']];
+    return ["For this tutorial we'll skip the rest of the drive and put you on defense.", null, ['next', 'Go to defense']];
+  }
   return ['', null];
 }
 function startDown() {
@@ -1836,7 +1847,7 @@ const actions = {
     if (!ui.wipeArm) { ui.wipeArm = true; ui.wipeT = setTimeout(() => { ui.wipeArm = false; updateUI(); }, CONFIG.ui.confirmMs); return; }
     ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); ui.save = ui.rejoin = null;
   },
-  levels() { ui.phase = 'levels'; },
+  levels() { ui.phase = SET.tutDone ? 'levels' : 'tutAsk'; },      // the first Quick Play offers the tutorial before the difficulty
   zoom(v) { const S = CONFIG.cam.zoomStep; camSet({ z: ui.cam.z * (v > 0 ? S : 1 / S) }); },
   fit() { ui.camMan = false; },
   saveGo() {                         // Continue: pick the saved game up at the start of its next down
@@ -1851,9 +1862,11 @@ const actions = {
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
   nextPlayer() { nextPlayer(); },
   sound() { SET.sound = !SET.sound; saveSet(); },
-  quick(v) { ui.level = SET.level = v; saveSet(); if (!SET.tutDone) { ui.phase = 'tutAsk'; return; } startMatch('cpu'); },
+  quick(v) { ui.level = SET.level = v; saveSet(); startMatch('cpu'); },
   tutGo() { startTut(); },
-  tutSkip() { SET.tutDone = true; saveSet(); startMatch('cpu'); },
+  tutSkip() { SET.tutDone = true; saveSet(); ui.phase = 'levels'; },
+  tutStep() { ui.tut.r++; },
+  tutMan() { ui.tut.manSeen = true; },
   pvp() { ui.net = null; startMatch('pvp'); },
   how() { ui.phase = 'how'; },
   menu() { if (isNet()) NET.close(); ui.tut = null; ui.phase = 'title'; ui.paused = null; probeSaved(); },
@@ -1985,6 +1998,7 @@ const actions = {
   },
   // playback
   tlPlay() {
+    if (ui.tut) ui.tut[ui.phase === 'planDef' ? 'pvDef' : 'pvOff'] = true;
     if (ui.phase === 'result') return ui.pb.playing ? void (ui.pb.playing = false) : actions.replay();
     ui.pvPlay = !ui.pvPlay; if (ui.pvPlay && ui.scrub >= Math.min(CONFIG.sim.timelineMax, ui.preview.dur) - 0.05) ui.scrub = 0;
   },
@@ -2359,7 +2373,8 @@ function updateUI() {
     barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm', dis: ph === 'play' });
   }
   { const t = ui.tut && !ui.paused ? tutTip() : null, tip = $('tip');
-    setHTML(tip, t && t[0] ? T(t[0], { c: PAL.k }) : ''); tip.classList.toggle('show', !!(t && t[0])); ui.tutHi = t && t[1]; }
+    const words = t && t[0] ? t[0].split(/\s+/).map(w => /\*/.test(w) ? T(w.replace(/\*/g, ''), { c: '#4a2378', sh: '#4a2378' }) : T(w, { c: PAL.k })).join('') : '';      // *word* = bold
+    setHTML(tip, words && words + (t[2] ? btn(t[2][0], t[2][1], { cls: 'sm' }) : '')); tip.classList.toggle('show', !!words); ui.tutHi = t && t[1]; }
   setHTML($('pTop'), top); $('pTop').className = topCls; setHTML($('barL'), barL); setHTML($('barR'), barR); setHTML($('pAct'), act); $('barR').classList.toggle('wide', wide);
   $('tlWrap').classList.toggle('show', showTl);
   document.querySelectorAll('.tut').forEach(e => e.classList.remove('tut')); if (ui.tutHi) { const e = document.querySelector(ui.tutHi); if (e) e.classList.add('tut'); }
@@ -2395,7 +2410,7 @@ function updateUI() {
     '6. In the replay a ring marks each read: as wide as the room the QB saw. Red, he moved on. Gold, he threw. A red arrow is the defender who beat the throw.',
     `7. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
-  else if (ph === 'tutDone') setHTML(cvr, big("You're ready") + par(`Score ${CONFIG.rules.tdsToWin} touchdowns before the computer does. The full rules are under How to play.`, PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));
+  else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));
   cvr.classList.toggle('show', !!ui.paused || !!ui.settings || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph));
   if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
   $('title').classList.toggle('show', ph === 'title' && !ui.settings);
