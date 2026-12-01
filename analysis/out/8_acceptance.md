@@ -115,5 +115,5 @@ Across all 40 variations: offense 2-4 calls above 10%, defense 1-4, value 4.4-7.
 
 | Matchup | Drives | Touchdown | Turnover | Yards per play | Plays per drive |
 | --- | --- | --- | --- | --- | --- |
-| hard vs hard | 489 | 21% | 37% | 3.9 | 3.8 |
-| medium vs medium | 562 | 43% | 11% | 6.3 | 4.5 |
+| hard vs hard | 345 | 30% | 18% | 5.0 | 4.5 |
+| medium vs medium | 547 | 46% | 4% | 6.5 | 4.7 |

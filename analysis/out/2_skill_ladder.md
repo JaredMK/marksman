@@ -1,31 +1,31 @@
-## 2. Skill ladder: 60 games per pairing (first to 3 TDs, first possession alternates)
+## 2. Skill ladder: 40 games per pairing (first to 3 TDs, first possession alternates)
 
 ### Win rate of the row coach against the column coach
 
 |  | masher | playbook | heuristic | medium | hard |
 | --- | --- | --- | --- | --- | --- |
-| masher | - | 28% | 13% | 5% | 0% |
-| playbook | 72% | - | 32% | 3% | 0% |
-| heuristic | 87% | 68% | - | 2% | 2% |
-| medium | 95% | 97% | 98% | - | 5% |
-| hard | 100% | 100% | 98% | 95% | - |
+| masher | - | 15% | 0% | 3% | 0% |
+| playbook | 85% | - | 0% | 3% | 0% |
+| heuristic | 100% | 100% | - | 25% | 3% |
+| medium | 98% | 98% | 75% | - | 0% |
+| hard | 100% | 100% | 98% | 100% | - |
 
 ### Yards per play by the row coach's offense against the column coach's defense
 
 |  | masher | playbook | heuristic | medium | hard |
 | --- | --- | --- | --- | --- | --- |
-| masher | - | 5.1 | 6.0 | 4.6 | 3.3 |
-| playbook | 6.0 | - | 6.0 | 4.4 | 3.4 |
-| heuristic | 7.4 | 6.1 | - | 5.0 | 3.8 |
-| medium | 9.3 | 8.3 | 9.4 | - | 5.8 |
-| hard | 10.8 | 10.6 | 11.6 | 10.4 | - |
+| masher | - | 4.5 | 4.3 | 4.8 | 4.4 |
+| playbook | 6.3 | - | 4.5 | 4.4 | 3.9 |
+| heuristic | 8.6 | 6.9 | - | 5.8 | 5.1 |
+| medium | 9.7 | 7.5 | 7.1 | - | 4.7 |
+| hard | 11.6 | 9.7 | 10.4 | 8.2 | - |
 
 ### Share of the row coach's drives that end in a touchdown, against the column coach
 
 |  | masher | playbook | heuristic | medium | hard |
 | --- | --- | --- | --- | --- | --- |
-| masher | - | 36% | 39% | 26% | 15% |
-| playbook | 50% | - | 44% | 28% | 17% |
-| heuristic | 68% | 59% | - | 35% | 14% |
-| medium | 87% | 89% | 91% | - | 47% |
-| hard | 93% | 98% | 99% | 95% | - |
+| masher | - | 20% | 10% | 21% | 11% |
+| playbook | 41% | - | 10% | 11% | 6% |
+| heuristic | 71% | 52% | - | 38% | 14% |
+| medium | 74% | 64% | 55% | - | 13% |
+| hard | 86% | 86% | 93% | 73% | - |

@@ -1,5 +1,7 @@
 # Strategy rebuild, round 1: results
 
+> Superseded in part by round 1b: see `ROUND1B.md` for the current balance, counter matrix and acceptance numbers.
+
 This round implemented fixes 1, 2, 3 and 5 from `REPORT.md` (the baseline analysis). Numbers come from `8_acceptance.js` (all 100 formation pairings x 14 plays x 10 calls, 1st down at the 20), `6_formations.js` and `2_skill_ladder.js`. Baseline tables are in `out/baseline/`.
 
 ## What changed in the sim
