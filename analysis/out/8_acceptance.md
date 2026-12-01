@@ -90,26 +90,26 @@ Unchanged on this sample: offense 4 calls above 10%, defense 3, value 5.7.
 | --- | --- | --- |
 | qb.throwMargin | 3 / 4, 6.0 | 4 / 3, 5.4 |
 | qb.tightMargin | 4 / 3, 5.7 | 4 / 2, 5.7 |
-| qb.hotMargin | 3 / 4, 5.9 | 4 / 3, 5.4 |
+| qb.hotMargin | 3 / 2, 5.7 | 3 / 2, 5.7 |
 | pass.speed | 4 / 3, 4.9 | 2 / 3, 6.6 |
-| pass.holdOn | 3 / 4, 6.1 | 4 / 4, 5.4 |
-| pass.cleanMargin | 4 / 3, 4.9 | 2 / 3, 6.6 |
-| speed.def | 3 / 2, 7.2 | 3 / 4, 4.1 |
-| accel.def | 2 / 4, 5.7 | 4 / 2, 5.9 |
-| speed.carrierMult | 3 / 3, 6.8 | 5 / 4, 4.6 |
-| tackle.radius | 2 / 4, 5.8 | 4 / 3, 5.8 |
-| cover.zoneReact | 3 / 2, 6.7 | 4 / 3, 4.7 |
-| cover.manReact | 2 / 4, 5.8 | 4 / 3, 5.8 |
-| cover.manTurn | 3 / 2, 6.7 | 3 / 4, 5.2 |
-| cover.manCutLag | 2 / 4, 5.8 | 3 / 3, 5.8 |
-| cover.zoneSink | 3 / 3, 7.3 | 4 / 4, 5.1 |
-| cover.runReactZone | 3 / 4, 5.7 | 4 / 3, 5.9 |
-| cover.runReactMan | 3 / 3, 7.3 | 4 / 4, 5.1 |
-| rush.home | 4 / 4, 5.7 | 4 / 2, 5.9 |
-| block.holdBase | 3 / 3, 7.3 | 4 / 4, 5.1 |
-| block.protHold | 4 / 4, 5.7 | 4 / 2, 6.1 |
+| pass.holdOn | 4 / 3, 5.9 | 2 / 3, 5.6 |
+| pass.cleanMargin | 4 / 3, 5.7 | 4 / 3, 5.7 |
+| speed.def | 3 / 1, 7.1 | 4 / 4, 4.4 |
+| accel.def | 3 / 3, 6.8 | 4 / 4, 5.3 |
+| speed.carrierMult | 3 / 3, 5.3 | 3 / 3, 6.1 |
+| tackle.radius | 3 / 2, 5.8 | 4 / 4, 5.6 |
+| cover.zoneReact | 4 / 2, 5.7 | 3 / 3, 5.8 |
+| cover.manReact | 4 / 3, 5.7 | 3 / 2, 5.7 |
+| cover.manTurn | 3 / 4, 5.0 | 3 / 4, 6.2 |
+| cover.manCutLag | 4 / 4, 5.7 | 3 / 3, 5.7 |
+| cover.zoneSink | 3 / 3, 5.8 | 3 / 3, 5.6 |
+| cover.runReactZone | 3 / 2, 5.7 | 4 / 3, 5.8 |
+| cover.runReactMan | 3 / 2, 5.7 | 4 / 3, 5.7 |
+| rush.home | 3 / 3, 5.7 | 4 / 2, 5.7 |
+| block.holdBase | 4 / 3, 5.7 | 4 / 2, 5.7 |
+| block.protHold | 3 / 3, 5.8 | 3 / 3, 5.8 |
 
-Across all 40 variations: offense 2-5 calls above 10%, defense 2-4, value 4.1-7.3. **Collapsed to one call on a side: none.** Fewer than 3 on a side: 13 of 40.
+Across all 40 variations: offense 2-4 calls above 10%, defense 1-4, value 4.4-7.1. **Collapsed to one call on a side: speed.def x0.9 (outs 47%, qbDive 37%, deepShot 16% | cover3 89%, cover2 9%).** Fewer than 3 on a side: 13 of 40.
 
 ### 9. The trained AI against itself
 
