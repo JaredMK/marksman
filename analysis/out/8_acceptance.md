@@ -87,37 +87,37 @@ Moving the end of the first read's route sideways (9000 cases each):
 
 How the misread throws were beaten: a zone defender reading the QB broke on the throw 64%; the receiver's man closed while the ball was in the air 18%; the receiver's man jumped the route 14%; another defender came off his own man 3%. On those throws the QB saw his receiver open by 3.0 yd on average.
 
-### 8. Robustness: each key CONFIG value at -10% and +10% (36 formation pairings)
-Unchanged on this sample: offense 3 calls above 10%, defense 1, value 5.5.
+### 8. Robustness: each key CONFIG value at -10% and +10% (all 100 formation pairings)
+Unchanged: offense 3 calls above 10%, defense 3, value 5.9; pairings with a call a side could announce: 0. Each cell: calls above 10% for offense / defense on the pooled matrix, its value, then the number of pairings with an announceable call.
 
-| Value | -10%: calls off / def, value | +10%: calls off / def, value |
+| Value | -10%: calls off / def, value, announceable | +10%: calls off / def, value, announceable |
 | --- | --- | --- |
-| qb.throwMargin | 3 / 4, 6.0 | 2 / 2, 5.0 |
-| qb.tightMargin | 3 / 1, 5.5 | 3 / 1, 5.5 |
-| qb.hotMargin | 3 / 1, 5.5 | 3 / 1, 5.5 |
-| pass.speed | 3 / 2, 4.7 | 3 / 2, 7.3 |
-| pass.holdOn | 3 / 2, 5.8 | 3 / 1, 5.4 |
-| pass.cleanMargin | 3 / 1, 5.5 | 3 / 1, 5.5 |
-| speed.def | 2 / 2, 8.5 | 3 / 3, 4.5 |
-| accel.def | 3 / 2, 8.3 | 2 / 2, 4.7 |
-| speed.carrierMult | 3 / 2, 5.2 | 3 / 3, 6.1 |
-| tackle.radius | 3 / 2, 5.6 | 3 / 1, 5.3 |
-| cover.zoneReact | 3 / 2, 5.6 | 3 / 1, 5.5 |
-| cover.manReact | 3 / 1, 5.5 | 3 / 1, 5.5 |
-| cover.manTurn | 3 / 3, 4.5 | 4 / 3, 6.4 |
-| cover.manCutLag | 3 / 1, 5.5 | 3 / 1, 5.5 |
-| cover.zoneSink | 3 / 1, 5.5 | 3 / 3, 5.5 |
-| cover.runReactZone | 3 / 1, 5.5 | 3 / 1, 5.5 |
-| cover.runReactMan | 3 / 1, 5.5 | 4 / 2, 5.5 |
-| rush.home | 3 / 1, 5.5 | 3 / 1, 5.5 |
-| block.holdBase | 3 / 1, 5.4 | 3 / 1, 5.5 |
-| block.protHold | 3 / 1, 5.4 | 2 / 2, 5.8 |
+| qb.throwMargin | 2 / 3, 5.8, 2 | 3 / 3, 5.7, 4 |
+| qb.tightMargin | 3 / 3, 5.9, 0 | 3 / 3, 5.9, 0 |
+| qb.hotMargin | 3 / 3, 5.9, 1 | 3 / 3, 5.9, 0 |
+| pass.speed | 3 / 3, 5.2, 7 | 3 / 3, 7.9, 3 |
+| pass.holdOn | 3 / 3, 6.1, 1 | 3 / 3, 5.8, 1 |
+| pass.cleanMargin | 3 / 3, 5.9, 0 | 3 / 3, 5.9, 0 |
+| speed.def | 3 / 3, 7.6, 2 | 3 / 2, 4.4, 7 |
+| accel.def | 4 / 2, 7.0, 3 | 3 / 3, 5.3, 1 |
+| speed.carrierMult | 3 / 3, 5.6, 0 | 2 / 3, 6.4, 0 |
+| tackle.radius | 3 / 3, 6.0, 0 | 3 / 3, 5.8, 0 |
+| cover.zoneReact | 3 / 3, 5.9, 0 | 3 / 3, 6.0, 0 |
+| cover.manReact | 3 / 3, 5.9, 0 | 3 / 3, 5.9, 1 |
+| cover.manTurn | 4 / 3, 5.3, 1 | 2 / 3, 6.2, 2 |
+| cover.manCutLag | 3 / 3, 5.9, 0 | 3 / 3, 5.9, 0 |
+| cover.zoneSink | 3 / 2, 5.7, 0 | 3 / 4, 5.8, 0 |
+| cover.runReactZone | 3 / 3, 5.9, 0 | 3 / 3, 6.0, 0 |
+| cover.runReactMan | 3 / 3, 5.9, 0 | 3 / 3, 5.9, 0 |
+| rush.home | 3 / 3, 5.9, 0 | 3 / 3, 5.9, 1 |
+| block.holdBase | 3 / 3, 5.9, 0 | 3 / 3, 5.9, 0 |
+| block.protHold | 3 / 3, 5.9, 0 | 3 / 3, 6.0, 0 |
 
-Across all 40 variations: offense 2-4 calls above 10%, defense 1-4, value 4.5-8.5. **Collapsed to one call on a side: qb.tightMargin x0.9 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); qb.tightMargin x1.1 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); qb.hotMargin x0.9 (qbDive 50%, goCurl 26%, deepShot 23% | manFree 89%, cover2 10%); qb.hotMargin x1.1 (qbDive 51%, goCurl 25%, deepShot 24% | manFree 89%, cover2 10%); pass.holdOn x1.1 (qbDive 51%, goCurl 26%, deepShot 23% | manFree 89%, cover2 10%); pass.cleanMargin x0.9 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); pass.cleanMargin x1.1 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); tackle.radius x1.1 (qbDive 50%, goCurl 26%, deepShot 24% | manFree 89%, cover2 9%); cover.zoneReact x1.1 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); cover.manReact x0.9 (qbDive 51%, goCurl 25%, deepShot 24% | manFree 89%, cover2 10%); cover.manReact x1.1 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); cover.manCutLag x0.9 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); cover.manCutLag x1.1 (qbDive 51%, goCurl 26%, deepShot 23% | manFree 90%, cover2 8%); cover.zoneSink x0.9 (qbDive 50%, goCurl 26%, deepShot 24% | manFree 90%, cover2 10%); cover.runReactZone x0.9 (qbDive 54%, goCurl 26%, deepShot 21% | manFree 90%, cover2 9%); cover.runReactZone x1.1 (qbDive 49%, goCurl 26%, deepShot 25% | manFree 90%, cover2 8%); cover.runReactMan x0.9 (qbDive 51%, goCurl 26%, deepShot 23% | manFree 90%, cover2 9%); rush.home x0.9 (qbDive 50%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); rush.home x1.1 (qbDive 51%, goCurl 25%, deepShot 24% | manFree 89%, cover2 10%); block.holdBase x0.9 (qbDive 50%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); block.holdBase x1.1 (qbDive 51%, goCurl 26%, deepShot 24% | manFree 89%, cover2 10%); block.protHold x0.9 (goCurl 46%, qbDive 38%, deepShot 17% | manFree 92%, cover2 8%).** Fewer than 3 on a side: 34 of 40.
+Across all 40 variations: offense 2-4 calls above 10%, defense 2-4, value 4.4-7.9. **Collapsed to one call on a side: none.** Fewer than 3 on a side: 6 of 40. Pairings with an announceable call: 0-7 of 100 (25 of 40 variations have none); worst: pass.speed x0.9 7, speed.def x1.1 7, qb.throwMargin x1.1 4.
 
 ### 9. The trained AI against itself
 
 | Matchup | Drives | Touchdown | Turnover | Yards per play | Plays per drive |
 | --- | --- | --- | --- | --- | --- |
-| hard vs hard | 387 | 25% | 17% | 4.4 | 4.3 |
+| hard vs hard | 690 | 29% | 16% | 4.7 | 4.4 |
 | medium vs medium | 560 | 43% | 9% | 6.2 | 4.7 |
