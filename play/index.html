@@ -50,6 +50,7 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:
 /* tutorial: one tip at the top of the panel, and the thing to tap next blinks */
 #tip{display:none;padding:6px 8px;background:#e2d0ff;border:2px solid #000;box-shadow:inset 0 0 0 2px #7a52b8;line-height:1.5;text-align:left}
 #tip button{margin:4px 0 0;float:right}
+#tip .em{display:inline-block;background:#4a2378;padding:1px 2px;margin:0 1px;line-height:0}
 #tip.show{display:block}
 .tut{outline:3px solid var(--glow);outline-offset:2px;animation:tutp 1s steps(1) infinite}
 @keyframes tutp{50%{outline-color:transparent}}
@@ -1674,7 +1675,10 @@ function tutTip() {
   }
   if (ph === 'planDef') {
     const P = ui.defPlan.players, a = P[ui.sel].assign, o = lrOrder(P, 0), last = o[o.length - 1] === ui.sel, who = P[ui.sel].role;
+    const zoneNow = !T2.zoneSeen && !P.some(d => d.assign && d.assign.type === 'zone') && P.some(d => d.assign);      // the second defender to get a job is asked for a zone
+    if (!a && zoneNow) return [`For ${who}, tap *Zone*.`, '[data-a="dmode"][data-v="1"]'];
     if (!a) return [`Give ${who} a job. *Man* covers a receiver, *Zone* guards an area, *Blitz* goes after the QB.`, null];
+    if (a.type === 'zone' && !T2.zoneSeen) return ['He guards the circle. Drag the ring in the middle to move it, and the square on its edge to make it bigger or smaller.', null, ['tutZone', 'Got it']];
     if (a.type === 'man' && !T2.manSeen) return [`${who} is covering ${ui.offPlan.players[a.target].role}. To cover someone else, tap that receiver on the field.`, null, ['tutMan', 'Got it']];
     if (last && !T2.pvDef) return ['Want to see it first? Tap *Preview*. Tap Done when you are ready.', '[data-a="tlPlay"]'];
     return nxt(last, 'Done') || ['', null];
@@ -1867,6 +1871,7 @@ const actions = {
   tutSkip() { SET.tutDone = true; saveSet(); ui.phase = 'levels'; },
   tutStep() { ui.tut.r++; },
   tutMan() { ui.tut.manSeen = true; },
+  tutZone() { ui.tut.zoneSeen = true; },
   pvp() { ui.net = null; startMatch('pvp'); },
   how() { ui.phase = 'how'; },
   menu() { if (isNet()) NET.close(); ui.tut = null; ui.phase = 'title'; ui.paused = null; probeSaved(); },
@@ -2373,7 +2378,7 @@ function updateUI() {
     barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm', dis: ph === 'play' });
   }
   { const t = ui.tut && !ui.paused ? tutTip() : null, tip = $('tip');
-    const words = t && t[0] ? t[0].split(/\s+/).map(w => /\*/.test(w) ? T(w.replace(/\*/g, ''), { c: '#4a2378', sh: '#4a2378' }) : T(w, { c: PAL.k })).join('') : '';      // *word* = bold
+    const words = t && t[0] ? t[0].split(/\s+/).map(w => /\*/.test(w) ? `<span class="em">${T(w.replace(/\*/g, ''), { c: '#fff' })}</span>` : T(w, { c: PAL.k })).join('') : '';      // *word* = a key word, on a purple tag
     setHTML(tip, words && words + (t[2] ? btn(t[2][0], t[2][1], { cls: 'sm' }) : '')); tip.classList.toggle('show', !!words); ui.tutHi = t && t[1]; }
   setHTML($('pTop'), top); $('pTop').className = topCls; setHTML($('barL'), barL); setHTML($('barR'), barR); setHTML($('pAct'), act); $('barR').classList.toggle('wide', wide);
   $('tlWrap').classList.toggle('show', showTl);
