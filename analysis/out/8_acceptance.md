@@ -11,7 +11,7 @@
 | Mid pass | 5.9 / 0 / 0 / 0 | 6.3 / 3 / 1 / 0 | 6.1 / 0 / 1 / 0 | 10.2 / 4 / 0 / 0 | 38.2 / 81 / 0 / 0 |
 | Quick pass | 4.3 / 0 / 0 / 0 | 5.2 / 1 / 0 / 0 | 6.6 / 0 / 0 / 0 | 7.3 / 1 / 0 / 0 | 20.3 / 5 / 0 / 0 |
 | Handoff | 4.1 / 0 / 0 / 0 | 3.9 / 0 / 0 / 0 | 6.3 / 0 / 0 / 0 | 2.1 / 0 / 0 / 0 | 1.5 / 0 / 0 / 0 |
-| QB keep | 4.0 / 0 / 0 / 0 | 4.0 / 0 / 0 / 0 | 5.8 / 0 / 0 / 0 | 2.1 / 0 / 0 / 0 | -0.1 / 0 / 0 / 0 |
+| QB keep | 4.2 / 0 / 0 / 0 | 4.3 / 0 / 0 / 0 | 6.1 / 0 / 0 / 0 | 2.3 / 0 / 0 / 0 | 0.0 / 0 / 0 / 0 |
 
 Adjusted yards (interception = -15) for every play against every call:
 
@@ -29,14 +29,14 @@ Adjusted yards (interception = -15) for every play against every call:
 | dive | 3.7 | 2.3 | 2.0 | 1.6 | 7.2 | 3.8 | 2.2 | 8.5 | 3.3 | 1.4 |
 | sweep | 6.5 | 5.9 | 3.5 | 2.1 | 4.7 | 5.1 | 1.8 | 7.6 | 4.2 | 1.6 |
 | draw | 4.1 | 2.4 | 2.1 | 1.8 | 7.0 | 4.0 | 2.1 | 8.4 | 4.2 | 1.4 |
-| qbDive | 4.8 | 2.0 | 2.4 | 1.6 | 8.2 | 5.3 | 2.7 | 8.2 | 5.3 | 1.6 |
-| qbSweep | 6.7 | 2.6 | 3.8 | 0.4 | 3.6 | 4.1 | 1.8 | 5.5 | 2.7 | -1.7 |
+| qbDive | 4.9 | 2.1 | 2.6 | 1.7 | 8.5 | 5.3 | 3.0 | 8.6 | 5.5 | 1.6 |
+| qbSweep | 6.8 | 2.8 | 4.1 | 0.6 | 3.8 | 4.4 | 2.1 | 5.8 | 3.0 | -1.6 |
 
 ### 3. Equilibrium (on adjusted yards)
-- Offense: goCurl 44%, qbDive 32%, deepShot 16%, sweep 8% — **3 calls above 10%**
-- Defense: manFree 52%, cover2 24%, zoneBlitz 12%, cover3 12% — **4 calls above 10%**
-- Value: 5.4 adjusted yards per play
-- Strictly dominated archetypes (another is at least 0.25 yd better in every column): offense QB keep; defense none
+- Offense: goCurl 43%, qbDive 32%, deepShot 16%, sweep 9% — **3 calls above 10%**
+- Defense: manFree 55%, cover2 19%, cover3 16%, zoneBlitz 10% — **4 calls above 10%**
+- Value: 5.5 adjusted yards per play
+- Strictly dominated archetypes (another is at least 0.25 yd better in every column): offense none; defense none
 - Strictly dominated single calls: offense none; defense none
 
 ### 4. Runs
@@ -45,10 +45,10 @@ Adjusted yards (interception = -15) for every play against every call:
 | dive | 3.7 | 2.3 | 2.0 | 1.6 | 7.2 | 3.8 | 2.2 | 8.5 | 3.3 | 1.4 |
 | sweep | 6.5 | 5.9 | 3.5 | 2.1 | 4.7 | 5.1 | 1.8 | 7.6 | 4.2 | 1.6 |
 | draw | 4.1 | 2.4 | 2.1 | 1.8 | 7.0 | 4.0 | 2.1 | 8.4 | 4.2 | 1.4 |
-| qbDive | 4.8 | 2.0 | 2.4 | 1.6 | 8.2 | 5.3 | 2.7 | 8.2 | 5.3 | 1.6 |
-| qbSweep | 6.7 | 2.6 | 3.8 | 0.4 | 3.6 | 4.1 | 1.8 | 5.5 | 2.7 | -1.7 |
+| qbDive | 4.9 | 2.1 | 2.6 | 1.7 | 8.5 | 5.3 | 3.0 | 8.6 | 5.5 | 1.6 |
+| qbSweep | 6.8 | 2.8 | 4.1 | 0.6 | 3.8 | 4.4 | 2.1 | 5.8 | 3.0 | -1.6 |
 
-38% of all run matchups gain 5 or more; best archetype cells: handoff 6.3, QB keep 5.8 yd/play.
+40% of all run matchups gain 5 or more; best archetype cells: handoff 6.3, QB keep 6.1 yd/play.
 
 ### 5. Blocks, decoys, protection
 - **Whom the lead blocker takes** (5 options, 750 handoffs): best minus worst = median 0.0 yd, mean 1.7, 90th percentile 5.0.
