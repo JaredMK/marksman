@@ -18,7 +18,7 @@ function work(job) {
           dp = A.planDefense(Object.assign({ level: 'hard', form: df, offForm: op.form, mem: job.memory ? mem : null, names: L.DN, offNames: L.ON }, base)); }
         else { dp = A.defPlan(L.defIdx(job.call), df, of.pts, los, L.DN); op = A.planOffense(Object.assign({ level: 'hard', form: of, defForm: df, mem: job.memory ? mem : null, names: L.ON, defNames: L.DN }, base)); }
         const run = B.runPlay(op, dp, los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: L.OT, defTeam: L.DT }), s = L.score(run.result, los, down);
-        A.observe(mem, 'off', A.classifyOff(op, run, los)); A.observe(mem, 'def', A.classifyDef(dp, los));
+        A.observe(mem, 'off', op, { los, down, run }); A.observe(mem, 'def', dp, { los, down });
         buckets[k < 4 ? 0 : k < 10 ? 1 : 2].push(s.value); if (k >= 10) { const c = job.side === 'off' ? dp.call : op.call; calls[c] = (calls[c] || 0) + 1; }
       } }
     return { job, buckets: buckets.map(b => ({ n: b.length, sum: b.reduce((x, y) => x + y, 0) })), calls };

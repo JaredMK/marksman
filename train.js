@@ -85,7 +85,7 @@ function playGame(B, levels, rng, first) {
     const dp = A.planDefense(Object.assign({ level: levels[d], form: df, offForm: of, mem: mem[d] }, base));
     const op = A.planOffense(Object.assign({ level: levels[o], form: of, defForm: df, mem: mem[o] }, base));
     const run = B.runPlay(op, dp, los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: base.offTeam, defTeam: base.defTeam });
-    A.observe(mem[d], 'off', A.classifyOff(op, run, los)); A.observe(mem[o], 'def', A.classifyDef(dp, los));
+    A.observe(mem[d], 'off', op, { los, down, run }); A.observe(mem[o], 'def', dp, { los, down });
     B.applyResult(run.result); downs++;
   }
   return { winner: g.winner, downs };

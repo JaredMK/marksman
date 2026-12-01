@@ -32,7 +32,7 @@ function playGame(names, rng, first) {
     const dp = co[d].defense(Object.assign({ form: df, offForm: of, mem: mem[d], names: B.teamNames(g.teams[d]), offNames: B.teamNames(g.teams[o]) }, base));
     const op = co[o].offense(Object.assign({ form: of, defForm: df, mem: mem[o], names: B.teamNames(g.teams[o]), defNames: B.teamNames(g.teams[d]) }, base));
     const run = B.runPlay(op, dp, los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: base.offTeam, defTeam: base.defTeam }), s = L.score(run.result, los, down);
-    A.observe(mem[d], 'off', A.classifyOff(op, run, los)); A.observe(mem[o], 'def', A.classifyDef(dp, los));
+    A.observe(mem[d], 'off', op, { los, down, run }); A.observe(mem[o], 'def', dp, { los, down });
     st[o].plays++; st[o].yards += s.yards; if (s.td) st[o].tds++; if (s.int) st[o].tos++;
     B.applyResult(run.result); downs++; st[o].last = g.offense === o ? 'cont' : 'over'; if (g.offense !== o) drive = -1;
   }
