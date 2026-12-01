@@ -15,7 +15,7 @@ const KEYS = ['qb.throwMargin', 'qb.tightMargin', 'qb.hotMargin', 'pass.speed', 
 function robust({ key, mult }) {       // one CONFIG value nudged; every play against every call in all 100 formation pairings, pooled and pairing by pairing
   const path = key.split('.'), last = path[path.length - 1]; let o = C; for (const p of path.slice(0, -1)) o = o[p]; const was = o[last]; o[last] = was * mult;
   const M = {}, { lp } = require('./lp.js'), DP = A.DEF_PLAYS.map(p => p.id); let ann = 0, n = 0, co = Infinity, cd = Infinity;
-  for (const of of B.OFF_FORMS) for (const df of B.DEF_FORMS) { const X = [];
+  for (const oF of B.OFF_FORMS) for (const dF of B.DEF_FORMS) { const X = [], of = L.offForm(oF.name), df = L.defForm(dF.name);
     A.OFF_PLAYS.forEach((pl, oi) => { const op = A.offPlan(oi, of, df.pts, L.LOS, L.ON); if (!op) return; const row = [];
       A.DEF_PLAYS.forEach((dl, di) => { const c = (M[pl.id] = M[pl.id] || {})[dl.id] = M[pl.id][dl.id] || { n: 0, ay: 0 }, y = adj(L.score(L.run(op, A.defPlan(di, df, of.pts, L.LOS, L.DN), 1).result)); c.n++; c.ay += y; row.push(y); }); X.push(row); });
     const v = lp(X).value, a = v - Math.max(...X.map(r => Math.min(...r))), b = Math.min(...DP.map((_, j) => Math.max(...X.map(r => r[j])))) - v;       // what announcing its call costs each side in this pairing
