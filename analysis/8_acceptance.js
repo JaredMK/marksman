@@ -7,7 +7,7 @@
 const L = require('./lib.js'), { B, A, C, f1 } = L;
 const OARCH = { 'Deep pass': ['deepShot', 'maxProtect'], 'Mid pass': ['curlFlat', 'goCurl'], 'Quick pass': ['slants', 'slantFlat', 'flat', 'outs', 'mesh'], 'Handoff': ['dive', 'sweep', 'draw'], 'QB keep': ['qbDive', 'qbSweep'] };
 const DARCH = { 'Man': ['manFree', 'manSpy'], 'Zone': ['under'], 'Deep shell': ['cover2', 'cover3', 'prevent'], 'Blitz': ['manBlitz', 'zoneBlitz', 'blitz2'], 'All-out blitz': ['allBlitz'] };
-const adj = s => s.int ? -C.field.startYard + 5 : s.yards;                  // adjusted yards: an interception costs 15 (the yards a drive is roughly worth); a TD counts the yards to the goal line
+const adj = s => s.int ? -15 : s.yards;                  // adjusted yards: an interception costs 15 (the yards a drive is roughly worth); a TD counts the yards to the goal line
 const sig = r => JSON.stringify([r.result, r.events.map(e => [e.type, Math.round(e.t * 1000)])]);
 const clone = o => JSON.parse(JSON.stringify(o));
 const KEYS = ['qb.throwMargin', 'qb.tightMargin', 'qb.hotMargin', 'pass.speed', 'pass.holdOn', 'pass.cleanMargin', 'speed.def', 'accel.def', 'speed.carrierMult', 'tackle.radius',
@@ -54,11 +54,17 @@ exports.work = (job) => {
       }); }); }
   return out;
 };
-function solve(rows, cols, val) {      // zero-sum equilibrium by multiplicative weights
-  let p = rows.map(() => 1 / rows.length), q = cols.map(() => 1 / cols.length), ps = rows.map(() => 0), qs = cols.map(() => 0); const T = 40000, eta = 2;
-  for (let t = 0; t < T; t++) { const u = rows.map(r => cols.reduce((a, c, j) => a + q[j] * val(r, c), 0)), w = cols.map(c => rows.reduce((a, r, i) => a + p[i] * val(r, c), 0));
-    p = p.map((x, i) => x * Math.exp(eta * u[i])); q = q.map((x, j) => x * Math.exp(-eta * w[j])); const sp = p.reduce((a, b) => a + b), sq = q.reduce((a, b) => a + b); p = p.map(x => x / sp); q = q.map(x => x / sq); p.forEach((x, i) => ps[i] += x / T); q.forEach((x, j) => qs[j] += x / T); }
-  return { p: ps, q: qs, value: rows.reduce((a, r, i) => a + ps[i] * cols.reduce((b, c, j) => b + qs[j] * val(r, c), 0), 0) };
+function solve(rows, cols, val) {      // zero-sum equilibrium by regret matching+ (alternating updates, linear averaging); stops once neither side can gain 0.01 yd by deviating
+  const M = rows.map(r => cols.map(c => val(r, c))), n = rows.length, m = cols.length, R = new Array(n).fill(0), S = new Array(m).fill(0), ps = new Array(n).fill(0), qs = new Array(m).fill(0);
+  let p = R.map(() => 1 / n), q = S.map(() => 1 / m), tot = 0, gap = 9, P = p, Q = q, value = 0;
+  const norm = r => { const s = r.reduce((a, b) => a + b, 0); return r.map(x => s > 0 ? x / s : 1 / r.length); };
+  for (let t = 1; t <= 60000 && gap > 0.01; t++) {
+    const u = M.map(r => r.reduce((a, v, j) => a + q[j] * v, 0)), eu = u.reduce((a, v, i) => a + p[i] * v, 0); for (let i = 0; i < n; i++) R[i] = Math.max(0, R[i] + u[i] - eu); p = norm(R);
+    const w = cols.map((_, j) => M.reduce((a, r, i) => a + p[i] * r[j], 0)), ev = w.reduce((a, v, j) => a + q[j] * v, 0); for (let j = 0; j < m; j++) S[j] = Math.max(0, S[j] + ev - w[j]); q = norm(S);
+    for (let i = 0; i < n; i++) ps[i] += t * p[i]; for (let j = 0; j < m; j++) qs[j] += t * q[j]; tot += t;
+    if (t % 500 === 0) { P = ps.map(x => x / tot); Q = qs.map(x => x / tot); const hi = Math.max(...M.map(r => r.reduce((a, v, j) => a + Q[j] * v, 0))), lo = Math.min(...cols.map((_, j) => M.reduce((a, r, i) => a + P[i] * r[j], 0))); gap = hi - lo; value = (hi + lo) / 2; }
+  }
+  return { p: P, q: Q, value, gap };   // gap: what the better-off side could still gain by deviating (the solver's error)
 }
 exports.solve = solve; exports.OARCH = OARCH; exports.DARCH = DARCH;
 if (require.main === module) (async () => {

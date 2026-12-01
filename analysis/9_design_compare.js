@@ -174,7 +174,7 @@ if (require.main === module) (async () => {
   const row = (name, t) => [name, pc(t.o2, t.n), pc(t.o3, t.n), pc(t.d2, t.n), pc(t.d3, t.n), pc(t.both2, t.n), pc(t.dom, t.n)];
 
   if (rob) {                            // the chosen design again with each key value at -10% and +10%
-    const KEYS = ['speed.def', 'pass.speed', 'pass.holdOn', 'qb.throwMargin', 'cover.zoneReact', 'cover.manTurn'], ofs = SUB_O.slice(0, 3), dfs = SUB_D.slice(0, 3), out = [];
+    const KEYS = ['speed.def', 'pass.speed', 'pass.holdOn', 'cover.zoneReact'], ofs = SUB_O.slice(0, 3), dfs = SUB_D.slice(0, 3), out = [];
     for (const cfg of [null].concat(...KEYS.map(key => [0.9, 1.1].map(mult => ({ key, mult }))))) {
       const base = tag(await runJobs(pairs(ofs, dfs, 'base', cfg), Wk), ofs, dfs), a = tally(designA(base), s => [live(s.p), live(s.q)]); let t, v;
       if (rob === 'B') { const b = designB(base, await audJobs(ofs, dfs, base, Wk, cfg), 3, 3); t = tally(base.map((_, k) => k), k => finalPlans(b.S.both, b.G, Math.floor(k / 3), k % 3).map(live)); v = b.S.both.value; }
@@ -207,6 +207,7 @@ if (require.main === module) (async () => {
   const tA = tally(dA, s => [live(s.p), live(s.q)]), tB0 = tally(idx, fp(dB.S.none)), tB = tally(idx, fp(dB.S.both)), tCd = tally(dC, x => [live(x.def.p), live(x.def.q)]), tCo = tally(dC, x => [live(x.off.p), live(x.off.q)]), tC = tally(dC, x => [live(x.both.p), live(x.both.q)]);
   md += `### 2. The three designs, ${nO} x ${nD} formation sample (${nO * nD} pairings / reveals)\n\nShare of pairings (A, C) or reveals (B). A "call" is what the other side has to guess at the snap: the play (A), the play plus the job change (B), the play plus the shift (C).\n\n`;
   md += L.table(['Design', 'Offense 2+ live', 'Offense 3+', 'Defense 2+ live', 'Defense 3+', 'Both sides 2+', 'One live call for either side'], [row('A baseline', tA), row('B blind, no audible', tB0), row('B blind + audible', tB), row('C defense shift only', tCd), row('C offense motion only', tCo), row('C shift + motion', tC)]) + '\n\n';
+  md += `What it costs a side per play to have its call known in advance: A offense ${f1(mean(dA.map(s => s.value - s.floor)), 2)} yd, defense ${f1(mean(dA.map(s => s.ceil - s.value)), 2)}; C (shift + motion) offense ${f1(mean(dC.map(x => x.both.value - x.both.floor)), 2)}, defense ${f1(mean(dC.map(x => x.both.ceil - x.both.value)), 2)}.\n\n`;
   const vA = mean(dA.map(s => s.value)), SB = dB.S, see = (S, side) => { let v = 0; for (let fo = 0; fo < nO; fo++) for (let fd = 0; fd < nD; fd++) { const T = dB.G[fo][fd].T; if (side === 'o') for (let c = 0; c < NC; c++) v += S.pd[fd][c] * Math.max(...T.map(t => t[0][c][0])); else T.forEach((t, r) => v += S.po[fo][r] * Math.min(...t[0].map(x => x[0]))); } return v / (nO * nD); };
   const seeA = side => mean(dA.map(s => side === 'o' ? s.q.reduce((a, q, c) => a + q * Math.max(...s.rows.map(i => s.M[i][c])), 0) : s.p.reduce((a, p, r) => a + p * Math.min(...s.M[s.rows[r]]), 0)));
   md += `### 3. What the adjustment is worth (adjusted yards per play, offense's point of view)\n\n` + L.table(['Design', 'Nobody adjusts', 'Only offense adjusts', 'Only defense adjusts', 'Both adjust', 'Offense gain', 'Defense gain', 'For scale: seeing the other call outright'],
