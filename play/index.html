@@ -47,6 +47,11 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:
 @keyframes ready{50%{background:var(--w);border-color:var(--w)}}
 #panel{padding:5px 6px calc(6px + env(safe-area-inset-bottom));background:var(--panel);border-top:2px solid #000;display:flex;flex-direction:column;gap:5px}
 #pTop{display:flex;flex-direction:column;gap:5px}
+/* tutorial: one tip at the top of the panel, and the thing to tap next blinks */
+#tip{display:none;padding:6px 8px;background:var(--glow);border:2px solid #000;line-height:1.5;text-align:left}
+#tip.show{display:block}
+.tut{outline:3px solid var(--glow);outline-offset:2px;animation:tutp 1s steps(1) infinite}
+@keyframes tutp{50%{outline-color:transparent}}
 #pTop:empty{display:none}
 .row{display:flex;gap:4px;align-items:stretch}
 button{flex:1;min-width:0;min-height:40px;border:2px solid var(--dim);border-radius:0;background:var(--btn);padding:2px;touch-action:manipulation;box-shadow:2px 2px 0 #000;line-height:1;font:inherit}
@@ -138,6 +143,7 @@ button img.px{margin:2px 4px}
       <div id="vc"><div class="row"><button data-a="zoom" data-v="-1" aria-label="Zoom out"></button><button data-a="zoom" data-v="1" aria-label="Zoom in"></button></div><button id="vcFit" data-a="fit" aria-label="Fit field"></button></div></div>
     <div id="cap" aria-live="polite"></div>
     <div id="panel">
+      <div id="tip"></div>
       <div id="pTop"></div>
       <div id="pBar" class="row">
         <div id="barL"></div>
@@ -1641,6 +1647,37 @@ function startMatch(mode) {
   TRACK.start();
   startDown();
 }
+// tutorial: a practice game on Easy, one down on offense, then one on defense, with a tip for each step. Not saved, not tracked.
+function startTut() {
+  newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' } }); SAVE.clear(SAVE.K.game); ui.save = null;
+  ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.tut = { n: 1 };
+  startDown();
+}
+function tutTip() {                    // [tip, what to blink] for wherever the player is
+  const ph = ui.phase, n = ui.tut.n, nxt = (last, lbl) => SET.autoNext ? null : [`Tap ${last ? lbl : 'Next player'}.`, '[data-a="nextPlayer"]'];
+  if (ph === 'formOff') return ["You're on offense. Pick a formation, then tap Lock formation.", '[data-a="lockForm"]'];
+  if (ph === 'formDef') return ["Now you're on defense. Pick a formation, then tap Lock formation.", '[data-a="lockForm"]'];
+  if (ph === 'planOff') {
+    const p = ui.offPlan, P = p.players;
+    if (ui.step === 'routes') {
+      const a = P[ui.sel].assign, o = lrOrder(P, 1), last = o[o.length - 1] === ui.sel;
+      if (!a) return [`Give ${P[ui.sel].role} a route. Tap one below, or drag from him on the field to draw your own.`, null];
+      if (a.type === 'block' && a.target == null) return ["He'll block whoever rushes nearest. Tap a defender to pick one yourself.", '[data-a="nextPlayer"]'];
+      return nxt(last, 'QB') || ['', null];
+    }
+    if (p.playType !== 'pass') return ['Tap Lock in to run the play.', '[data-a="lock"]'];
+    if (!p.reads.length) return ['Now the QB. Tap the receiver he should look at first.', null];
+    return ['He checks his reads in order and runs if no one is open. Add more, or tap Lock in. The football on the timeline sets when he throws.', '[data-a="lock"]'];
+  }
+  if (ph === 'planDef') {
+    const P = ui.defPlan.players, a = P[ui.sel].assign, o = lrOrder(P, 0), last = o[o.length - 1] === ui.sel;
+    if (!a) return [`Give ${P[ui.sel].role} a job. Man covers a receiver, Zone guards an area, Blitz goes after the QB.`, null];
+    return nxt(last, 'Done') || ['', null];
+  }
+  if (ph === 'play') return ['Watch the play.', null];
+  if (ph === 'result') return n === 1 ? ['Tap Replay to see it again. Next down puts you on defense.', '[data-a="next"]'] : ["That's one down each way. Tap Finish.", '[data-a="next"]'];
+  return ['', null];
+}
 function startDown() {
   ui.camMan = false;
   const los = ui.los = game.los, o = game.offense;
@@ -1682,6 +1719,7 @@ function showRun() {                   // both sides: present a play that has al
 }
 function finishPlay() { const pre = { los: ui.los, down: game.down, offense: game.offense }; ui.result = applyResult(ui.run.result); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
+  if (ui.tut) return;                  // tutorial downs are never saved
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
   if (game.winner != null) { SAVE.clear(SAVE.K.game); ui.save = null; return; }
   ui.save = SAVE.write(SAVE.K.game, { mode: game.mode, gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: { score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu } });
@@ -1814,17 +1852,19 @@ const actions = {
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
   nextPlayer() { nextPlayer(); },
   sound() { SET.sound = !SET.sound; saveSet(); },
-  quick(v) { ui.level = SET.level = v; saveSet(); startMatch('cpu'); },
+  quick(v) { ui.level = SET.level = v; saveSet(); if (!SET.tutDone) { ui.phase = 'tutAsk'; return; } startMatch('cpu'); },
+  tutGo() { startTut(); },
+  tutSkip() { SET.tutDone = true; saveSet(); startMatch('cpu'); },
   pvp() { ui.net = null; startMatch('pvp'); },
   how() { ui.phase = 'how'; },
-  menu() { if (isNet()) NET.close(); ui.phase = 'title'; ui.paused = null; probeSaved(); },
+  menu() { if (isNet()) NET.close(); ui.tut = null; ui.phase = 'title'; ui.paused = null; probeSaved(); },
   again() { startMatch(game.mode); },
   pause() { if (ui.paused !== 'lost') ui.paused = isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
   restart() { const live = ui.phase === 'play'; ui.paused = null; ui.pb = { t: 0, o: 0, playing: true, live, hold: 0, didHold: live }; if (live) SFX.play('snap'); },
   quit() { ui.paused = 'confirm'; },
   quitNo() { ui.paused = isNet() ? null : 'menu'; },
-  quitYes() { TRACK.end(false); if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
+  quitYes() { ui.tut = null; TRACK.end(false); if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
   // play a friend
   friend() { ui.phase = 'net'; ui.net = { view: 'menu' }; },
   netHost() {
@@ -1951,6 +1991,10 @@ const actions = {
   },
   replay() { ui.pb = { t: 0, o: 0, playing: true, live: false, hold: 0, didHold: false }; },
   next() {
+    if (ui.tut) {                    // tutorial: after the offense down, the same field with the computer on offense; after that, done
+      if (ui.tut.n === 1) { ui.tut.n = 2; Object.assign(game, { offense: 1, down: 1, los: CONFIG.field.startYard }); return startDown(); }
+      ui.tut = null; SET.tutDone = true; saveSet(); newGame(); ui.run = ui.pb = null; ui.phase = 'tutDone'; return;
+    }
     if (game.winner != null) { ui.phase = 'over'; ui.rematch = false; return; }
     if (!isNet()) return startDown();
     waitFor('next');
@@ -2311,10 +2355,13 @@ function updateUI() {
     showTl = true; act = planBar(missing().length);
   } else if (ph === 'play' || ph === 'result') {
     showTl = true;
-    barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm', dis: ph === 'play' });
+    barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm', dis: ph === 'play' });
   }
+  { const t = ui.tut && !ui.paused ? tutTip() : null, tip = $('tip');
+    setHTML(tip, t && t[0] ? T(t[0], { c: PAL.k }) : ''); tip.classList.toggle('show', !!(t && t[0])); ui.tutHi = t && t[1]; }
   setHTML($('pTop'), top); $('pTop').className = topCls; setHTML($('barL'), barL); setHTML($('barR'), barR); setHTML($('pAct'), act); $('barR').classList.toggle('wide', wide);
   $('tlWrap').classList.toggle('show', showTl);
+  document.querySelectorAll('.tut').forEach(e => e.classList.remove('tut')); if (ui.tutHi) { const e = document.querySelector(ui.tutHi); if (e) e.classList.add('tut'); }
   $('panel').style.display = top || barL || barR ? '' : 'none';
   $('cap').classList.toggle('steps', !!steps);
   setHTML($('cap'), steps || capHTML());
@@ -2333,7 +2380,7 @@ function updateUI() {
     : N.view === 'invite' ? big("You're invited") + code(N.code) + par('Tap to join the game.', PAL.dim) + btn('netJoin', 'Join game', { cls: 'go' }) + btn('netMenu', 'Menu')
     : N.view === 'joining' ? big('Joining') + code(N.code) + par(N.msg, PAL.dim) + btn('netCancel', 'Cancel')
     : big('No luck') + par(N.msg, PAL.dim) + btn(N.code ? 'netJoinView' : 'netHost', 'Try again', { cls: 'go' }) + btn('netMenu', 'Back to menu'));
-  else if (ui.paused === 'confirm') setHTML(cvr, big('Quit this game?') + par(ui.save ? 'You can continue it from the main menu.' : 'Nothing is saved until the first play is over.', PAL.dim) + btn('quitYes', 'Yes, quit to menu') + btn('quitNo', 'No, go back', { cls: 'go' }));
+  else if (ui.paused === 'confirm') setHTML(cvr, big(ui.tut ? 'Leave the tutorial?' : 'Quit this game?') + par(ui.tut ? 'You can start it again from How to play.' : ui.save ? 'You can continue it from the main menu.' : 'Nothing is saved until the first play is over.', PAL.dim) + btn('quitYes', 'Yes, quit to menu') + btn('quitNo', 'No, go back', { cls: 'go' }));
   else if (ui.paused) setHTML(cvr, big('Paused') + btn('resume', 'Resume', { cls: 'go' }) + (inPlay() ? btn('restart', 'Restart play') : '') + gear('Settings') + btn('quit', 'Quit to menu'));
   else if (ph === 'levels') setHTML(cvr, big('Quick play') + ['easy', 'medium', 'hard'].map(l => btn('quick', l, { v: l, cls: ui.level === l ? 'go' : '' })).join('') + btn('menu', 'Back'));
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }));
@@ -2341,12 +2388,14 @@ function updateUI() {
   else if (ph === 'how') setHTML(cvr, big('How to play') + `<div class="how">${[
     '1. Pick a formation. Both lineups are revealed before anyone draws a play.',
     '2. Routes: give each teammate a route or a block. Drag from a player to draw your own.',
-    '3. QB: pass, hand off or keep. For a pass, tap up to three receivers in the order he should look; if none is open, he runs. Drag the Throw marker to set when. Later lets deep routes develop, but the rush gets closer.',
+    '3. QB: pass, hand off or keep. For a pass, tap up to three receivers in the order he should look; if none is open, he runs. Drag the football on the timeline to set when he throws. Later lets deep routes develop, but the rush gets closer.',
     '4. Defense: tap an attacker to cover him, drag on grass for a zone, drag from a defender to blitz.',
     '5. The camera follows the play. Drag open grass (or use two fingers) to look around, pinch or +/- to zoom, Fit field to reset.',
     '6. In the replay a ring marks each read: as wide as the room the QB saw. Red, he moved on. Gold, he threw. A red arrow is the defender who beat the throw.',
-    `7. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('menu', 'Back', { cls: 'go' }));
-  cvr.classList.toggle('show', !!ui.paused || !!ui.settings || ['cover', 'over', 'how', 'levels', 'net', 'netmsg'].includes(ph));
+    `7. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
+  else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
+  else if (ph === 'tutDone') setHTML(cvr, big("You're ready") + par(`Score ${CONFIG.rules.tdsToWin} touchdowns before the computer does. The full rules are under How to play.`, PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));
+  cvr.classList.toggle('show', !!ui.paused || !!ui.settings || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph));
   if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
   $('title').classList.toggle('show', ph === 'title' && !ui.settings);
   if (ph === 'title') {
@@ -2616,7 +2665,7 @@ function applyOutro(all, f, O, t) {
 }
 function draw(now) {
   const ph = curPh();
-  if (!bg || ['title', 'cover', 'over', 'how', 'levels', 'net', 'netmsg'].includes(ph)) return;
+  if (!bg || ['title', 'cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph)) return;
   const z = view.z = ui.cam.z, zoomed = z !== 1, w = zoomed ? Math.ceil(view.w / z) : view.w, h = zoomed ? Math.ceil(view.h / z) : view.h;      // the window, in yard pixels
   view.camX = zoomed ? Math.round(view.ox + ui.cam.x * view.s - view.w / z / 2) : 0; view.camPx = Math.round((view.yMax - ui.cam.y) * view.s - view.h / z / 2);
   if (zoomed) { if (!wc || wc.width < w || wc.height < h) wc = mkCanvas(Math.max(w, wc ? wc.width : 0), Math.max(h, wc ? wc.height : 0)); ctx = wc.getContext('2d'); } else ctx = mctx;
