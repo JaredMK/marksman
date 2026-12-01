@@ -1,5 +1,7 @@
 # Strategy rebuild, round 1b: results
 
+> **Corrected after the fact.** The equilibrium solver used for this report had a numerical bug (see `DESIGN_COMPARE.md`). The equilibrium row, the robustness row and "What missed" items 3 and 4 below now show the numbers from the fixed solver. Item 4 as first written ("96 of 100 pairings have a single best call") was wrong and is withdrawn. Nothing else in the report depended on the solver.
+
 Round 1 (`ROUND1.md`) left the offense too strong and the defense able to win only by denying throws. This round fixes that root cause and rebalances. Numbers come from `8_acceptance.js --robust --ai` (all 100 formation pairings x 14 plays x 10 calls, 1st down at the drive start) and `2_skill_ladder.js`. Full tables are in `out/`.
 
 ## What changed
@@ -52,9 +54,9 @@ Against what was asked:
 | Trained AI vs itself: TD on 35-50% of drives | Medium 46% (547 drives). Hard 30% (345 drives; 34-35% on two smaller samples) | Medium yes; **hard just under** |
 | Interceptions and breakups come from misreads | 1,388 of 9,000 pass plays. 96% were throws the QB saw as open (by 3.1 yd on average) and a defender's plan beat; 2% forced, 2% hurried | Yes |
 | ...by which plans | Zone defender reading the QB and breaking on the throw 66%; his man closing in flight 18%; his man jumping the route 14%; help from another defender 3% | |
-| 3+ calls per side above 10% | Offense 3: goCurl 44%, qbDive 29%, deepShot 18% (sweep 9%). Defense 3: manFree 53%, cover3 21%, cover2 19% (zoneBlitz 8%) | Yes (not 4) |
+| 3+ calls per side above 10% | Offense 3: goCurl 45%, qbDive 32%, deepShot 17% (sweep 6%). Defense 4: manFree 55%, cover2 19%, cover3 15%, zoneBlitz 12% | Yes |
 | No archetype strictly dominated | None, either side. No single call dominated either (round 1 had qbSweep) | Yes |
-| Robust to +/-10% on 20 key values | 39 of 40 variations keep 2+ calls a side. **One collapses**: defenders 10% slower leaves cover 3 at 89%. 13 of 40 have fewer than 3 on a side | **Partly** |
+| Robust to +/-10% on 20 key values | 39 of 40 variations keep 2+ calls a side. **One collapses**: defenders 10% slower leaves cover 3 at 89%. 3 of 40 have fewer than 3 on a side | **Mostly** |
 | Round 1: runs sustain a drive in good matchups | See run row | Yes |
 | Round 1: blocker count never raises sacks | Sack rate with 0 / 1 / 2 blockers: 39% / 17% / 9% overall; 0 / 1 / 1% against man | Yes |
 | Round 1: block target and decoy show leverage | Target: mean 1.7 yd, 90th pct 5.0, median 0.0. Decoy: mean absolute change 1.2 yd | Partly, as before |
@@ -86,11 +88,11 @@ If you would rather keep the 20, set `startYard` back and retrain; expect about 
 
 1. **Hard AI vs itself is just under the band** (30% on the largest sample). It also ends 18% of drives with an interception. Many of those are deep throws on late downs with a long way to go, where an interception costs the same as an incompletion.
 2. **Underneath zones give up 5.2 to quick passes, not 3-4.** A zone defender plays on top of the deepest receiver in his zone, so anything caught in front of him is a completion for the depth of the route. A closing rule I tried made no difference because the zone holds its depth.
-3. **Robustness is partial.** One of 40 variations collapses, and a third drop below three calls on a side. The middle of the matrix is still flat enough that a 10% change in one value reshuffles which calls carry the mix.
-4. **The mix exists across formations, not within one snap.** This is the most important finding for the next round. Once both formations are on the field, 96 of the 100 pairings have a single best call for at least one side, and none has three live calls on both sides. The 3-and-3 equilibrium above is an average over pairings. In a real game the guessing is in the formation pick and in reading tendencies. With nothing random in the sim, a known formation pairing is close to a solved puzzle.
+3. **One robustness collapse.** Defenders 10% slower leaves cover 3 as the only defensive answer. Otherwise 37 of 40 variations keep three calls on both sides.
+4. *Withdrawn.* This item claimed that 96 of 100 formation pairings have a single best call once formations are known. That came from the solver bug. The fixed solver finds a call a side could announce in advance in 5 of 100 pairings; in the other 95 both sides have to mix, and being read costs about 1.9 yards a play.
 5. **Block target still matters in under half of handoffs** (median 0.0), as in round 1.
 6. **Runs still do not beat man through clear-outs** (handoff 4.1). The AI's sweep (6.5) and QB sweep (6.8) do beat man-free, and the QB spy answers both.
 
 ## Suggested next step
 
-Item 4 argues for the audible and hidden-information work next, ahead of more balance passes: something the defense cannot see at the snap (a late shift, a disguised coverage, an audible from a short list) is what turns a known pairing back into a guess. I would also recheck the 3-4 yard target for underneath zones then, since disguise changes what "guessing right" means.
+The misses that stand are balance problems: items 1, 2 and 3. `DESIGN_COMPARE.md` covers whether a blind-planning or pre-snap-shift layer is worth adding; with the corrected solver the answer is not yet.

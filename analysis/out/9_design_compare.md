@@ -44,6 +44,8 @@ Share of pairings (A, C) or reveals (B). A "call" is what the other side has to 
 | C offense motion only | 97% | 67% | 97% | 81% | 94% | 6% |
 | C shift + motion | 100% | 83% | 97% | 83% | 97% | 3% |
 
+What it costs a side per play to have its call known in advance: A offense 2.06 yd, defense 1.75; C (shift + motion) offense 4.20, defense 3.22.
+
 ### 3. What the adjustment is worth (adjusted yards per play, offense's point of view)
 
 | Design | Nobody adjusts | Only offense adjusts | Only defense adjusts | Both adjust | Offense gain | Defense gain | For scale: seeing the other call outright |

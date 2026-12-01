@@ -23,8 +23,8 @@ Adjusted yards (interception = -15) for every play against every call:
 | outs | 3.4 | 6.5 | 7.1 | 13.0 | 4.7 | 6.7 | 8.6 | 7.6 | 6.0 | 30.5 |
 | mesh | 4.1 | 4.6 | 5.0 | 9.6 | 5.8 | 7.0 | 6.0 | 7.6 | 3.4 | 23.9 |
 | curlFlat | 3.5 | 0.6 | 8.7 | 15.1 | 4.9 | 6.8 | 6.4 | 5.4 | 4.9 | 41.5 |
-| goCurl | 4.9 | 14.7 | 8.1 | 17.4 | 5.2 | 7.0 | 6.6 | 6.4 | 7.8 | 42.6 |
-| deepShot | 7.5 | 13.7 | 8.6 | -0.6 | 1.9 | 2.4 | 8.4 | 5.3 | 24.3 | 2.4 |
+| goCurl | 4.9 | 14.7 | 8.1 | 17.4 | 5.1 | 7.0 | 6.6 | 6.4 | 7.7 | 42.6 |
+| deepShot | 7.4 | 13.7 | 8.6 | -0.6 | 0.8 | 1.7 | 8.2 | 3.9 | 24.3 | 2.4 |
 | maxProtect | -0.7 | 5.8 | -0.5 | 9.3 | 1.0 | 2.3 | -0.7 | 4.4 | 19.4 | 5.1 |
 | dive | 3.7 | 2.3 | 2.0 | 1.6 | 7.2 | 3.8 | 2.2 | 8.5 | 3.3 | 1.4 |
 | sweep | 6.5 | 5.9 | 3.5 | 2.1 | 4.7 | 5.1 | 1.8 | 7.6 | 4.2 | 1.6 |
@@ -33,9 +33,9 @@ Adjusted yards (interception = -15) for every play against every call:
 | qbSweep | 6.8 | 2.8 | 4.1 | 0.6 | 3.8 | 4.4 | 2.1 | 5.8 | 3.0 | -1.6 |
 
 ### 3. Equilibrium (on adjusted yards)
-- Offense: goCurl 44%, qbDive 29%, deepShot 18%, sweep 9% — **3 calls above 10%**
-- Defense: manFree 53%, cover3 21%, cover2 19%, zoneBlitz 8% — **3 calls above 10%**
-- Value: 5.5 adjusted yards per play
+- Offense: goCurl 45%, qbDive 32%, deepShot 17%, sweep 6% — **3 calls above 10%**
+- Defense: manFree 55%, cover2 19%, cover3 15%, zoneBlitz 12% — **4 calls above 10%**
+- Value: 5.4 adjusted yards per play
 - Strictly dominated archetypes (another is at least 0.25 yd better in every column): offense none; defense none
 - Strictly dominated single calls: offense none; defense none
 
@@ -84,36 +84,29 @@ Moving the end of the first read's route sideways (9000 cases each):
 How the misread throws were beaten: a zone defender reading the QB broke on the throw 66%; the receiver's man closed while the ball was in the air 18%; the receiver's man jumped the route 14%; another defender came off his own man 3%. On those throws the QB saw his receiver open by 3.1 yd on average.
 
 ### 8. Robustness: each key CONFIG value at -10% and +10% (36 formation pairings)
-Unchanged on this sample: offense 4 calls above 10%, defense 3, value 5.7.
+Unchanged on this sample: offense 3 calls above 10%, defense 4, value 5.7.
 
 | Value | -10%: calls off / def, value | +10%: calls off / def, value |
 | --- | --- | --- |
-| qb.throwMargin | 3 / 4, 6.0 | 4 / 3, 5.4 |
-| qb.tightMargin | 4 / 3, 5.7 | 4 / 2, 5.7 |
-| qb.hotMargin | 3 / 2, 5.7 | 3 / 2, 5.7 |
-| pass.speed | 4 / 3, 4.9 | 2 / 3, 6.6 |
-| pass.holdOn | 4 / 3, 5.9 | 2 / 3, 5.6 |
-| pass.cleanMargin | 4 / 3, 5.7 | 4 / 3, 5.7 |
-| speed.def | 3 / 1, 7.1 | 4 / 4, 4.4 |
-| accel.def | 3 / 3, 6.8 | 4 / 4, 5.3 |
-| speed.carrierMult | 3 / 3, 5.3 | 3 / 3, 6.1 |
-| tackle.radius | 3 / 2, 5.8 | 4 / 4, 5.6 |
-| cover.zoneReact | 4 / 2, 5.7 | 3 / 3, 5.8 |
-| cover.manReact | 4 / 3, 5.7 | 3 / 2, 5.7 |
-| cover.manTurn | 3 / 4, 5.0 | 3 / 4, 6.2 |
-| cover.manCutLag | 4 / 4, 5.7 | 3 / 3, 5.7 |
-| cover.zoneSink | 3 / 3, 5.8 | 3 / 3, 5.6 |
-| cover.runReactZone | 3 / 2, 5.7 | 4 / 3, 5.8 |
-| cover.runReactMan | 3 / 2, 5.7 | 4 / 3, 5.7 |
-| rush.home | 3 / 3, 5.7 | 4 / 2, 5.7 |
-| block.holdBase | 4 / 3, 5.7 | 4 / 2, 5.7 |
-| block.protHold | 3 / 3, 5.8 | 3 / 3, 5.8 |
+| qb.throwMargin | 3 / 4, 5.9 | 2 / 3, 5.4 |
+| qb.tightMargin | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| qb.hotMargin | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| pass.speed | 4 / 3, 4.8 | 3 / 3, 6.6 |
+| pass.holdOn | 3 / 3, 5.8 | 3 / 4, 5.6 |
+| pass.cleanMargin | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| speed.def | 3 / 1, 7.1 | 3 / 4, 4.4 |
+| accel.def | 3 / 3, 6.7 | 3 / 4, 5.3 |
+| speed.carrierMult | 3 / 3, 5.3 | 5 / 4, 6.1 |
+| tackle.radius | 3 / 3, 5.8 | 3 / 4, 5.6 |
+| cover.zoneReact | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| cover.manReact | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| cover.manTurn | 3 / 4, 5.0 | 3 / 4, 6.1 |
+| cover.manCutLag | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| cover.zoneSink | 3 / 4, 5.8 | 3 / 3, 5.5 |
+| cover.runReactZone | 3 / 2, 5.6 | 3 / 4, 5.8 |
+| cover.runReactMan | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| rush.home | 3 / 4, 5.7 | 3 / 3, 5.7 |
+| block.holdBase | 3 / 4, 5.7 | 3 / 4, 5.7 |
+| block.protHold | 3 / 4, 5.8 | 3 / 4, 5.8 |
 
-Across all 40 variations: offense 2-4 calls above 10%, defense 1-4, value 4.4-7.1. **Collapsed to one call on a side: speed.def x0.9 (outs 47%, qbDive 37%, deepShot 16% | cover3 89%, cover2 9%).** Fewer than 3 on a side: 13 of 40.
-
-### 9. The trained AI against itself
-
-| Matchup | Drives | Touchdown | Turnover | Yards per play | Plays per drive |
-| --- | --- | --- | --- | --- | --- |
-| hard vs hard | 345 | 30% | 18% | 5.0 | 4.5 |
-| medium vs medium | 547 | 46% | 4% | 6.5 | 4.7 |
+Across all 40 variations: offense 2-5 calls above 10%, defense 1-4, value 4.4-7.1. **Collapsed to one call on a side: speed.def x0.9 (outs 44%, qbDive 41%, deepShot 15% | cover3 89%, cover2 9%).** Fewer than 3 on a side: 3 of 40.
