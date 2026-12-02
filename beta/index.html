@@ -302,7 +302,8 @@ const CONFIG = {
     stick: 1.0, stickT: 0.15, chase: 4.5,          // a blocker keeps his man unless another is this much closer (yards / seconds); chase: a pursuer this close behind the runner is a threat too
   },
   tackle:  { radius: 1.3, missStun: 0.7, fall: 1.0,   // a carrier at full speed upfield falls forward this far when he is brought down
-             offBalance: 0.7, breakEdge: 0 },      // a defender who shed a block within the last offBalance seconds misses his first tackle if the carrier's accel stat (plus breakEdge) is at least his tackling stat; once per carrier per play
+             offBalance: 0.7, breakEdge: 0,
+             powerEdge: 25, powerSlow: 0.9, powerStun: 0.15 },      // power (from the blocking stat): a carrier this many points stronger than the tackler's tackling breaks his first tackle, and is slowed this long doing it      // a defender who shed a block within the last offBalance seconds misses his first tackle if the carrier's accel stat (plus breakEdge) is at least his tackling stat; once per carrier per play
   carrier: { look: 4.5, lanes: 9, fan: 2.3, blocked: 2.2, roomCap: 5, turnCost: 0.55, stick: 0.25, pathFan: 0.5,
              outUpMin: 0.1, outUpMax: 1.1, outNear: 3, outFar: 8 },   // Stop the clock: yards upfield per yard toward the sideline, from outUpMin with a free defender within outNear to outUpMax with none inside outFar   // running to daylight: test `lanes` headings across `fan` radians, `look` yards ahead; a blocked defender counts as `blocked` times farther away
   zone:    { min: 2.5, max: 10, def: 5 },
@@ -337,7 +338,7 @@ const CONFIG = {
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
   stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, react: 0.3, blocking: 0.3, tackling: 0.5,   // how much a 50-point stat edge moves things (catching: yards of catch margin)
-           hands: 0.4, close: 0.06, reach: 0.55, grip: 0.4 },   // hands: yards less separation the QB needs to see before throwing to a good catcher; close: a cover man's speed breaking on the ball; reach: tackle radius; grip: how far off a blocker can lock on
+           hands: 0.4, close: 0.06, reach: 0.55, grip: 0.4, power: 0.15 },      // power: how much closer a tackler has to get to a strong ball carrier   // hands: yards less separation the QB needs to see before throwing to a good catcher; close: a cover man's speed breaking on the ball; reach: tackle radius; grip: how far off a blocker can lock on
   // tournament players: six stats from 1 to 5, the same total for everyone. 3 is the neutral average (exactly a player with no stats). step: internal points per stat point
   players: { budget: 14, min: 1, max: 5, step: 25, scale: { speed: 0.4, accel: 0.4, arm: 0.85, throwAcc: 0.85, catching: 2.5, blocking: 2, coverage: 0.7, close: 0.7 } },      // scale: per internal stat, to tune one stat's weight without touching the others
   // the draft: teams x rounds players, a fresh pool of `teams` each round. w: what each job is worth in a team's rating; v: one player judged alone (Medium and Easy drafters)
@@ -1094,10 +1095,12 @@ function checkTackle(s) {
   const C = CONFIG, b = s.ball; if (b.state !== 'held' || s.preview) return;
   const c = b.holder;
   for (const d of s.def) {
-    if (d.stun > 0 || d.eng || (d.tklCool || 0) > s.t || dist(d, c) > C.tackle.radius * statMul(d.pl, 'reach')) continue;
+    if (d.stun > 0 || d.eng || (d.tklCool || 0) > s.t || dist(d, c) > C.tackle.radius * statMul(d.pl, 'reach') / statMul(c.pl, 'power')) continue;      // a strong carrier has to be wrapped up from closer in
     const pocket = s.playType === 'pass' && !s.thrown && !s.scramble && c === s.qb && c.y < s.los;      // a sack is being caught in the pocket; a QB who has tucked it and run is just a ball carrier
     // a defender still off balance from shedding a block misses if the carrier is at least as shifty as he is sure: once per carrier, no roll
     if (!pocket && !c.broke && (d.offBal || 0) > s.t && statOf(c, 'accel') + C.tackle.breakEdge >= statOf(d, 'tackling')) { c.broke = true; d.stun = C.tackle.missStun; d.tklCool = s.t + 1; c.slow = 0.25; ev(s, 'brokenTackle', { by: d.i, who: c.i, x: c.x, y: c.y }); continue; }
+    // power: a carrier a full notch stronger than the tackler is sure runs through the first tackle (once per carrier, like the one above; never in the pocket)
+    if (!pocket && !c.broke && statOf(c, 'power') > 50 && statOf(c, 'power') >= statOf(d, 'tackling') + C.tackle.powerEdge) { c.broke = true; d.stun = C.tackle.powerStun; d.tklCool = s.t + C.tackle.powerStun + 0.15; c.slow = C.tackle.powerSlow; ev(s, 'brokenTackle', { by: d.i, who: c.i, x: c.x, y: c.y, power: true }); continue; }
     ev(s, pocket ? 'sack' : 'tackle', { by: d.i, who: c.i });
     return endPlay(s, { type: pocket ? 'sack' : 'tackle', y: c.y + (pocket ? 0 : C.tackle.fall * clamp(c.vy / c.max, 0, 1)), who: c.i, byI: d.i, early: pocket && s.t < s.hold ? s.hold : undefined });
   }
@@ -1285,7 +1288,7 @@ const SQUADS = [['pie', 'PIE', '#f0a040', '#e8742a', '#e0a82e'], ['gravy', 'GRAV
 const shirt = (look, sq) => { const S = SQUADS[sq], dk = S.color.replace(/[0-9a-f]{2}/gi, h => Math.round(parseInt(h, 16) * 0.78).toString(16).padStart(2, '0')); return Object.assign({}, look, { sw: S.color, swD: dk, trim: S.beanie, num: '#2a1810' }); };
 // a drafted player as the sim sees him: his six stats (plus any turkey legs, +1 each, never past max) spread onto the sim's own numbers. 3 lands on 50, the neutral average
 const statPts = (v, k) => 50 + (v - 3) * CONFIG.players.step * (CONFIG.players.scale[k] != null ? CONFIG.players.scale[k] : 1);
-const SIMSTAT = { speed: ['speed', 'accel'], throwing: ['arm', 'throwAcc'], catching: ['catching', 'hands'], blocking: ['blocking', 'grip'], coverage: ['coverage', 'close'], tackling: ['tackling', 'reach'] };
+const SIMSTAT = { speed: ['speed', 'accel'], throwing: ['arm', 'throwAcc'], catching: ['catching', 'hands'], blocking: ['blocking', 'grip', 'power'], coverage: ['coverage', 'close'], tackling: ['tackling', 'reach'] };
 function simPlayer(p, legs) {
   const s = {}, stats = {}; for (const k of STATS) { s[k] = clamp(p.stats[k] + ((legs && legs[k]) | 0), CONFIG.players.min, CONFIG.players.max); for (const q of SIMSTAT[k]) stats[q] = statPts(s[k], q); }
   return { id: p.id, num: p.num, name: '#' + p.num, full: p.name, nick: p.nick, s, stats, look: p.look, line: p.line, portrait: null, quirks: [] };
@@ -2258,7 +2261,7 @@ const legsText = L => { const by = {}; for (const [id, k] of L) (by[id] = by[id]
 const nameShow = () => T(nameOk(ui.tName == null ? 'YOUR CREW' : ui.tName) || ' ', { s: 3, c: '#8fe0ff' }) + '<span class="cur"></span>';      // the team name in the game's own font, with a blinking cursor
 const SCOL = { speed: '#8fe0ff', throwing: '#ffb060', catching: '#8fd0a0', blocking: '#d8a070', coverage: '#c8a0ff', tackling: '#ff8a7a' };      // each stat's colour: its chip, its row of pips on the draft stage
 const SDESC = { speed: 'How fast they run. Gets receivers open and runners to the edge.', throwing: 'Arm strength and accuracy. Deep balls get there; hurried throws stay on target.',
-  catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Holding off defenders. Buys the QB time and opens running lanes.',
+  catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Strength. Holds off defenders, and runs through tackles with the ball.',
   coverage: 'Sticking with receivers. Breaks up passes and picks them off.', tackling: 'Bringing them down. Fewer broken tackles, fewer yards after contact.' };
 const shirtOf = (id, i) => Object.assign({}, PLAYER[id], { look: shirt(PLAYER[id].look, ui.tour.teams[i].sq) });
 const draftOrder = t => { const pool = TOUR.onClock(t) < 0 ? [] : TOUR.pool(t), S = ui.tSort; return S ? pool.slice().sort((a, b) => PLAYER[b].stats[S] - PLAYER[a].stats[S] || DRAFT.worth(PLAYER[b]) - DRAFT.worth(PLAYER[a])) : pool; };
@@ -2401,6 +2404,7 @@ function credit(run) {
   if (th && c && v0 >= 8) add('o', 0, 'throwing', `{N} fired it to ${O(c.who)}`);
   if (!th && v0 >= 5 && kb) add('o', kb.b, 'blocking', `{N} held the block on ${D(kb.d)}`);
   if (!th && v0 >= 5 && r.who >= 0) add('o', r.who, 'speed', '{N} beat them to the edge');
+  { const bt = E.find(e => e.type === 'brokenTackle' && e.power); if (bt && v0 >= 4) add('o', bt.who, 'blocking', `{N} ran right through ${D(bt.by)}`); }
   for (const q of cands) {
     const team = (q.side === 'o' ? oT : dT).slice(), pl = team[q.i], st = Object.assign({}, pl.stats); for (const s of SIMSTAT[q.k]) st[s] = statPts(3, s); team[q.i] = Object.assign({}, pl, { stats: st });
     const alt = runPlay(ui.offPlan, ui.defPlan, los, { lite: true, offTeam: q.side === 'o' ? team : oT, defTeam: q.side === 'd' ? team : dT }).result, d = val(alt) - v0;
