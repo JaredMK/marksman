@@ -1747,7 +1747,7 @@ function tutTip() {
     const p = ui.offPlan, P = p.players;
     if (ui.step === 'routes') {
       const a = P[ui.sel].assign, o = lrOrder(P, 1), last = o[o.length - 1] === ui.sel, who = P[ui.sel].role;
-      if (last && !a) return [`For ${who}, tap *Block*. He protects the QB; pick someone else under Protect to guard him instead.`, '[data-a="preset"][data-v="block"]'];
+      if (last && !a) return [`For ${who}, tap *Block*. He protects the QB. To protect someone else, tap them under Protect.`, '[data-a="preset"][data-v="block"]'];
       if (!a) return [`Give ${who} a route. Tap one below, or drag from him on the field to draw your own.`, null];
       return nxt(last, 'QB') || ['', null];
     }
@@ -2503,12 +2503,13 @@ function updateUI() {
   else if (ph === 'over') setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
   else if (ph === 'how') setHTML(cvr, big('How to play') + `<div class="how">${[
     '1. Pick a formation. Both lineups are revealed before anyone draws a play.',
-    '2. Routes: give each teammate a route or a block. Drag from a player to draw your own.',
+    '2. Routes: give each teammate a route or a block. Drag from a player to draw your own. A blocker protects the QB, or whoever you pick under Protect, and blocks for him once he has the ball.',
     '3. QB: pass, hand off or keep. For a pass, tap up to three receivers in the order he should look; if none is open, he runs. Drag the football on the timeline to set when he throws. Later lets deep routes develop, but the rush gets closer.',
     '4. Defense: tap an attacker to cover him, drag on grass for a zone, drag from a defender to blitz.',
     '5. The camera follows the play. Drag open grass (or use two fingers) to look around, pinch or +/- to zoom, Fit field to reset.',
     '6. In the replay a ring marks each read: as wide as the room the QB saw. Red, he moved on. Gold, he threw. A red arrow is the defender who beat the throw.',
-    `7. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
+    `7. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins, unless you pick Dinner bell: then most touchdowns at 4:00 wins, a tie goes to sudden death.`,
+    '8. Against the clock, it stops on an incompletion, out of bounds, a score or a turnover. Turn on Get out of bounds for a runner to stop it, and each side has one bathroom break (the roll button) to save the time between plays.'].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
   else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));
   cvr.classList.toggle('show', !!ui.paused || !!ui.settings || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph));
