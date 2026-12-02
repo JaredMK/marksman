@@ -41,13 +41,15 @@ function extremes() {
   return { best: D.lineup(best), worst: D.lineup(worst) };
 }
 /* ---------- tourney: draft, feed, single elimination; every team coached the same ---------- */
-const LEGS = 2;      // turkey legs each team gets after the draft in these runs (the tournament's own rules come later)
+const LEGS = 2;      // ladder runs: turkey legs each team gets after the draft
+const LEGW = 3, SHUT = 1;      // tourney runs, as the Turkey Bowl's defaults: legs for every win (not the final), more for a shutout
 function tourneyJob({ n, seed, coach, drafters }) {
   const rng = B.rngMake(seed), out = [];
   for (let t = 0; t < n; t++) {
-    const lv = drafters.slice().sort(() => rng() - 0.5), squads = D.run(lv, rng), legs = squads.map((s, i) => D.feed(lv[i] === 'random' ? 'easy' : lv[i], s, null, LEGS, rng));
-    const games = []; let alive = squads.map((_, i) => i).sort(() => rng() - 0.5);
-    while (alive.length > 1) { const nx = []; for (let k = 0; k < alive.length; k += 2) { const x = alive[k], y = alive[k + 1], r = game([{ level: coach }, { level: coach }], [squads[x], squads[y]], rng, (rng() < 0.5) | 0, [legs[x], legs[y]]), wn = r.winner === 0 ? x : y; games.push([x, y, wn]); nx.push(wn); } alive = nx; }
+    const lv = drafters.slice().sort(() => rng() - 0.5), squads = D.run(lv, rng), legs = squads.map(() => ({})), fl = i => lv[i] === 'random' ? 'easy' : lv[i];
+    const games = [], o = squads.map((_, i) => i).sort((a, b) => D.rating(squads[b]) - D.rating(squads[a]) || a - b); let alive = [0, 7, 3, 4, 1, 6, 2, 5].map(k => o[k]);      // seeded 1 v 8 by draft rating, as in the game
+    while (alive.length > 1) { const nx = []; for (let k = 0; k < alive.length; k += 2) { const x = alive[k], y = alive[k + 1], r = game([{ level: coach }, { level: coach }], [squads[x], squads[y]], rng, (rng() < 0.5) | 0, [legs[x], legs[y]]), wn = r.winner === 0 ? x : y; games.push([x, y, wn]); nx.push(wn);
+      if (alive.length > 2) legs[wn] = D.feed(fl(wn), squads[wn], legs[wn], LEGW + (Math.min(...r.score) === 0 ? SHUT : 0), rng); } alive = nx; }
     out.push({ squads, lv, legs, games, champ: alive[0] });
   }
   return out;
@@ -111,7 +113,7 @@ if (require.main === module) (async () => {
       const last = t.games[t.games.length - 1]; for (const i of [last[0], last[1]]) t.squads[i].forEach(id => P[id].finals++); }
     const rows = B.PLAYERS.map(p => ({ p, wr: P[p.id].w / P[p.id].g, ti: P[p.id].titles / n, g: P[p.id].g })).sort((a, b) => b.ti - a.ti), se = Math.sqrt(0.125 * 0.875 / n);
     const top = rows[0], maxWr = rows.slice().sort((a, b) => b.wr - a.wr)[0], minWr = rows.slice().sort((a, b) => a.wr - b.wr)[0];
-    L.out('12_tourney.md', `## 12c. ${n} drafts and tournaments\n\nEight teams, four rounds with a fresh pool of eight each (snake order), ${LEGS} turkey legs a team, single elimination, the Medium AI coaching every team. Drafters per tournament: two Hard, three Medium, two Easy, one random, in random seats. By chance alone a player wins ${pc(0.125)} of tournaments and 50% of games; with ${n} tournaments the noise on a title share is about +/-${(200 * se).toFixed(0)} points.\n\n` +
+    L.out('12_tourney.md', `## 12c. ${n} drafts and tournaments\n\nEight teams, four rounds with a fresh pool of eight each (snake order), seeded by draft rating, single elimination, ${LEGW} turkey legs per win (${SHUT} more for a shutout), the Medium AI coaching every team. Drafters per tournament: two Hard, three Medium, two Easy, one random, in random seats. By chance alone a player wins ${pc(0.125)} of tournaments and 50% of games; with ${n} tournaments the noise on a title share is about +/-${(200 * se).toFixed(0)} points.\n\n` +
       `**No silver bullet.** Most titles: ${top.p.name} on ${pc(top.ti)} of winning teams. Best game record: ${maxWr.p.name} ${pc(maxWr.wr)}; worst: ${minWr.p.name} ${pc(minWr.wr)}. Players above 25% of titles: ${rows.filter(r => r.ti > 0.25).length}; above 60% of games: ${rows.filter(r => r.wr > 0.6).length}.\n\n` +
       L.table(['Player', 'Stats (' + ST.map(k => k.slice(0, 2)).join(' ') + ')', 'Games won', 'On the winning team'], rows.map(r => [`${r.p.name} "${r.p.nick}"`, ST.map(k => r.p.stats[k]).join(' '), pc(r.wr), pc(r.ti)])) +
       `\n\n### Which builds win\n\n` + L.table(['Build', 'Share of teams', 'Share of titles', 'Games won'], Object.entries(BU).sort((a, b) => b[1].teams - a[1].teams).map(([b, u]) => [b, pc(u.teams / (8 * n)), pc(u.titles / n), pc(u.w / u.g)])) +

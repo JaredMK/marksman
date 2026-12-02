@@ -239,10 +239,12 @@ const RULESPEC = [
   ['tdsToWin', 'Touchdowns to win', 1, 7, 3], ['clockMin', 'Game clock (minutes)', 3, 20, 15], ['runoff', 'Runoff between plays (seconds)', 0, 40, 35],
   ['startYard', 'Start yard line', 5, 30, 15], ['downs', 'Downs per set', 3, 5, 4], ['breaks', 'Bathroom breaks per team', 0, 3, 1],
   ['twoWarn', 'Two-minute warning', 'bool', null, 1], ['win', 'Default win condition', 'win', null, 'score'],
+  ['tourWin', 'Turkey Bowl: win condition', 'win', null, 'either'], ['tourTds', 'Turkey Bowl: touchdowns to win', 1, 7, 3], ['tourClock', 'Turkey Bowl: game clock (minutes)', 3, 20, 15],
+  ['tourLegs', 'Turkey Bowl: turkey legs per win', 0, 5, 3], ['tourShutout', 'Turkey Bowl: extra legs for a shutout', 0, 3, 1],
 ];
 const WINL = { score: 'First to N touchdowns', timer: 'Dinner bell (timer)', either: 'Whichever comes first' };
 async function rulesTab(v) {
-  v.innerHTML = '<p class="muted">Rules the game reads when a game starts. Players already in a game keep the rules they began with; online, the host\'s rules are used by both.</p><div id="rl"></div>';
+  v.innerHTML = '<p class="muted">Turkey Bowl rules are read when a tournament starts and kept for all its games. Rules the game reads when a game starts. Players already in a game keep the rules they began with; online, the host\'s rules are used by both.</p><div id="rl"></div>';
   const { data, error } = await SB.from('game_config').select('profile,settings,version,updated_at');
   if (error) { $('rl').innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
   const rows = { live: null, beta: null }; (data || []).forEach(r => rows[r.profile] = r);
