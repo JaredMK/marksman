@@ -1416,7 +1416,7 @@ const PAL = { k: '#2a1810', w: '#fff6d8', dim: '#cfc09a', glow: '#ffd76a', red: 
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
 const LEVELS = ['easy', 'medium', 'hard'];
-const SET_DEF = { slowmo: true, sound: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4 };      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next)      // win: null = whatever the live rules say (3 touchdowns unless changed)
+const SET_DEF = { slowmo: true, sound: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4 };      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {}
   if (!(o.ver >= 2)) { delete o.autoNext; o.ver = 2; }      // settings v2: "Next button" became the default, once, for everyone
   if (!(o.ver >= 3)) { delete o.win; o.ver = 3; }           // v3: the win condition is only a player's choice if they made one
@@ -2196,10 +2196,10 @@ const actions = {
   // menus, pause, settings
   settings() { ui.settings = true; ui.wiped = false; },
   settingsX() { ui.settings = false; ui.wipeArm = false; },
-  wipe() {                           // Reset saved data: tap twice. Clears the saved game, the saved room and the playbook; settings stay (they only start fresh on a new install)
+  wipe() {                           // Reset saved data: tap twice. Clears the saved game, the saved room, the playbook and the unlocked levels; settings stay (they only start fresh on a new install)
     clearTimeout(ui.wipeT);
     if (!ui.wipeArm) { ui.wipeArm = true; ui.wipeT = setTimeout(() => { ui.wipeArm = false; updateUI(); }, CONFIG.ui.confirmMs); return; }
-    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); ui.save = ui.rejoin = null;
+    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); SET.unlocked = 1; SET.level = ui.level = 'easy'; saveSet(); ui.save = ui.rejoin = null;      // progress goes too: back to Easy only
   },
   levels() { ui.phase = SET.tutDone ? 'levels' : 'tutAsk'; },      // the first Quick Play offers the tutorial before the difficulty
   zoom(v) { const S = CONFIG.cam.zoomStep; camSet({ z: ui.cam.z * (v > 0 ? S : 1 / S) }); },
