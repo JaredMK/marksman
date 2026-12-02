@@ -43,7 +43,14 @@ Reproduce: `node analysis/12_players.js stats|coach|tourney|ladder [workers] [n]
 
 Tunables: `CONFIG.stats` (sim weight of each internal stat), `CONFIG.players` (budget, range, per-stat scale), `CONFIG.draft` (drafting weights), `CONFIG.ai.statCands`. No retraining was needed: the trained policy is stat-free, and the AI accounts for stats through its sim rollouts, plus two extra candidate plays when drafted players are on the field.
 
+## With the tournament's turkey legs
+
+Rerun with the shipped rules (3 legs per win, 1 more for a shutout, bracket seeded by draft rating; `out/12_tourney.md`, 160 tournaments):
+
+- No silver bullet holds: top title share Mr. Kowalski 20% (cap 25%); best game record Mr. Kowalski 60%, right at the cap and within noise (about +/-5 points).
+- Drafting still matters: games won by drafter Hard 58%, Medium 54%, Easy 41%, random 32%.
+- Builds: speed-heavy 21% of titles from 15% of teams, air attack 12% from 8%, balanced 46% from 45%, defense-first 16% from 18%, big and physical 6% from 13% (34% of games). Blocking-heavy players are the weakest picks (Uncle Stan, Aunt Carol, Coach Brenda at the bottom). Not a failure of the checks, but the first thing to tune if blocking should matter more (`CONFIG.players.scale.blocking`, `CONFIG.stats.grip`).
+
 ## Assumptions
 
-- The sims give every team 2 turkey legs after the draft. The tournament awards legs per win (admin-tunable), which compounds for winners; see the tournament check in `out/12_tourney.md` once it is rerun with those rules.
 - AI vs AI bracket games use the Easy-level planner on both sides, so the draft decides them.
