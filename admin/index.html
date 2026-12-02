@@ -57,6 +57,7 @@
       <label>Ref<select id="ref"><option value="">All</option><option value="-">(none)</option></select></label>
       <label>Rules version<select id="cver"><option value="">All</option></select></label>
       <label class="chk"><input type="checkbox" id="exme" checked> Exclude me</label>
+      <label class="chk"><input type="checkbox" id="exdev" checked> Exclude dev games</label>
       <button id="go">Apply</button>
     </div>
     <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="planning">Planning</button><button data-t="rules">Game Rules</button><button data-t="links">Links</button></div>
@@ -88,7 +89,9 @@ const isMe = pid => !!(S.lab[pid] && S.lab[pid].is_me), excl = () => $('exme').c
 const cfgKey = () => $('cver').value, gcfg = {};
 const verOf = gid => gcfg[gid] || 'none';
 const okVer = gid => !cfgKey() || verOf(gid) === cfgKey();
-const EV = () => (S.ev || []).filter(e => keep(e.player_id) && okVer(e.game_id)), GM = () => (S.games || []).filter(g => keep(g.player_id) && okVer(g.game_id));
+// dev games: anything played with the hidden dev tools on (its events carry dev: true). Left out unless the box is unticked. (The Players tab counts from a view and still includes them.)
+const devG = new Set(), okDev = e => !$('exdev').checked || !((e.data && e.data.dev) || devG.has(e.game_id));
+const EV = () => (S.ev || []).filter(e => keep(e.player_id) && okVer(e.game_id) && okDev(e)), GM = () => (S.games || []).filter(g => keep(g.player_id) && okVer(g.game_id) && (!$('exdev').checked || !devG.has(g.game_id)));
 const nick = pid => S.lab[pid] && S.lab[pid].nickname, who = pid => nick(pid) ? `<b>${esc(nick(pid))}</b> <code>${esc(pid)}</code>` : `<code>${esc(pid)}</code>`;
 async function loadLabels() { const { data } = await SB.from('player_labels').select('player_id,nickname,is_me'); S.lab = {}; (data || []).forEach(l => S.lab[l.player_id] = l); }
 const labelBox = pid => `<span class="lab"><input class="nick" data-p="${esc(pid)}" value="${esc(nick(pid) || '')}" placeholder="nickname" maxlength="40"><label class="chk"><input type="checkbox" class="isme" data-p="${esc(pid)}"${isMe(pid) ? ' checked' : ''}> This is me</label></span>`;
@@ -137,7 +140,7 @@ async function load() {
   try {
     S.ev = await all(byRef(SB.from('events').select('player_id,game_id,type,created_at,data').gte('created_at', R.a).lte('created_at', R.b).order('id'), R.ref));
     S.games = await all(byRef(SB.from('v_games').select('*').gte('started_at', R.a).lte('started_at', R.b), R.ref));
-    for (const k in gcfg) delete gcfg[k];
+    for (const k in gcfg) delete gcfg[k]; devG.clear(); for (const e of S.ev) if (e.game_id && e.data && e.data.dev) devG.add(e.game_id);
     for (const e of S.ev) if (e.game_id && e.data && e.data.config_version != null && !gcfg[e.game_id]) gcfg[e.game_id] = `${e.data.config_profile || 'live'}:${e.data.config_version}`;
     { const keep = $('cver').value, seen = [...new Set(Object.values(gcfg))].sort(), hasNone = S.ev.some(e => e.game_id && !gcfg[e.game_id]);
       $('cver').innerHTML = '<option value="">All</option>' + seen.map(k => `<option value="${esc(k)}">${esc(k.replace(':', ' v'))}</option>`).join('') + (hasNone ? '<option value="none">before rules</option>' : ''); $('cver').value = [...$('cver').options].some(o => o.value === keep) ? keep : ''; }
@@ -147,6 +150,7 @@ async function load() {
 }
 $('go').onclick = async () => { await loadLabels(); load(); };
 $('cver').onchange = () => { showStatus(); render(); };
+$('exdev').onchange = () => render();
 $('tabs').onclick = e => { const t = e.target.dataset.t; if (!t) return; S.tab = t; [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); render(); };
 
 /* ---------- views ---------- */
@@ -241,6 +245,7 @@ const RULESPEC = [
   ['twoWarn', 'Two-minute warning', 'bool', null, 1], ['win', 'Default win condition', 'win', null, 'score'],
   ['tourWin', 'Turkey Bowl: win condition', 'win', null, 'either'], ['tourTds', 'Turkey Bowl: touchdowns to win', 1, 7, 3], ['tourClock', 'Turkey Bowl: game clock (minutes)', 3, 20, 15],
   ['tourLegs', 'Turkey Bowl: turkey legs per win', 0, 5, 3], ['tourShutout', 'Turkey Bowl: extra legs for a shutout', 0, 3, 1],
+  ['devTools', 'Dev tools in the app (7 taps on the title\'s SP corner)', 'bool', null, 0],
 ];
 const WINL = { score: 'First to N touchdowns', timer: 'Dinner bell (timer)', either: 'Whichever comes first' };
 async function rulesTab(v) {
