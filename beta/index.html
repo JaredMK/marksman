@@ -1913,7 +1913,7 @@ function startTut() {
 }
 const NUMW = { 3: 'three', 4: 'four', 5: 'five' };
 function tutTip() {
-  const ph = ui.phase, T2 = ui.tut, nxt = (last, lbl) => SET.autoNext ? null : [`Tap ${last ? lbl : 'Next player'}.`, '[data-a="nextPlayer"]'];
+  const ph = ui.phase, T2 = ui.tut, nxt = () => { const t = SET.autoNext ? null : nextTarget(); return t && !t.dis && !t.need ? [`Tap ${t.label}.`, '[data-a="nextPlayer"]'] : null; };
   if (ph === 'formOff') return ["You're on offense. Pick one of the three formations, then tap Lock formation.", '[data-a="lockForm"]'];
   if (ph === 'formDef') return ["Now you're on defense. Pick a formation, then tap Lock formation.", '[data-a="lockForm"]'];
   if (ph === 'planOff') {
@@ -2140,10 +2140,29 @@ const lrOrder = (list, from) => list.map((_, i) => i).filter(i => i >= from).sor
 // with auto-next on, a job just given moves to the next player on the right who has none (wrapping round); with it off the player stays selected and "Next player" moves on
 function advanceSel(list, from, was) { if (was || !SET.autoNext) return; const o = lrOrder(list, from), at = o.indexOf(ui.sel); for (let k = 1; k <= o.length; k++) { const i = o[(at + k) % o.length]; if (!list[i].assign) { ui.sel = i; return; } } }
 // the "Next player" button: the next one to the right; on the last player it moves on: "QB" (offense: to the QB step) or "Done" (defense: Lock in, which says what is still missing)
+// the Next button always points at the next decision still to make, worked out from the plan as it stands:
+// the next player without a job (left to right, wrapping, skipping anyone done); with everyone done, the QB step (offense) or Done (defense);
+// in the QB step, a receiver still without a job, then the QB's missing call; with nothing missing it steps aside and Lock In pulses
+function nextTarget() {
+  const off = ui.phase === 'planOff', plan = off ? ui.offPlan : ui.defPlan; if (!plan) return null;
+  const P = plan.players, o = lrOrder(P, off ? 1 : 0), open = o.filter(i => !P[i].assign);
+  if (off && ui.step === 'qb') {
+    if (open.length) return { label: 'Next player', go: () => { setStep('routes'); ui.sel = open[0]; } };
+    const pt = plan.playType, t = P[plan.ballTo], pv = ui.preview;
+    if (pt === 'keep') return P[0].assign ? null : { label: 'Draw QB run', need: true };
+    if (!P.slice(1).some(hasRoute)) return { label: 'Next player', go: () => { setStep('routes'); ui.sel = o[0]; } };      // a pass or handoff needs a route runner
+    if (pt === 'pass') return !plan.reads.length ? { label: 'Pick 1st read', need: true } : pv && !pv.events.some(e => e.type === 'catch') ? { label: 'Change 1st read', need: true } : null;
+    return !t ? { label: 'Pick ball carrier', need: true } : !hasRoute(t) || handoffCheck(plan, pv) ? { label: 'Fix the handoff', need: true } : null;
+  }
+  const at = o.indexOf(ui.sel), ring = o.slice(at + 1).concat(o.slice(0, at + 1)), nxt = ring.find(i => i !== ui.sel && !P[i].assign);
+  if (nxt != null) return { label: 'Next player', sel: nxt };
+  if (!P[ui.sel].assign) return { label: 'Next player', dis: true };      // the one decision left is this player's
+  return off ? { label: 'QB', step: 'qb' } : { label: 'Done', lock: true };
+}
 function nextPlayer() {
-  const off = ui.phase === 'planOff', list = (off ? ui.offPlan : ui.defPlan).players, o = lrOrder(list, off ? 1 : 0), at = o.indexOf(ui.sel);
-  ui.arm = false; ui.blockPick = -1;
-  if (at < o.length - 1) ui.sel = o[at + 1]; else if (off) { setStep('qb'); planChanged(true); } else actions.lock();
+  const t = nextTarget(); ui.arm = false; ui.blockPick = -1; if (!t || t.dis) return;
+  if (t.sel != null) ui.sel = t.sel; else if (t.go) t.go(); else if (t.step) { setStep('qb'); planChanged(true); } else if (t.lock) actions.lock();
+  else if (t.need) { const m = missing(); if (m.length) ui.miss = { lines: m.map(x => x.text), hi: [].concat(...m.map(x => x.who)), until: performance.now() + CONFIG.ui.missMs }; }      // point at it
 }
 const holdOf = p => p.hold == null ? CONFIG.qb.holdAuto : p.hold;
 const bookCtx = () => { const off = ui.phase === 'planOff'; return [off ? 'off' : 'def', (off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).name]; };
@@ -2711,7 +2730,7 @@ function updateUI() {
   const blockRow = a => blockPicking() ? `<div class="cap2 pick">${T('Tap a teammate to protect, or a defender to block', { c: PAL.glow })}</div>` : '';
   const afterRow = p => !timed() ? '' : `<div class="cap2 pick">${T(p.playType === 'pass' ? 'After the catch' : p.playType === 'handoff' ? 'After the handoff' : 'On the run', { c: PAL.dim })}</div>`
     + row(btn('after', 'Go for yards', { v: 'yards', on: p.after !== 'clock', cls: 'sm' }) + btn('after', 'Stop the clock', { v: 'clock', on: p.after === 'clock', cls: 'sm' }));      // timed games: yards, or the sideline
-  const nextBtn = (list, from, a, pre) => { if (SET.autoNext) return pre ? row(pre) : ''; const o = lrOrder(list, from), last = o[o.length - 1] === ui.sel; return row((pre || '') + btn('nextPlayer', last ? (ui.phase === 'planOff' ? 'QB' : 'Done') : 'Next player', { cls: 'go', dis: !a })); };      // the button only with auto-next off
+  const nextBtn = (list, from, a, pre) => { const t = SET.autoNext ? null : nextTarget(); if (!t) return pre ? row(pre) : ''; return row((pre || '') + btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis })); };      // the button only with auto-next off
   const planBar = miss => (canBreak() ? btn('brk', '', { cls: 'ic', raw: I('roll', { c: PAL.w, s: 3 }) }) : '') + btn('undo', '', { cls: 'ic', dis: !ui.undo.length, raw: I('undo', { c: ui.undo.length ? PAL.w : PAL.dim }) })
     + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + btn('lock', 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') });   // never truly disabled: tapping it early says what's missing
   if (ph === 'formOff' || ph === 'formDef') {
@@ -2740,12 +2759,12 @@ function updateUI() {
         const arrow = k => `<span class="chev" style="${hop(k + 0.5)}">${I('arrow', { c: k < n ? PAL.glow : PAL.dim })}</span>`;
         r2 = [0, 1, 2].map(k => (k < n ? `<button data-a="read" data-v="${p.reads[k]}" class="slot" style="${hop(k)}">${ring(k, roster[p.reads[k]])}</button>`
           : `<button disabled class="slot${k === n && k < elig ? ' next' : ''}" style="${hop(k)}">${ring(k)}</button>`) + arrow(k)).join('') + `<span class="slot" style="${hop(3)}">${ring(3)}</span>`;
-        top = pan('qb', row(big, 'big') + `<div class="cap2">${T('QB checks in order', { c: PAL.dim })}</div>` + row(r2, 'reads' + (ui.demo ? ' demo' : '')) + afterRow(p));
+        top = pan('qb', row(big, 'big') + `<div class="cap2">${T('QB checks in order', { c: PAL.dim })}</div>` + row(r2, 'reads' + (ui.demo ? ' demo' : '')) + afterRow(p) + nextBtn(P, 1, a));
       }
       else if (pt === 'handoff') r2 = [1, 2, 3].map(i => btn('ballTo', num(i), { v: i, on: p.ballTo === i, dis: !can(i), cls: p.ballTo < 1 && can(i) ? 'need' : '' })).join('');
       else r2 = drawn + pb('dive') + pb('sweepL', '<Sweep') + pb('sweepR', 'Sweep>');
       if (pt === 'handoff' && a) r2 += btn('preset', '', { v: 'auto', cls: 'ic', raw: I('reset') });      // a hand-drawn dropback: back to the automatic one
-      if (pt !== 'pass') top = pan('qb', row(big, 'big') + row(r2) + afterRow(p));
+      if (pt !== 'pass') top = pan('qb', row(big, 'big') + row(r2) + afterRow(p) + nextBtn(P, 1, a));
     }
     topCls = 'off'; showTl = true; act = planBar(miss);
   } else if (ph === 'planDef') {
