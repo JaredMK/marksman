@@ -2260,7 +2260,7 @@ const legsText = L => { const by = {}; for (const [id, k] of L) (by[id] = by[id]
 const nameShow = () => T(nameOk(ui.tName == null ? 'YOUR CREW' : ui.tName) || ' ', { s: 3, c: '#8fe0ff' }) + '<span class="cur"></span>';      // the team name in the game's own font, with a blinking cursor
 const SCOL = { speed: '#8fe0ff', throwing: '#ffb060', catching: '#8fd0a0', blocking: '#d8a070', coverage: '#c8a0ff', tackling: '#ff8a7a' };      // each stat's colour: its chip, its row of pips on the draft stage
 const SDESC = { speed: 'How fast they run. Gets receivers open and runners to the edge.', throwing: 'Arm strength and accuracy. Deep balls get there; hurried throws stay on target.',
-  catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Holding off defenders. Buys the QB time and opens running lanes.',
+  catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Strength. Holds off defenders, and runs through tackles with the ball.',
   coverage: 'Sticking with receivers. Breaks up passes and picks them off.', tackling: 'Bringing them down. Fewer broken tackles, fewer yards after contact.' };
 const shirtOf = (id, i) => Object.assign({}, PLAYER[id], { look: shirt(PLAYER[id].look, ui.tour.teams[i].sq) });
 const draftOrder = t => { const pool = TOUR.onClock(t) < 0 ? [] : TOUR.pool(t), S = ui.tSort; return S ? pool.slice().sort((a, b) => PLAYER[b].stats[S] - PLAYER[a].stats[S] || DRAFT.worth(PLAYER[b]) - DRAFT.worth(PLAYER[a])) : pool; };
@@ -2403,6 +2403,7 @@ function credit(run) {
   if (th && c && v0 >= 8) add('o', 0, 'throwing', `{N} fired it to ${O(c.who)}`);
   if (!th && v0 >= 5 && kb) add('o', kb.b, 'blocking', `{N} held the block on ${D(kb.d)}`);
   if (!th && v0 >= 5 && r.who >= 0) add('o', r.who, 'speed', '{N} beat them to the edge');
+  { const bt = E.find(e => e.type === 'brokenTackle' && e.power); if (bt && v0 >= 4) add('o', bt.who, 'blocking', `{N} ran right through ${D(bt.by)}`); }
   for (const q of cands) {
     const team = (q.side === 'o' ? oT : dT).slice(), pl = team[q.i], st = Object.assign({}, pl.stats); for (const s of SIMSTAT[q.k]) st[s] = statPts(3, s); team[q.i] = Object.assign({}, pl, { stats: st });
     const alt = runPlay(ui.offPlan, ui.defPlan, los, { lite: true, offTeam: q.side === 'o' ? team : oT, defTeam: q.side === 'd' ? team : dT }).result, d = val(alt) - v0;
