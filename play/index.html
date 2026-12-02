@@ -78,6 +78,18 @@ button.slot:disabled{opacity:1}
 .row.reads{justify-content:space-between;align-items:center;padding:0 6px}
 .cap2{text-align:center;line-height:0}
 .cap2.pick{line-height:1.5;padding:2px 0}
+/* Next down counting down to the auto-advance */
+button.auto{position:relative;overflow:hidden}
+button.auto::after{content:'';position:absolute;left:0;bottom:0;height:4px;width:100%;background:var(--k);animation:autoNext 3.2s linear forwards}
+@keyframes autoNext{to{width:0}}
+/* playbook strip: small cards, scrolls sideways */
+.book{display:flex;gap:4px;overflow-x:auto;padding:1px 0 2px;scrollbar-width:none}
+.book::-webkit-scrollbar{display:none}
+.book .pbc{position:relative;flex:none;display:flex}
+.book button{flex:none;padding:2px 3px;line-height:1.3;min-height:0}
+.book .pbc.on>button:first-child{background:var(--glow)}
+.book .dots{padding:2px 4px;border-left:0}
+.book .pbn{align-self:stretch}
 /* one-time cue: a pulse hops along 1 > 2 > 3 > Run */
 .reads.demo>*{animation:hop ease-out both}
 @keyframes hop{0%,100%{transform:none;filter:none}40%{transform:scale(1.35);filter:brightness(1.9)}}
@@ -244,15 +256,17 @@ const CONFIG = {
   carrier: { look: 4.5, lanes: 9, fan: 2.3, blocked: 2.2, roomCap: 5, turnCost: 0.55, stick: 0.25, pathFan: 0.5,
              outUpMin: 0.1, outUpMax: 1.1, outNear: 3, outFar: 8 },   // Stop the clock: yards upfield per yard toward the sideline, from outUpMin with a free defender within outNear to outUpMax with none inside outFar   // running to daylight: test `lanes` headings across `fan` radians, `look` yards ahead; a blocked defender counts as `blocked` times farther away
   zone:    { min: 2.5, max: 10, def: 5 },
-  fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.25, decisiveHold: 1.8, cueRead: 0.7, cueMin: 1, cueRing: 8,   // cueRead: seconds a "covered" ring lingers; cueMin, cueRing: the smallest and widest ring drawn, in yards
+  fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.12, decisiveHold: 0.9, cueRead: 0.7, cueMin: 1, cueRing: 8,   // cueRead: seconds a "covered" ring lingers; cueMin, cueRing: the smallest and widest ring drawn, in yards
           
-             outro: { tackle: 1.4, int: 1.9, inc: 1.3, td: 3.0, oob: 0.5 } },   // seconds of on-field reaction after the whistle
+             outro: { tackle: 1.0, int: 1.4, inc: 0.8, td: 2.2, oob: 0.5 } },   // seconds of on-field reaction after the whistle
+  book:    { keep: 24, reach: 6, far: 10 },   // playbook: plays kept per formation (starred ones always stay); yards a saved block target may have moved; a man this far away gets flagged
   ui:      { hit: 2.1, handle: 1.5, margin: 2, warnMs: 2500,
              stepMs: 450,        // pause before the planner moves on to the next step by itself
              confirmMs: 2500,    // how long "Clear all" waits for the second tap
              missMs: 4000,       // how long the "what's missing" list stays up after tapping Lock in too early
              sayMs: 4200,        // how long a Grandma line stays in the caption bar
-             runoffRate: 28, stopFlashMs: 2500,      // the clock runs off the huddle time at this many game seconds per second; how long it flashes when it stops
+             runoffRate: 28, stopFlashMs: 2500,
+             autoNextMs: 3200,   // the result banner moves on to the next down by itself after this, unless the replay is opened      // the clock runs off the huddle time at this many game seconds per second; how long it flashes when it stops
              demoMs: 300,        // the one-time 1 > 2 > 3 > Run cue on the QB step: time per hop
              pulseMs: 420, dim: 0.5,   // blink rate of tap targets; opacity of players who aren't part of the current step
              throwGrab: 40 },    // px either side of the throw marker that still grabs it
@@ -269,7 +283,7 @@ const CONFIG = {
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
   stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, react: 0.3, blocking: 0.3, tackling: 0.5 },   // how much a 50-point stat edge moves things (catching: yards of catch margin)
   ai: {
-    thinkMs: 650,                          // pause so the computer's turn is visible
+    thinkMs: 120,                          // just long enough for "drawing up a play" to show
     modelTemp: 0.08,                       // softmax temperature when guessing what the opponent will call
     freeDepth: 13, freeRange: 12,          // man-free: where the free safety sits and how far he ranges
     freeTie: 1.5,                          // man-free: any defender within this many yards of the deepest can be the free safety
@@ -385,7 +399,7 @@ const DEF_FORMS = [
 ];
 function placeForm(f, los, mirror, jit = () => 0) {
   const W = CONFIG.field.width;
-  return { name: f.name, pts: f.pts.map(([dx, dy], i) => ({
+  return { name: f.name, mirror: !!mirror, pts: f.pts.map(([dx, dy], i) => ({
     x: clamp(W / 2 + (mirror ? -dx : dx) + (i || dy > 0 ? jit() : 0), 1.5, W - 1.5),
     y: clamp(los + dy, -6, FIELD_TOP() - 1.5) })) };
 }
@@ -1675,6 +1689,73 @@ const tn = i => TEAMS[game.teams[i]].name, tcol = i => TEAMS[game.teams[i]].colo
 const isCpu = side => game.mode === 'cpu' && game.cpu.side === side;
 const isNet = () => game.mode === 'net', isHost = () => isNet() && game.net.role === 'host', mine = () => game.net.side;
 const curPh = () => ui.phase === 'wait' ? ui.waitFrom : ui.phase;      // while waiting on the other player, keep showing what you just did
+/* ---------- playbook: every play a side runs on this device, saved under its formation ----------
+   Stored so it fits the next time that formation comes up, mirrored or jittered: routes and rush paths relative to each player's
+   starting spot, x flipped when the formation is mirrored; zones relative to the middle of the field and the line; man coverage by
+   receiver order across the field; a block on a defender by where that defender stood. What can't be applied is flagged. */
+const BOOK = (() => {
+  const K = 'turkeybowl.book', W = () => CONFIG.field.width, r1 = v => Math.round(v * 10) / 10;
+  let b = { off: {}, def: {} }; try { const o = JSON.parse(localStorage.getItem(K) || 'null'); if (o && o.off && o.def) b = o; } catch (e) {}
+  const save = () => { try { localStorage.setItem(K, JSON.stringify(b)); } catch (e) {} };
+  const rel = (pts, p, m) => pts.map(q => [r1((q.x - p.x) * m), r1(q.y - p.y)]), abs = (pts, p, m) => pts.map(([dx, dy]) => ({ x: clamp(p.x + dx * m, 1, W() - 1), y: clamp(p.y + dy, -6, FIELD_TOP() - 1) }));
+  const order = (P, m) => P.map((q, i) => i).filter(i => i > 0).sort((a, c) => (P[a].x - P[c].x) * m);      // receivers left to right, in the saved formation's own frame
+  function pack(side, plan, form, other) {      // a plan -> what is stored
+    const m = form.mirror ? -1 : 1, P = plan.players;
+    const players = P.map((pl, i) => { const a = pl.assign; if (!a) return null;
+      if (a.type === 'route') return a.preset !== 'custom' ? { k: 'preset', name: a.preset, flip: !!a.flip } : { k: 'route', smooth: !!a.smooth, pts: rel(a.pts, pl, m) };
+      if (a.type === 'block') return a.target != null && other ? { k: 'hit', at: rel([other[a.target]], pl, m)[0] } : { k: 'protect', who: a.protect || 0 };
+      if (a.type === 'zone') return { k: 'zone', x: r1((a.x - W() / 2) * m), y: r1(a.y - ui.los), r: r1(a.r) };
+      if (a.type === 'blitz') return { k: 'blitz', smooth: !!a.smooth, pts: rel(a.pts || [], pl, m) };
+      if (a.type === 'man') return a.target === 0 ? { k: 'spy' } : { k: 'man', rank: order(other, m).indexOf(a.target) };
+      return null; });
+    const o = { side, form: form.name, players };
+    if (side === 'off') Object.assign(o, { playType: plan.playType, reads: plan.reads.slice(), ballTo: plan.ballTo, hold: plan.hold, after: plan.after || 'yards' });
+    return o;
+  }
+  // stored -> a plan for this formation as it lies now; returns { plan, flag: [players that need a look], why }
+  function unpack(st, plan, form, other) {
+    const m = form.mirror ? -1 : 1, P = plan.players, flag = [], why = [];
+    st.players.forEach((a, i) => { const pl = P[i]; if (!pl) return; pl.assign = null; if (!a) return;
+      if (a.k === 'preset') { let name = a.name; if (form.mirror !== st.mirror && (name === 'sweepL' || name === 'sweepR')) name = name === 'sweepL' ? 'sweepR' : 'sweepL'; pl.assign = presetRoute(name, pl, ui.los, a.flip); }
+      else if (a.k === 'route') pl.assign = { type: 'route', preset: 'custom', smooth: a.smooth, pts: abs(a.pts, pl, m) };
+      else if (a.k === 'protect') pl.assign = { type: 'block', protect: a.who };
+      else if (a.k === 'hit') { const at = abs([a.at], pl, m)[0]; let bi = -1, bd = CONFIG.book.reach; (other || []).forEach((d, k) => { const dd = dist(d, at); if (dd < bd) { bd = dd; bi = k; } });
+        pl.assign = bi >= 0 ? { type: 'block', target: bi } : { type: 'block', protect: 0 }; if (bi < 0) { flag.push(i); why.push(`${pl.role}: nobody where his man was, so he protects the QB`); } }
+      else if (a.k === 'zone') pl.assign = { type: 'zone', x: clamp(W() / 2 + a.x * m, 1, W() - 1), y: Math.min(ui.los + a.y, FIELD_TOP() - 1), r: a.r };
+      else if (a.k === 'blitz') pl.assign = { type: 'blitz', smooth: a.smooth, pts: abs(a.pts, pl, m) };
+      else if (a.k === 'spy') pl.assign = { type: 'man', target: 0 };
+      else if (a.k === 'man') { const t = order(other, m)[a.rank]; pl.assign = { type: 'man', target: t != null ? t : 1 };
+        if (t == null || dist(pl, other[pl.assign.target]) > CONFIG.book.far) { flag.push(i); why.push(`${pl.role}: check his man`); } } });
+    if (st.side === 'off') { plan.playType = st.playType; plan.reads = st.reads.filter(i => P[i] && P[i].assign && P[i].assign.type === 'route'); plan.ballTo = st.ballTo; plan.hold = st.hold; plan.after = st.after || 'yards';
+      if (st.playType === 'handoff' && !(P[st.ballTo] && P[st.ballTo].assign && P[st.ballTo].assign.type === 'route')) { plan.ballTo = -1; flag.push(0); why.push('Pick who gets the handoff'); } }
+    return { plan, flag, why };
+  }
+  const sig = st => JSON.stringify([st.players, st.playType, st.reads, st.ballTo, st.hold, st.after]);
+  const list = (side, form) => (b[side][form] || []).slice().sort((x, y) => (y.star | 0) - (x.star | 0) || y.t - x.t);
+  function name(st, P) {                 // a short default name: the calls, or the jobs
+    if (st.side === 'off') { if (st.playType === 'keep') return 'QB keep'; if (st.playType === 'handoff') return 'Handoff';
+      const r = st.reads.map(i => st.players[i]).map(a => !a ? '?' : a.k === 'preset' ? a.name : 'drawn'); return r.join('/') || 'Pass'; }
+    const n = { man: 0, zone: 0, blitz: 0 }; st.players.forEach(a => { if (!a) return; if (a.k === 'zone') n.zone++; else if (a.k === 'blitz') n.blitz++; else n.man++; });
+    return [['man', 'Man'], ['zone', 'Zone'], ['blitz', 'Blitz']].filter(([k]) => n[k]).map(([k, l]) => n[k] > 1 ? `${l} ${n[k]}` : l).join(' ');
+  }
+  return {
+    list, get: (side, form, id) => (b[side][form] || []).find(x => x.id === id),
+    record(side, plan, form, other) {     // after a Lock In: save it, or refresh the copy already there
+      const st = pack(side, plan, form, other), key = sig(st), L = b[side][form.name] = b[side][form.name] || [], have = L.find(x => sig(x) === key);
+      if (have) { have.t = Date.now(); save(); return have.id; }
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      L.push(Object.assign(st, { id, mirror: !!form.mirror, t: Date.now(), star: false, name: name(st, plan.players) }));
+      const loose = L.filter(x => !x.star).sort((x, y) => x.t - y.t); while (L.length > CONFIG.book.keep && loose.length) L.splice(L.indexOf(loose.shift()), 1);
+      save(); return id;
+    },
+    load(side, id, plan, form, other) { const st = this.get(side, form.name, id); return st ? unpack(st, plan, form, other) : null; },      // "most recent" moves only when a play is run (record)
+    rename(side, form, id, n) { const st = this.get(side, form, id); if (st && n) { st.name = String(n).slice(0, 24); save(); } },
+    star(side, form, id) { const st = this.get(side, form, id); if (st) { st.star = !st.star; save(); } },
+    remove(side, form, id) { const L = b[side][form] || []; const k = L.findIndex(x => x.id === id); if (k >= 0) { L.splice(k, 1); save(); } },
+    wipe() { b = { off: {}, def: {} }; try { localStorage.removeItem(K); } catch (e) {} },
+    count: () => Object.values(b.off).reduce((n, L) => n + L.length, 0) + Object.values(b.def).reduce((n, L) => n + L.length, 0),
+  };
+})();
 const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner'], clockState = () => Object.assign({ breaks: game.breaks.slice() }, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
 const netGame = () => Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() }, clockState());
 /* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
@@ -1724,7 +1805,7 @@ const TRACK = (() => {
         off_call: AI.classifyOff(off, run, pre.los), def_call: AI.classifyDef(def, pre.los), downs: !!a.downs, me_off: pre.offense === me(), play_no: ui.downs,
         after: off.after === 'clock' ? 'clock' : 'yards', protect: P.map(q => q.assign && q.assign.type === 'block' && q.assign.target == null ? (q.assign.protect ? 'teammate' : 'QB') : null).filter(Boolean), block: P.filter(q => q.assign && q.assign.type === 'block' && q.assign.target != null).length,
         win_condition: game.win || 'tds', clock_left: pre.timed ? Math.round(pre.clock) : null, clock_running: pre.timed ? pre.pend : null, break_called: pre.timed ? !!pre.brk : null,
-        breaks_left: pre.timed ? [game.breaks[me()], game.breaks[1 - me()]] : null, out_of_bounds: r.type === 'oob' });
+        breaks_left: pre.timed ? [game.breaks[me()], game.breaks[1 - me()]] : null, out_of_bounds: r.type === 'oob', ...(pre.timing || {}) });
     },
     end(finished) {
       if (!gid || ended) return; ended = true;
@@ -1822,7 +1903,7 @@ function tutTip() {
   return ['', null];
 }
 function startDown() {
-  ui.camMan = false; ui.brkDown = false;
+  ui.camMan = false; ui.brkDown = false; if (ui.resultAt) { ui.toNext = Math.round(performance.now() - ui.resultAt); }
   if (game.say && game.say.length) { grandma(game.say); game.say = []; }
   const los = ui.los = game.los, o = game.offense;
   ui.offForms = genForms(OFF_FORMS, los); ui.defForms = genForms(DEF_FORMS, los);
@@ -1839,7 +1920,24 @@ function reveal() {                    // both formations are locked: show them,
   if (isCpu(1 - o)) { ui.defPlan = AI.planDefense(aiCtx({ form: df, offForm: of, names: teamNames(defId()), offNames: teamNames(offId()) })); setPhase('planOff'); }
   else setPhase('planDef');
 }
+// planning timers for analytics, per side: f0 formation shown, f1 formation locked, p0 planning shown, q0 QB step, done at Lock In
+const sideOf = ph => ph === 'formOff' || ph === 'planOff' ? 'off' : ph === 'formDef' || ph === 'planDef' ? 'def' : null;
+function planClock(ph) {
+  const sd = sideOf(ph), now = performance.now(); if (!sd) return; ui.tm = ui.tm || {};
+  if (ph === 'formOff' || ph === 'formDef') ui.tm[sd] = { f0: now };
+  else if (ui.tm[sd] && ui.tm[sd].p0 == null) ui.tm[sd].p0 = now;
+}
+function planDone(sd) {               // at Lock In: what this side's planning took, and how much of a saved play it kept
+  const t = ui.tm && ui.tm[sd]; if (!t || t.p0 == null) return; const now = performance.now(), r = v => v == null ? null : Math.round(v);
+  const L = ui.loaded && ui.loaded[sd], plan = sd === 'off' ? ui.offPlan : ui.defPlan;
+  let edited = 0; if (L) { const cur = bookSnap(sd, plan); cur.forEach((x, i) => { if (x !== L.base[i]) edited++; }); }
+  ui.planStats = ui.planStats || {}; ui.planStats[sd] = { plan_ms: r(now - t.f0), steps: sd === 'off' ? { formation: r(t.f1 - t.f0), routes: r((t.q0 || now) - t.p0), qb: t.q0 ? r(now - t.q0) : 0 } : { formation: r(t.f1 - t.f0), jobs: r(now - t.p0) },
+    playbook: { loaded: !!L, edited: L ? edited : null } };
+}
+// each player's job as text, plus the QB's call, so "edited after loading" can be counted
+const bookSnap = (sd, plan) => plan.players.map((q, i) => JSON.stringify(q.assign) + (sd === 'off' && i === 0 ? JSON.stringify([plan.playType, plan.reads, plan.ballTo, plan.hold, plan.after]) : ''));
 function setPhase(ph) {
+  planClock(ph); if (ph === 'planOff' || ph === 'planDef') { ui.loaded = ui.loaded || {}; ui.loaded[sideOf(ph)] = null; ui.pbArm = null; }
   ui.phase = ph; ui.warn = null; ui.hoBad = false; ui.undo = []; ui.scrub = 0; ui.pvPlay = false; ui.arm = ui.clearArm = false; ui.miss = null; clearTimeout(ui.stepT);
   if (ph === 'planOff') { ui.sel = ui.mate = lrOrder(ui.offPlan.players, 1)[0]; ui.step = 'routes'; }
   if (ph === 'planDef') ui.sel = lrOrder(ui.defPlan.players, 0)[0];
@@ -1847,13 +1945,14 @@ function setPhase(ph) {
   updateUI();
 }
 function snap() {
+  if (ui.resultAt) ui.toSnap = Math.round(performance.now() - ui.resultAt);
   const pre = netGame();
   ui.run = runPlay(ui.offPlan, ui.defPlan, ui.los, simOpts({ seed: (Math.random() * 2 ** 31) | 0 }));
   if (isHost()) NET.send({ t: 'play', game: pre, run: packRun(ui.run), off: ui.offPlan, def: ui.defPlan });
   showRun();
 }
 function showRun() {                   // both sides: present a play that has already been simulated
-  ui.an = analyze(ui.run); ui.outro = buildOutro(ui.run); ui.lines = commentary(ui.run); ui.camMan = false;
+  ui.skipped = false; ui.an = analyze(ui.run); ui.outro = buildOutro(ui.run); ui.lines = commentary(ui.run); ui.camMan = false;
   ui.sides = { o: offId(), d: defId() };      // who was on which side for this play (possession may flip before the replay)
   if (game.mode === 'cpu') {           // the computer remembers what you like to call
     if (isCpu(game.offense)) AI.observe(ui.mem, 'def', ui.defPlan, { los: ui.los, down: game.down });
@@ -1862,7 +1961,16 @@ function showRun() {                   // both sides: present a play that has al
   ui.pb = { t: 0, o: 0, playing: true, live: true, hold: 0, didHold: true };
   setPhase('play'); SFX.play('snap');
 }
-function finishPlay() { const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend, brk: ui.brkDown }; ui.result = applyResult(ui.run.result); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+function skipPlay() {                // tap during the play: straight to the result
+  const pb = ui.pb, run = ui.run; if (ui.phase !== 'play' || !pb || !run) return false;
+  pb.t = run.dur; pb.hold = 0; pb.didHold = true; pb.o = ui.outro.dur + CONFIG.fx.endPause; pb.playing = true; ui.skipped = true; return true;
+}
+const stopAuto = () => { ui.autoAt = null; };
+function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
+  const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend, brk: ui.brkDown,
+    timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
+      skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
@@ -1949,6 +2057,7 @@ function setStep(s) {
   clearTimeout(ui.stepT); ui.arm = false;
   if (ui.phase !== 'planOff' || s === ui.step) return;
   ui.step = s;
+  if (s === 'qb' && ui.tm && ui.tm.off && ui.tm.off.q0 == null) ui.tm.off.q0 = performance.now();
   if (s === 'qb') { ui.mate = ui.sel; ui.sel = 0;         // the QB is selected the moment his step starts
     if (!SET.seenReads && ui.offPlan.playType === 'pass') { SET.seenReads = true; saveSet(); ui.demo = true; clearTimeout(ui.demoT); ui.demoT = setTimeout(() => { if (ui.demo) { ui.demo = false; updateUI(); } }, CONFIG.ui.demoMs * 7); } }
   else { const n = lrOrder(ui.offPlan.players, 1).find(i => !ui.offPlan.players[i].assign); ui.sel = n > 0 ? n : ui.mate || lrOrder(ui.offPlan.players, 1)[0]; }
@@ -1972,6 +2081,24 @@ function nextPlayer() {
   if (at < o.length - 1) ui.sel = o[at + 1]; else if (off) { setStep('qb'); planChanged(true); } else actions.lock();
 }
 const holdOf = p => p.hold == null ? CONFIG.qb.holdAuto : p.hold;
+const bookCtx = () => { const off = ui.phase === 'planOff'; return [off ? 'off' : 'def', (off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).name]; };
+// a saved play's card: a little diagram of it drawn on this formation as it lies now
+function bookThumb(sd, st) {
+  const key = 'pb|' + st.id + '|' + st.t + '|' + (sd === 'off' ? ui.offPlan : ui.defPlan).players.map(q => q.x).join(); let u = THUMB.get(key); if (u) return u;
+  const off = sd === 'off', base = JSON.parse(JSON.stringify(off ? ui.offPlan : ui.defPlan)), form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
+  BOOK.load(sd, st.id, base, form, off ? ui.defPlan.players : ui.offPlan.players);
+  const Wd = 60, Hd = 40, W = CONFIG.field.width, y0 = ui.los - 7, y1 = ui.los + 19, X = x => Math.round(x / W * (Wd - 4)) + 2, Y = y => Math.round((y1 - y) / (y1 - y0) * Hd);
+  const c = mkCanvas(Wd, Hd), x = c.getContext('2d'); R(x, 0, 0, Wd, Hd, PAL.g2); pline(x, 0, Y(ui.los), Wd - 1, Y(ui.los), PAL.glow, 2, 2);
+  const line = (pts, col) => { for (let k = 1; k < pts.length; k++) pline(x, X(pts[k - 1].x), Y(pts[k - 1].y), X(pts[k].x), Y(pts[k].y), col, 0, 0, 1); };
+  base.players.forEach((pl, i) => { const a = pl.assign; if (!a) return;
+    if (a.type === 'route' && a.pts.length) line(resolveRoute(pl, a), base.reads && base.reads[0] === i ? PAL.glow : PAL.w);
+    else if (a.type === 'blitz') line(a.pts && a.pts.length ? resolveRoute(pl, a) : [pl, ui.offPlan.players[0]], PAL.rush);
+    else if (a.type === 'zone') { const r = Math.max(2, Math.round(a.r / W * (Wd - 4))); x.globalAlpha = 0.5; circ(x, X(a.x), Y(a.y), r, PAL.w); x.globalAlpha = 1; }
+    else if (a.type === 'man' && ui.offPlan) line([pl, ui.offPlan.players[a.target]], PAL.w);
+    else if (a.type === 'block' && a.target != null && ui.defPlan) line([pl, ui.defPlan.players[a.target]], PAL.dim); });
+  base.players.forEach(pl => { R(x, X(pl.x) - 1, Y(pl.y) - 1, 3, 3, PAL.k); R(x, X(pl.x), Y(pl.y), 1, 1, off ? PAL.glow : PAL.blue); });
+  u = c.toDataURL(); THUMB.set(key, u); return u;
+}
 const blockPicking = () => { if (ui.phase !== 'planOff' || ui.step !== 'routes' || ui.blockPick !== ui.sel) return false; const a = ui.offPlan.players[ui.sel].assign; return !!a && a.type === 'block'; };
 const blockLabel = (P, a) => a.target != null && ui.defPlan ? 'Block ' + ui.defPlan.players[a.target].role : 'Protect ' + P[a.protect || 0].role;
 const actions = {
@@ -1979,10 +2106,10 @@ const actions = {
   // menus, pause, settings
   settings() { ui.settings = true; ui.wiped = false; },
   settingsX() { ui.settings = false; ui.wipeArm = false; },
-  wipe() {                           // Reset saved data: tap twice. Clears the saved game and the saved room; settings stay (they only start fresh on a new install)
+  wipe() {                           // Reset saved data: tap twice. Clears the saved game, the saved room and the playbook; settings stay (they only start fresh on a new install)
     clearTimeout(ui.wipeT);
     if (!ui.wipeArm) { ui.wipeArm = true; ui.wipeT = setTimeout(() => { ui.wipeArm = false; updateUI(); }, CONFIG.ui.confirmMs); return; }
-    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); ui.save = ui.rejoin = null;
+    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); ui.save = ui.rejoin = null;
   },
   levels() { ui.phase = SET.tutDone ? 'levels' : 'tutAsk'; },      // the first Quick Play offers the tutorial before the difficulty
   zoom(v) { const S = CONFIG.cam.zoomStep; camSet({ z: ui.cam.z * (v > 0 ? S : 1 / S) }); },
@@ -2059,7 +2186,7 @@ const actions = {
   // formations
   form(v) { if (ui.phase === 'formOff') ui.offPick = v; else ui.defPick = v; },
   lockForm() {
-    SFX.play('lock');
+    SFX.play('lock'); { const sd = sideOf(ui.phase); if (ui.tm && ui.tm[sd]) ui.tm[sd].f1 = performance.now(); }
     if (isNet()) {                     // both sides pick at the same time; the host reveals once both are in
       const side = ui.phase === 'formOff' ? 'off' : 'def', i = side === 'off' ? ui.offPick : ui.defPick;
       waitFor('formation');
@@ -2086,6 +2213,21 @@ const actions = {
     if (ui.sel > 0) jobSet(wasDone, name === 'block' ? true : a);      // a new blocker stays selected so "Block who?" can be answered
   },
   pickX() { ui.blockPick = -1; },
+  pbLoad(id) {                       // a saved play onto this formation, every player; anything that didn't fit is flagged
+    const sd = ui.phase === 'planOff' ? 'off' : 'def', off = sd === 'off', plan = off ? ui.offPlan : ui.defPlan, form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
+    pushUndo(); const r = BOOK.load(sd, id, plan, form, off ? ui.defPlan.players : ui.offPlan.players); if (!r) return;
+    ui.loaded[sd] = { id, base: bookSnap(sd, plan) }; ui.blockPick = -1; clearTimeout(ui.stepT);
+    if (r.flag.length) ui.miss = { lines: r.why, hi: r.flag, until: performance.now() + CONFIG.ui.missMs };
+    if (off) { const o = lrOrder(plan.players, 1), n = o.find(i => !plan.players[i].assign); ui.sel = n != null ? n : o[0]; }
+  },
+  pbNew() { const sd = ui.phase === 'planOff' ? 'off' : 'def', plan = sd === 'off' ? ui.offPlan : ui.defPlan; pushUndo(); plan.players.forEach(q => q.assign = null);
+    if (sd === 'off') { Object.assign(plan, { playType: 'pass', ballTo: -1, reads: [], hold: null, after: 'yards' }); ui.step = 'routes'; ui.sel = lrOrder(plan.players, 1)[0]; } else ui.sel = lrOrder(plan.players, 0)[0];
+    ui.loaded[sd] = null; },
+  pbMenu(id) { ui.pbMenu = id; ui.pbArm = null; },
+  pbX() { ui.pbMenu = null; ui.pbArm = null; },
+  pbStar() { const [sd, f] = bookCtx(); BOOK.star(sd, f, ui.pbMenu); ui.pbMenu = null; },
+  pbRename() { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu); const n = st && window.prompt('Name this play', st.name); if (n) BOOK.rename(sd, f, ui.pbMenu, n.trim()); ui.pbMenu = null; },
+  pbDel() { if (ui.pbArm !== ui.pbMenu) { ui.pbArm = ui.pbMenu; return; } const [sd, f] = bookCtx(); BOOK.remove(sd, f, ui.pbMenu); ui.pbMenu = ui.pbArm = null; },
   after(v) { const p = ui.offPlan; if ((p.after || 'yards') !== v) { pushUndo(); p.after = v; } },
   play(v) {
     const p = ui.offPlan, qb = p.players[0], was = p.playType, pt = ['pass', 'handoff', 'keep'][v];
@@ -2123,6 +2265,9 @@ const actions = {
     const o = game.offense, m = missing();
     if (m.length) { ui.miss = { lines: m.map(x => x.text), hi: [].concat(...m.map(x => x.who)), until: performance.now() + CONFIG.ui.missMs }; return SFX.play('tap'); }   // not ready: say exactly why
     SFX.play('lock');
+    { const sd = ui.phase === 'planOff' ? 'off' : 'def'; planDone(sd);      // the play goes in this device's playbook under its formation (not the tutorial's)
+      if (!ui.tut) { const off = sd === 'off', form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
+        if (form) BOOK.record(sd, off ? ui.offPlan : ui.defPlan, form, off ? ui.defPlan.players : ui.offPlan.players); } }
     if (isNet()) {                     // send only the locked-in plan; the host runs the play when both are in
       const side = ui.phase === 'planOff' ? 'off' : 'def', plan = side === 'off' ? ui.offPlan : ui.defPlan;
       waitFor('plan');
@@ -2134,17 +2279,18 @@ const actions = {
       ui.phase = 'think';              // the computer draws its play now; it never sees yours
       setTimeout(() => { if (ui.phase !== 'think') return; ui.offPlan = AI.planOffense(aiCtx({ form: ui.offForms[ui.offPick], defForm: ui.defForms[ui.defPick], names: teamNames(offId()), defNames: teamNames(defId()) })); snap(); }, CONFIG.ai.thinkMs);
     } else {
-      if (game.mode === 'cpu') snap(); else cover('Both players watch', `${ordinal(game.down)} down from the ${game.los}`, 'Snap', snap);
+      snap();      // both plans are in and nothing is secret any more: no hand-over screen
     }
   },
   // playback
   tlPlay() {
     if (ui.tut) ui.tut[ui.phase === 'planDef' ? 'pvDef' : 'pvOff'] = true;
-    if (ui.phase === 'result') return ui.pb.playing ? void (ui.pb.playing = false) : actions.replay();
+    if (ui.phase === 'result') { stopAuto(); return ui.pb.playing ? void (ui.pb.playing = false) : actions.replay(); }
     ui.pvPlay = !ui.pvPlay; if (ui.pvPlay && ui.scrub >= Math.min(CONFIG.sim.timelineMax, ui.preview.dur) - 0.05) ui.scrub = 0;
   },
-  replay() { ui.pb = { t: 0, o: 0, playing: true, live: false, hold: 0, didHold: false }; },
+  replay() { stopAuto(); ui.pb = { t: 0, o: 0, playing: true, live: false, hold: 0, didHold: false }; },
   next() {
+    stopAuto(); if (ui.phase !== 'result' && ui.phase !== 'play') return;
     if (ui.tut) {                    // tutorial: after the offense down, the same field with the computer on offense; after that, done
       if (ui.tut.n === 1) { ui.tut.n = 2; Object.assign(game, { offense: 1, down: 1, los: CONFIG.field.startYard }); return startDown(); }
       ui.tut = null; SET.tutDone = true; saveSet(); newGame(); ui.run = ui.pb = null; ui.phase = 'tutDone'; return;
@@ -2217,13 +2363,13 @@ function netMsg(m) {
       Object.assign(game, m.game); ui.los = game.los;
       const off = game.offense === mine();
       if (off) { ui.offForms = m.forms; ui.offPick = 0; } else { ui.defForms = m.forms; ui.defPick = 0; }
-      ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++; ui.brkDown = false;
+      ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++; ui.brkDown = false; if (ui.resultAt) ui.toNext = Math.round(performance.now() - ui.resultAt);
       if (game.say && game.say.length) { grandma(game.say); game.say = []; }
       setPhase(off ? 'formOff' : 'formDef');
     }
     else if (m.t === 'reveal') netReveal(m.off, m.def);
     else if (m.t === 'over') { Object.assign(game, m.game); ui.phase = 'over'; ui.rematch = false; ui.overNote = ''; netForget(); }
-    else if (m.t === 'play') { Object.assign(game, m.game); ui.offPlan = m.off; ui.defPlan = m.def; ui.run = unpackRun(m.run); showRun(); }
+    else if (m.t === 'play') { if (ui.resultAt) ui.toSnap = Math.round(performance.now() - ui.resultAt); Object.assign(game, m.game); ui.offPlan = m.off; ui.defPlan = m.def; ui.run = unpackRun(m.run); showRun(); }
   }
   if (m.t === 'break') { const sd = m.side === 0 || m.side === 1 ? m.side : 1 - mine(); if (sd !== mine()) callBreak(sd, true); }
   if (m.t === 'forfeit') { game.winner = mine(); TRACK.end(false); NET.close(); netForget(); netNotice(`${tn(1 - mine())} quit.`, `You win by forfeit, ${tn(mine())}!`); }
@@ -2288,6 +2434,8 @@ const yd = px => px / (view.k * view.z * view.s);             // CSS px -> yards
 function camSet(c) { Object.assign(ui.cam, c); camClamp(ui.cam); ui.camMan = true; }
 function pinchOf() { const [a, b] = [...touches.values()]; return { d: Math.max(20, hyp(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 cv.addEventListener('wheel', e => { if (!canView()) return; e.preventDefault(); if (e.ctrlKey) camSet({ z: ui.cam.z * Math.exp(-e.deltaY * CONFIG.cam.wheel * 4) }); else camSet({ y: ui.cam.y - yd(e.deltaY), x: ui.cam.x + yd(e.deltaX) }); }, { passive: false });
+cv.addEventListener('pointerdown', () => { if (!skipPlay() && ui.phase === 'result') stopAuto(); });      // during the play a tap skips it; on the result it stops the auto-advance
+$('cap').addEventListener('click', () => { if (skipPlay()) return; if (ui.phase === 'result' && ui.pb && !ui.pb.playing) { stopAuto(); actions.next(); updateUI(); } });      // tap the result banner to go on
 cv.addEventListener('pointerdown', e => {
   if (!canView()) return;
   cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2373,6 +2521,7 @@ function holdSet(e) {
   planChanged(false);
 }
 tl.addEventListener('pointerdown', e => {
+  stopAuto();
   tl.setPointerCapture(e.pointerId);
   const r = tl.getBoundingClientRect(), dh = canHold() ? Math.abs(e.clientX - r.left - holdOf(ui.offPlan) / tlMax() * r.width) : Infinity;
   if (dh <= CONFIG.ui.throwGrab && e.clientY - r.top < r.height * 0.6) { pushUndo(); ui.tlDrag = 'hold'; ui.pvPlay = false; holdSet(e); }
@@ -2487,6 +2636,11 @@ function updateUI() {
   const stepper = pills => pills.join(`<span class="chev">${I('chev', { c: PAL.dim })}</span>`);
   // one chip per player: his number, and under it what he's doing right now
   const chip = (i, n, job, on, need) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}<br>${T(job, { c: on ? PAL.k : need ? PAL.glow : PAL.dim })}</button>`;
+  const bookRow = sd => {             // that formation's saved plays: tap to load, the dots to rename, star or delete. Nothing until a play has been run from it
+    if (ui.tut) return ''; const form = sd === 'off' ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick], L = form ? BOOK.list(sd, form.name) : [], cur = ui.loaded && ui.loaded[sd];
+    if (!L.length) return '';
+    return `<div class="book">${btn('pbNew', 'New play', { cls: 'pbn' })}${L.map(st => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button data-a="pbLoad" data-v="${st.id}"><img class="px" alt="" src="${bookThumb(sd, st)}" style="width:60px;height:40px"><br>${T((st.star ? '* ' : '') + st.name, { s: 1, c: cur && cur.id === st.id ? PAL.k : PAL.w })}</button><button class="dots" data-a="pbMenu" data-v="${st.id}" aria-label="Play options">${T(':', { c: PAL.dim })}</button></span>`).join('')}</div>`;
+  };
   const blockRow = a => blockPicking() ? `<div class="cap2 pick">${T('Tap a teammate to protect, or a defender to block', { c: PAL.glow })}</div>` : '';
   const afterRow = p => !timed() ? '' : `<div class="cap2 pick">${T(p.playType === 'pass' ? 'After the catch' : p.playType === 'handoff' ? 'After the handoff' : 'On the run', { c: PAL.dim })}</div>`
     + row(btn('after', 'Go for yards', { v: 'yards', on: p.after !== 'clock', cls: 'sm' }) + btn('after', 'Stop the clock', { v: 'clock', on: p.after === 'clock', cls: 'sm' }));      // timed games: yards, or the sideline
@@ -2506,7 +2660,7 @@ function updateUI() {
       pill('Routes', !qb ? 'cur' : need.routes ? 'need' : 'done', 'routes'), pill('QB', qb ? 'cur' : !need.qb ? 'done' : need.routes ? 'fut' : 'need', 'qb')]);
     if (!qb) {                       // green: one teammate's job
       const job = q => !q.assign ? '?' : q.assign.type === 'block' ? blockLabel(P, q.assign) : q.assign.preset === 'custom' ? 'Drawn' : q.assign.preset;
-      top = row(lrOrder(P, 1).map(i => chip(i, num(i), job(P[i]), ui.sel === i, !P[i].assign)).join(''), 'chips')
+      top = bookRow('off') + row(lrOrder(P, 1).map(i => chip(i, num(i), job(P[i]), ui.sel === i, !P[i].assign)).join(''), 'chips')
         + pan('fld', blockPicking() ? blockRow(a) + nextBtn(P, 1, a, btn('pickX', 'Routes', { cls: 'sm' }))
           : row(drawn + ['go', 'slant', 'out'].map(n => pb(n)).join('')) + row(['post', 'curl', 'flat', 'block'].map(n => pb(n)).join('')) + nextBtn(P, 1, a));
     } else {                         // gold: the quarterback's call. Reads and the ball carrier are picked on the field; the second row mirrors them.
@@ -2531,12 +2685,12 @@ function updateUI() {
     const p = ui.defPlan, a = p.players[ui.sel].assign, n = q => q.role.replace('#', '');
     const job = q => !q.assign ? '?' : q.assign.type === 'man' ? 'Man ' + n(ui.offPlan.players[q.assign.target]) : q.assign.type;
     steps = stepper([pill('Formation', 'done'), pill('Assignments', 'cur')]);
-    top = row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign)).join(''), 'chips')
+    top = bookRow('def') + row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign)).join(''), 'chips')
       + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join('')) + nextBtn(p.players, 0, a));
     showTl = true; act = planBar(missing().length);
   } else if (ph === 'play' || ph === 'result') {
     showTl = true;
-    barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm', dis: ph === 'play' });
+    barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm' + (ui.autoAt && ph === 'result' ? ' auto' : ''), dis: ph === 'play' });
   }
   { const t = ui.tut && !ui.paused ? tutTip() : null, tip = $('tip');
     const words = t && t[0] ? t[0].split(/\s+/).map(w => /\*/.test(w) ? `<span class="em">${T(w.replace(/\*/g, ''), { c: '#fff' })}</span>` : T(w, { c: PAL.k })).join('') : '';      // *word* = a key word, on a purple tag
@@ -2553,7 +2707,9 @@ function updateUI() {
   const winBtn = () => btn('winMode', 'Win: ' + { tds: `First to ${CONFIG.rules.tdsToWin} TDs`, clock: 'Dinner bell (15:00)', either: 'Whichever comes first' }[SET.win]);
   const card = (title, body) => `<div class="card"><div class="hd">${T(title, { c: PAL.glow })}</div>${body}</div>`, gear = (label, cls) => btn('settings', label, { cls, raw: I('gear') });
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
-  if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + winBtn() + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
+  if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
+    setHTML(cvr, st ? big(st.name) + par(`${f} ${sd === 'off' ? 'offense' : 'defense'}`, PAL.dim) + btn('pbRename', 'Rename') + btn('pbStar', st.star ? 'Unstar' : 'Star (keeps it first)') + btn('pbDel', ui.pbArm === ui.pbMenu ? 'Sure? Tap to delete' : 'Delete', { cls: ui.pbArm === ui.pbMenu ? 'warn' : '' }) + btn('pbX', 'Done', { cls: 'go' }) : btn('pbX', 'Done', { cls: 'go' })); }
+  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + winBtn() + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
   else if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
   else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));
@@ -2570,7 +2726,7 @@ function updateUI() {
   else if (ph === 'over') setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
   else if (ph === 'how') setHTML(cvr, big('How to play') + `<div class="how">${[
     '1. Pick a formation. Both lineups are revealed before anyone draws a play.',
-    '2. Routes: give each teammate a route or a block. Drag from a player to draw your own. For a block, tap a teammate to protect him or a defender to block him.',
+    '2. Routes: give each teammate a route or a block. Drag from a player to draw your own. For a block, tap a teammate to protect him or a defender to block him. Every play you run is saved under its formation: next time, tap its card to use it again.',
     '3. QB: pass, hand off or keep. For a pass, tap up to three receivers in the order he should look; if none is open, he runs. Drag the football on the timeline to set when he throws. Later lets deep routes develop, but the rush gets closer.',
     '4. Defense: tap an attacker to cover him, drag on grass for a zone, drag from a defender to blitz.',
     '5. The camera follows the play. Drag open grass (or use two fingers) to look around, pinch or +/- to zoom, Fit field to reset.',
@@ -2579,7 +2735,7 @@ function updateUI() {
     '8. Against the clock, it stops on an incompletion, out of bounds, a score or a turnover. Pick Stop the clock in the QB step to send the ball carrier out of bounds, and each side has one bathroom break (the roll button) to save the time between plays.'].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
   else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));
-  cvr.classList.toggle('show', !!ui.paused || !!ui.settings || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph));
+  cvr.classList.toggle('show', !!ui.paused || !!ui.settings || !!ui.pbMenu || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph));
   if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
   $('title').classList.toggle('show', ph === 'title' && !ui.settings);
   if (ph === 'title') {
@@ -3004,6 +3160,7 @@ function loop(now) {
     ui.scrub = Math.min(end, ui.scrub + dtR); if (ui.scrub >= end) ui.pvPlay = false; updateTimeline();
   }
   if (timed() && ui.phase !== 'title') drawMid();
+  if (ui.autoAt && ui.phase === 'result' && !ui.paused && !ui.pbMenu && now >= ui.autoAt) { actions.next(); updateUI(); }
   camStep(dtR);
   if (ph === 'title') drawTitle(now); else draw(now);
   if (ui.phase === 'wait') setHTML($('cap'), capHTML());

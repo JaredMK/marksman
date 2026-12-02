@@ -58,7 +58,7 @@
       <label class="chk"><input type="checkbox" id="exme" checked> Exclude me</label>
       <button id="go">Apply</button>
     </div>
-    <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="links">Links</button></div>
+    <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="planning">Planning</button><button data-t="links">Links</button></div>
     <p id="status" class="muted"></p>
     <div id="view"></div>
   </section>
@@ -148,7 +148,7 @@ function render() {
   const v = $('view');
   if (S.tab === 'links') return links(v);
   if (!S.ev) return;
-  if (S.tab === 'overview') overview(v); else if (S.tab === 'players') players(v); else usage(v);
+  if (S.tab === 'overview') overview(v); else if (S.tab === 'players') players(v); else if (S.tab === 'planning') planning(v); else usage(v);
 }
 function overview(v) {
   const E = EV(), G = GM(), days = {};
@@ -188,6 +188,23 @@ async function game(v, pid, gid) {
       if (e.type !== 'play') return tr([{ n: '' }, '', '', '', `<b>${esc(e.type)}</b>`, esc(JSON.stringify(d)), '', '', { n: '' }, '']);
       return tr([{ n: d.play_no != null ? d.play_no : '' }, `${d.down} &amp; ${d.distance}`, d.ball_on, d.me_off == null ? '' : d.me_off ? 'O' : 'D', esc(d.off_formation + ' / ' + d.def_formation), esc(d.play_type + (d.off_call ? ' (' + d.off_call + ')' : '')), esc((d.reads || []).join(' > ')), esc((d.def_call ? d.def_call + ': ' : '') + (d.def_calls || []).join(', ')), d.yards, esc(d.result)]); }));
   $('back').onclick = () => player(v, pid);
+}
+// planning: how long a down takes to plan, whether it drops as players build a playbook, and which step is slowest
+function planning(v) {
+  const P = EV().filter(e => e.type === 'play' && e.data && e.data.plan_ms != null).map(e => e.data), sec = ms => ms == null ? '-' : (ms / 1000).toFixed(1) + 's';
+  const med = a => { const b = a.filter(x => x != null).sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : null; };
+  if (!P.length) { v.innerHTML = '<p class="muted">No planning data in range yet. It is recorded from the build with the playbook onward.</p>'; return; }
+  const B = [[1, 1], [2, 3], [4, 6], [7, 10], [11, 15], [16, 25], [26, 999]], byDown = B.map(([a, b]) => { const g = P.filter(d => d.play_no >= a && d.play_no <= b); return [a === b ? `${a}` : b > 99 ? `${a}+` : `${a}-${b}`, g.length, med(g.map(d => d.plan_ms))]; }).filter(r => r[1]);
+  const mx = Math.max(1, ...byDown.map(r => r[2] || 0)), used = P.filter(d => d.playbook && d.playbook.loaded), ed = used.map(d => d.playbook.edited).filter(x => x != null);
+  const steps = [['Formation', P.map(d => d.plan_steps && d.plan_steps.formation)], ['Routes', P.filter(d => d.me_off).map(d => d.plan_steps && d.plan_steps.routes)], ['QB step', P.filter(d => d.me_off).map(d => d.plan_steps && d.plan_steps.qb)], ['Defensive jobs', P.filter(d => !d.me_off).map(d => d.plan_steps && d.plan_steps.jobs)]]
+    .map(([n, a]) => [n, a.filter(x => x != null).length, med(a)]).filter(r => r[1]), slow = steps.slice().sort((a, b) => (b[2] || 0) - (a[2] || 0))[0];
+  const all = EV().filter(e => e.type === 'play' && e.data).map(e => e.data), sk = all.filter(d => d.skipped_replay != null);
+  v.innerHTML = `<div class="kpis"><div class="kpi"><b>${sec(med(P.map(d => d.plan_ms)))}</b><span>median planning time</span></div><div class="kpi"><b>${pct(used.length, P.length)}</b><span>plays loaded from the playbook</span></div><div class="kpi"><b>${slow ? esc(slow[0]) : '-'}</b><span>slowest step (${slow ? sec(slow[2]) : '-'})</span></div><div class="kpi"><b>${pct(sk.filter(d => d.skipped_replay).length, sk.length)}</b><span>plays skipped by tapping</span></div></div>`
+    + `<h2>Planning time by play of the game</h2><p class="muted">Median time from seeing the formations to Lock In. If it falls as a game goes on, players are building and using a playbook.</p>` + table(['Play #', 'n:Plays', 'n:Median', ''], byDown.map(([l, n, m]) => tr([l, n, { n: sec(m) }, barCell(m || 0, mx)])))
+    + `<h2>Steps</h2>` + table(['Step', 'n:Plays', 'n:Median'], steps.map(([n, c, m]) => tr([esc(n), c, { n: sec(m) }])))
+    + `<h2>Playbook</h2>` + table(['', 'n:Plays', 'n:Median planning'], [tr(['Loaded a saved play', used.length, { n: sec(med(used.map(d => d.plan_ms))) }]), tr(['Planned from scratch', P.length - used.length, { n: sec(med(P.filter(d => !(d.playbook && d.playbook.loaded)).map(d => d.plan_ms))) }])])
+      + `<p class="muted">After loading a saved play, players changed a median of ${med(ed) == null ? '-' : med(ed)} players before Lock In.</p>`
+    + `<h2>Time between plays</h2><p class="muted">From the result of one play to the next down's formations (median ${sec(med(all.map(d => d.prev_result_to_next_ms)))}), and to the next snap (median ${sec(med(all.map(d => d.prev_result_to_snap_ms)))}).</p>`;
 }
 function usage(v) {
   const P = EV().filter(e => e.type === 'play').map(e => e.data || {});
