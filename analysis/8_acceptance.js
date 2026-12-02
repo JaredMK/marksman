@@ -28,7 +28,7 @@ exports.work = (job) => {
   if (job.kind === 'robust') return robust(job);
   if (job.kind === 'ai') return selfPlay(job);
   const { ofN } = job;
-  const out = { fails: [], cells: [], det: { n: 0, bad: 0 }, fifty: 0, plays: 0, blockTarget: [], blockDecoy: [], prot: [], nudge: [], runs: [] }, of = L.offForm(ofN);
+  const out = { fails: [], cells: [], det: { n: 0, bad: 0 }, fifty: 0, plays: 0, blockTarget: [], blockDecoy: [], blockJob: [], prot: [], nudge: [], runs: [] }, of = L.offForm(ofN);
   for (const dF of B.DEF_FORMS) { const df = L.defForm(dF.name);
     A.OFF_PLAYS.forEach((pl, oi) => { const op = A.offPlan(oi, of, df.pts, L.LOS, L.ON); if (!op) return;
       A.DEF_PLAYS.forEach((dl, di) => { const dp = A.defPlan(di, df, of.pts, L.LOS, L.DN), r = L.run(op, dp, 1), s = L.score(r.result);
@@ -42,6 +42,12 @@ exports.work = (job) => {
           if (bl.length) { const i = bl[0], ys = [null, 0, 1, 2, 3].map(t => { const o2 = clone(op); o2.players[i].assign = { type: 'block', target: t }; return ev(o2); }); out.blockTarget.push(Math.max(...ys) - Math.min(...ys));
             const o3 = clone(op); o3.players[i].assign = B.presetRoute('go', o3.players[i], L.LOS); out.blockDecoy.push({ man, d: ev(o3) - y0 }); }
           out.runs.push({ op: pl.id, dp: dl.id, y: y0 });
+        }
+        if (op.playType === 'pass' && di % 2 === 0) {                        // a pass blocker's job: protect the QB, protect a teammate, or block one of the four defenders
+          const i = [1, 2, 3].find(k => P[k].assign && P[k].assign.type === 'block');
+          if (i) { const jobs = [['qb', { type: 'block', protect: 0 }], ...[1, 2, 3].filter(k => k !== i).map(k => ['mate', { type: 'block', protect: k }]), ...[0, 1, 2, 3].map(t => ['def', { type: 'block', target: t }])];
+            const ys = jobs.map(([, a]) => { const o2 = clone(op); o2.players[i].assign = a; return adj(L.score(L.run(o2, dp, 1).result)); }), top = Math.max(...ys);
+            out.blockJob.push({ span: top - Math.min(...ys), best: jobs[ys.indexOf(top)][0], qb: top - ys[0] }); }
         }
         if (pl.id === 'maxProtect') {                                         // how many stay in to block on a deep post
           const w = op.reads[0], rest = [1, 2, 3].filter(i => i !== w), row = { dp: dl.id, cat: dl.cat };
@@ -86,7 +92,7 @@ if (require.main === module) (async () => {
     return { name, v: a.value, dv: Math.abs(a.value - b.value), co: a.value - Math.max(...X.map(r => Math.min(...r))), cd: Math.min(...DP.map((_, j) => Math.max(...X.map(r => r[j])))) - a.value }; });
   const least = k => pairs.slice().sort((x, y) => x[k] - y[k])[0], ann = pairs.filter(p => p.co <= 0.05 || p.cd <= 0.05);
   const det = res.reduce((a, r) => ({ n: a.n + r.det.n, bad: a.bad + r.det.bad }), { n: 0, bad: 0 }), fifty = res.reduce((a, r) => a + r.fifty, 0);
-  const q = (a, p) => a.slice().sort((x, y) => x - y)[Math.floor(p * (a.length - 1))], bt = cat('blockTarget'), bd = cat('blockDecoy'), pr = cat('prot'), ng = cat('nudge'), n3 = ng.filter(x => x.dx === 3).map(x => x.d), n15 = ng.filter(x => x.dx === 1.5).map(x => x.d);
+  const q = (a, p) => a.slice().sort((x, y) => x - y)[Math.floor(p * (a.length - 1))], bt = cat('blockTarget'), bd = cat('blockDecoy'), bj = cat('blockJob'), pr = cat('prot'), ng = cat('nudge'), n3 = ng.filter(x => x.dx === 3).map(x => x.d), n15 = ng.filter(x => x.dx === 1.5).map(x => x.d);
   const runCells = cells.filter(c => OARCH.Handoff.includes(c.op) || OARCH['QB keep'].includes(c.op)), protRow = (label, f) => { const a = pr.filter(f); return [label, ...[0, 1, 2].map(k => `${pc(L.mean(a.map(x => x['s' + k])))} / ${f1(L.mean(a.map(x => x['y' + k])))} yd`)]; };
   L.out('8_acceptance.md', `## Acceptance, rounds 1, 1b and 2 (${cells.length} plan pairs: every formation pairing x every play x every call)\n\n` +
     `### 1. Identical plans give identical results\n${det.n} matchups re-run from fresh copies of the same two plans: **${det.bad} differed**. A "50/50 ball" (the seeded coin) decided ${fifty} of ${cells.length} plays (${f1(100 * fifty / cells.length)}%).\n\n` +
@@ -99,6 +105,7 @@ if (require.main === module) (async () => {
     `Being read costs the offense ${f1(L.mean(pairs.map(p => p.co)), 2)} yd a play on average and never less than ${f1(least('co').co, 2)} (${least('co').name}); the defense ${f1(L.mean(pairs.map(p => p.cd)), 2)} and never less than ${f1(least('cd').cd, 2)} (${least('cd').name}). Mean value of a pairing ${f1(L.mean(pairs.map(p => p.v)), 2)}.\n\n` +
     `### 4. Runs\n` + L.table(['Run', ...DP], [...OARCH.Handoff, ...OARCH['QB keep']].map(r => [r, ...DP.map(c => M[r] && M[r][c] ? f1(M[r][c].y) : '-')])) + `\n\n${pc(runCells.filter(c => c.y >= 5).length / runCells.length)} of all run matchups gain 5 or more; best archetype cells: handoff ${f1(Math.max(...DA.map(c => MA.Handoff[c].y)))}, QB keep ${f1(Math.max(...DA.map(c => MA['QB keep'][c].y)))} yd/play.\n\n` +
     `### 5. Blocks, decoys, protection\n- **Whom the lead blocker takes** (5 options, ${bt.length} handoffs): best minus worst = median ${f1(q(bt, 0.5))} yd, mean ${f1(L.mean(bt))}, 90th percentile ${f1(q(bt, 0.9))}.\n` +
+    `- **A pass blocker's job** (protect the QB, protect either teammate, or block any of the four defenders; ${bj.length} pass plays, adjusted yards): best minus worst = median ${f1(q(bj.map(x => x.span), 0.5))} yd, mean ${f1(L.mean(bj.map(x => x.span)))}, 90th percentile ${f1(q(bj.map(x => x.span), 0.9))}. The best job is protecting the QB in ${pc(bj.filter(x => x.best === 'qb').length / (bj.length || 1))} of them, protecting a teammate in ${pc(bj.filter(x => x.best === 'mate').length / (bj.length || 1))}, blocking a defender in ${pc(bj.filter(x => x.best === 'def').length / (bj.length || 1))}; the best job beats protecting the QB by ${f1(L.mean(bj.map(x => x.qb)))} yd on average.\n` +
     `- **Block vs decoy route** for that player: mean change ${['man', 'zone', 'blitz'].map(k => `${k} ${f1(L.mean(bd.filter(x => x.man === k).map(x => x.d)))} yd`).join(', ')} (positive = the decoy is better); mean absolute change ${f1(L.mean(bd.map(x => Math.abs(x.d))))} yd.\n` +
     `- **Blockers kept in on a deep post** (sack rate / yards):\n\n` + L.table(['Against', '0 blockers', '1 blocker', '2 blockers'], [protRow('1-man blitzes', x => ['manBlitz', 'zoneBlitz'].includes(x.dp)), protRow('2-man blitz', x => x.dp === 'blitz2'), protRow('All-out blitz', x => x.dp === 'allBlitz'), protRow('Man (no blitz)', x => x.cat === 'man'), protRow('Zones', x => x.cat === 'zone' || x.cat === 'deep'), protRow('ALL', () => true)]) +
     `\n\n### 6. Small plan changes, small result changes\nMoving the end of the first read's route sideways (${n3.length} cases each):\n\n` + L.table(['Nudge', 'Median change', '75th pct', '90th pct', 'Changed by more than 5 yd'], [['1.5 yd', f1(q(n15, 0.5)), f1(q(n15, 0.75)), f1(q(n15, 0.9)), pc(n15.filter(d => d > 5).length / n15.length)], ['3 yd', f1(q(n3, 0.5)), f1(q(n3, 0.75)), f1(q(n3, 0.9)), pc(n3.filter(d => d > 5).length / n3.length)]]) +
