@@ -114,6 +114,7 @@ button img.px{margin:2px 4px}
 #barL,#barR{display:flex;gap:4px;align-self:stretch}
 #barL:empty,#barR:empty,#pAct:empty{display:none}
 #pAct .sm{min-width:122px}
+#pAct .sm.st{min-width:0}
 #barR.wide,#barL.wide{flex:1}
 #tlWrap{display:none;flex:1;align-items:center;gap:5px;min-width:0}
 #tlWrap.show{display:flex}
@@ -156,6 +157,7 @@ button img.px{margin:2px 4px}
 #tour .row button{flex:1}
 #tour .bar{position:sticky;bottom:0;display:flex;gap:6px;padding-top:6px;background:#120a06}
 #tour .bar button{flex:1;min-height:46px}
+#tour .bar button.nar{flex:0 0 76px}
 .pc{display:flex;gap:6px;align-items:center;border:2px solid #5a4630;background:#1c120b;padding:4px}
 .pc.fit{border-color:#4f8a62}
 .pc.mine{border-color:var(--glow)}
@@ -167,13 +169,13 @@ button img.px{margin:2px 4px}
 .tag.fill{background:#1e3a26}
 .sorts button{min-height:34px}
 .rost{display:grid;grid-template-columns:1fr 1fr;gap:4px}
-.rost>div{border:2px solid #3a2a18;padding:3px;line-height:0}
+.rost>div{border:2px solid #3a2a18;padding:3px;line-height:0;cursor:pointer}
 .rost>div.clock{border-color:var(--glow)}
 .rost>div.mine{background:#2a200c}
 .br{display:flex;gap:4px;align-items:stretch}
 .br .col{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:6px;min-width:0}
 .br .m{border:2px solid #3a2a18;background:#1c120b}
-.br .t{display:flex;justify-content:space-between;align-items:center;padding:3px 2px;line-height:0;min-height:22px}
+.br .t{display:flex;justify-content:space-between;align-items:center;padding:3px 2px;line-height:0;min-height:22px;cursor:pointer}
 .br .t+.t{border-top:1px solid #3a2a18}
 .br .t.me{box-shadow:inset 0 0 0 2px var(--glow)}
 .br .t.out{opacity:.4}
@@ -182,8 +184,11 @@ button img.px{margin:2px 4px}
 .mantel{background:linear-gradient(#5a3a22,#5a3a22 76%,#3a2414 76%);border:2px solid #000;padding:4px 4px 8px;display:flex;justify-content:space-around;align-items:flex-end}
 .mantel div{text-align:center;line-height:0}
 .mantel img.px{margin:0 auto 2px;display:block}
-#pcard{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:14;display:none;width:300px;max-width:calc(100% - 24px);padding:8px;background:#1c120b;border:2px solid var(--glow);box-shadow:4px 4px 0 #000;text-align:center;line-height:1.4}
-#pcard.show{display:block}
+#pop{position:absolute;inset:0;z-index:14;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6)}
+#pop.show{display:flex}
+#pcard{width:300px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow-y:auto;padding:8px;background:#1c120b;border:2px solid var(--glow);box-shadow:4px 4px 0 #000;text-align:center;line-height:1.4}
+#pcard canvas{position:static;display:block;width:100%;image-rendering:pixelated;touch-action:manipulation}
+#pcard button{min-height:42px;min-width:140px;margin-top:4px}
 #devBtn{position:absolute;left:2px;top:2px;z-index:16;display:none;min-height:0;padding:2px 4px;font:bold 10px monospace;color:#ff8a7a;background:#000;border:1px solid #ff8a7a;box-shadow:none}
 #devBtn.show{display:block}
 #devp{position:absolute;left:4px;right:4px;top:24px;z-index:16;display:none;max-height:calc(100% - 30px);overflow-y:auto;padding:6px;background:rgba(10,4,2,.94);border:2px solid #ff8a7a;flex-direction:column;gap:5px}
@@ -223,7 +228,7 @@ button img.px{margin:2px 4px}
   </div>
   <div id="title"><canvas id="tcv"></canvas><div id="menu"></div></div>
   <div id="tour"></div>
-  <div id="pcard" data-a="cardX"></div>
+  <div id="pop" data-a="cardX"><div id="pcard"></div></div>
   <button id="devBtn" data-a="devOpen">DEV</button><div id="devp"></div>
 </div>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous" async></script>
@@ -323,6 +328,7 @@ const CONFIG = {
              pulseMs: 420, dim: 0.5,   // blink rate of tap targets; opacity of players who aren't part of the current step
              throwGrab: 40,
              draftMs: 650,       // the computer's pause before each draft pick (Skip ahead: none)
+             revealMs: 3200,     // the draft order drawn from the hat, start to finish (a tap skips it)
              creditYds: 2,       // tournament recaps name a player only if his stat, put back to 3, costs his side at least this many yards (or turns the result)
              g2Ms: 3200,
              holdMs: 450 },     // Turkey Bowl: press and hold a player this long for his card       // Grandma's two-minute warning: up to the house, her line, back down    // px either side of the throw marker that still grabs it
@@ -1238,60 +1244,59 @@ const teamNames = (id, role) => teamPlayers(id, role).map(p => p.name);
 /* =====================================================================
    The neighbourhood: 32 players a tournament drafts from. Data only.
    Six stats from 1 to 5; everyone's add up to CONFIG.players.budget, so everybody is good at something and bad at something.
-   Names, nicknames and lines are placeholders until the characters are written.
    ===================================================================== */
 const STATS = ['speed', 'throwing', 'catching', 'blocking', 'coverage', 'tackling'];
 const SWEATERS = [['#2f6e4a', '#22523a'], ['#e0a82e', '#b9861e'], ['#b0263a', '#861a2a'], ['#efe2bf', '#cfc09a'], ['#6a3a78', '#4e2a5a'], ['#4f8f9a', '#3a6f78'], ['#d8d2c4', '#b4ae9e'], ['#2a3f7a', '#1e2e5a'], ['#e8742a', '#b9541a'], ['#8a4a32', '#6d3826']];
 const SKINS = ['#f0c090', '#a86a44', '#7a4628', '#f8d8b0'], HAIRS = ['#2a1810', '#5a3018', '#b9861e', '#8a8a8a', '#d8d2c4', '#b0263a'];
-// id, name, nickname, number, [speed, throwing, catching, blocking, coverage, tackling], [sweater, trim sweater, skin, hair, hat (0 beanie, 1 cap, 2 headband), build (-1 slim, 0, 1 big)], line
+// id, name, number, [speed, throwing, catching, blocking, coverage, tackling], [sweater, trim sweater, skin, hair, hat (0 beanie, 1 cap, 2 headband), build (-1 slim, 0, 1 big)]
 const PLAYERS = [
-  ['danny', 'Cousin Danny', 'Wheels', 1, [5, 1, 3, 1, 2, 2], [8, 3, 0, 1, 2, -1], 'Already running.'],
-  ['tasha', 'Tasha', 'Jet', 2, [5, 1, 2, 1, 3, 2], [5, 1, 1, 0, 2, -1], 'From two doors down. Fastest on the street.'],
-  ['mo', 'Little Mo', 'Blur', 3, [5, 2, 2, 1, 2, 2], [1, 7, 2, 0, 0, -1], 'Small, quick, impossible to find at bedtime.'],
-  ['linda', 'Aunt Linda', 'Mitts', 4, [2, 1, 5, 2, 2, 2], [2, 3, 0, 2, 0, 0], 'Has never dropped a casserole.'],
-  ['priya', 'Priya', 'Glue', 5, [3, 1, 5, 1, 3, 1], [4, 1, 1, 0, 2, -1], 'If it touches her hands, it stays there.'],
-  ['ray', 'Uncle Ray', 'Velcro', 6, [1, 2, 5, 3, 1, 2], [9, 3, 0, 3, 1, 1], 'Catches everything. Runs nowhere.'],
-  ['joe', 'Grandpa Joe', 'Cannon', 7, [1, 5, 2, 3, 1, 2], [3, 2, 3, 4, 1, 0], 'Threw for State in 1951. Will tell you.'],
-  ['becca', 'Cousin Becca', 'Laser', 8, [2, 5, 2, 1, 2, 2], [7, 1, 0, 2, 2, -1], 'Softball pitcher. Do not stand in the way.'],
-  ['kowalski', 'Mr. Kowalski', 'Rifle', 9, [1, 5, 1, 3, 2, 2], [0, 3, 3, 3, 1, 1], 'The neighbour with the good lawn.'],
-  ['dad', 'Dad', 'Gunslinger', 10, [3, 4, 2, 2, 1, 2], [2, 6, 0, 1, 1, 0], 'Calls every throw a spiral.'],
-  ['stan', 'Uncle Stan', 'Fridge', 11, [1, 1, 2, 5, 1, 4], [6, 7, 0, 0, 0, 1], 'Shaped like one. Moves like one.'],
-  ['tony', 'Big Tony', 'Bulldozer', 13, [1, 2, 1, 5, 2, 3], [8, 0, 1, 0, 1, 1], 'Nobody gets past the driveway.'],
-  ['carol', 'Aunt Carol', 'Wall', 14, [2, 1, 2, 5, 2, 2], [4, 3, 3, 5, 0, 1], 'Blocks like she guards the dessert table.'],
-  ['mia', 'Cousin Mia', 'Hawk', 15, [3, 1, 3, 1, 5, 1], [1, 2, 1, 0, 2, -1], 'Sees the pass before the passer does.'],
-  ['rose', 'Nana Rose', 'Radar', 17, [1, 2, 3, 1, 5, 2], [3, 4, 3, 4, 0, 0], 'Knows where everybody is at all times.'],
-  ['jamal', 'Jamal', 'Shadow', 18, [4, 1, 1, 1, 5, 2], [7, 8, 2, 0, 0, -1], 'You will not shake him.'],
-  ['butch', 'Cousin Butch', 'Hammer', 19, [2, 1, 1, 3, 2, 5], [9, 1, 0, 1, 1, 1], 'Two-hand touch was never his game.'],
-  ['dot', 'Aunt Dot', 'Clamp', 20, [2, 1, 2, 2, 2, 5], [5, 3, 0, 3, 0, 0], 'Hugs that end plays.'],
-  ['pat', 'Officer Pat', 'Lasso', 22, [3, 1, 1, 2, 2, 5], [7, 6, 1, 1, 1, 0], 'Off duty. Mostly.'],
-  ['mom', 'Mom', 'Coach', 23, [2, 3, 2, 2, 3, 2], [0, 1, 0, 1, 2, 0], 'Has a whistle and uses it.'],
-  ['alex', 'Cousin Alex', 'Swiss', 25, [3, 2, 3, 2, 2, 2], [6, 2, 1, 0, 0, 0], 'Pretty good at all of it.'],
-  ['sam', 'Sam', 'Steady', 26, [2, 2, 2, 3, 2, 3], [3, 7, 2, 0, 1, 0], 'The mailman. Rain, sleet or third and long.'],
-  ['kim', 'Kim', 'Utility', 27, [3, 2, 2, 2, 3, 2], [1, 4, 3, 0, 2, -1], 'Next door. Plays wherever you need her.'],
-  ['tyler', 'Tyler', 'Houdini', 28, [4, 4, 1, 1, 2, 2], [2, 1, 0, 2, 0, -1], 'Never where the rush thought he was.'],
-  ['zoe', 'Zoe', 'Flash', 29, [4, 1, 4, 1, 3, 1], [8, 6, 2, 0, 2, -1], 'Track team. Says football is easy.'],
-  ['greg', 'Cousin Greg', 'Tank', 30, [2, 1, 4, 4, 1, 2], [4, 6, 0, 1, 0, 1], 'Catches it, then carries two cousins.'],
-  ['carmen', 'Abuela Carmen', 'Net', 31, [2, 1, 2, 1, 4, 4], [2, 1, 1, 4, 0, 0], 'Nothing gets by. Nothing.'],
-  ['rocket', 'Kid Rocket', 'Bolt', 32, [4, 1, 1, 2, 2, 4], [5, 2, 3, 2, 0, -1], 'Twelve years old and after your quarterback.'],
-  ['dave', 'Pastor Dave', 'Pulpit', 33, [1, 4, 2, 4, 1, 2], [7, 3, 0, 3, 1, 1], 'Stands tall in the pocket. Forgives sacks.'],
-  ['phil', 'Uncle Phil', 'Chains', 35, [2, 2, 4, 3, 1, 2], [0, 8, 2, 3, 1, 0], 'Seven yards. Every time. Seven.'],
-  ['nina', 'Nina', 'Lockdown', 36, [4, 1, 2, 1, 4, 2], [9, 5, 1, 0, 2, -1], 'Your best receiver is her problem now.'],
-  ['brenda', 'Coach Brenda', 'Clipboard', 37, [2, 2, 1, 3, 3, 3], [6, 0, 3, 2, 1, 0], 'Gym teacher. Has seen it all.'],
-].map(([id, name, nick, num, st, lk, line]) => ({ id, name, nick, num, stats: Object.fromEntries(STATS.map((k, i) => [k, st[i]])),
-  look: { sw: SWEATERS[lk[0]][0], swD: SWEATERS[lk[0]][1], trim: SWEATERS[lk[1]][0], num: lk[0] === 1 || lk[0] === 3 || lk[0] === 6 ? '#2a1810' : '#fff6d8', skin: SKINS[lk[2]], hair: HAIRS[lk[3]], hat: lk[4], build: lk[5] }, line }));
+  ['danny', 'Cousin Danny', 1, [5, 1, 3, 1, 2, 2], [8, 3, 0, 1, 2, -1]],
+  ['tasha', 'Tasha', 2, [5, 1, 2, 1, 3, 2], [5, 1, 1, 0, 2, -1]],
+  ['mo', 'Little Mo', 3, [5, 2, 2, 1, 2, 2], [1, 7, 2, 0, 0, -1]],
+  ['linda', 'Aunt Linda', 4, [2, 1, 5, 2, 2, 2], [2, 3, 0, 2, 0, 0]],
+  ['priya', 'Priya', 5, [3, 1, 5, 1, 3, 1], [4, 1, 1, 0, 2, -1]],
+  ['ray', 'Uncle Ray', 6, [1, 2, 5, 3, 1, 2], [9, 3, 0, 3, 1, 1]],
+  ['joe', 'Grandpa Joe', 7, [1, 5, 2, 3, 1, 2], [3, 2, 3, 4, 1, 0]],
+  ['becca', 'Cousin Becca', 8, [2, 5, 2, 1, 2, 2], [7, 1, 0, 2, 2, -1]],
+  ['kowalski', 'Mr. Kowalski', 9, [1, 5, 1, 3, 2, 2], [0, 3, 3, 3, 1, 1]],
+  ['dad', 'Dad', 10, [3, 4, 2, 2, 1, 2], [2, 6, 0, 1, 1, 0]],
+  ['stan', 'Uncle Stan', 11, [1, 1, 2, 5, 1, 4], [6, 7, 0, 0, 0, 1]],
+  ['tony', 'Big Tony', 13, [1, 2, 1, 5, 2, 3], [8, 0, 1, 0, 1, 1]],
+  ['carol', 'Aunt Carol', 14, [2, 1, 2, 5, 2, 2], [4, 3, 3, 5, 0, 1]],
+  ['mia', 'Cousin Mia', 15, [3, 1, 3, 1, 5, 1], [1, 2, 1, 0, 2, -1]],
+  ['rose', 'Nana Rose', 17, [1, 2, 3, 1, 5, 2], [3, 4, 3, 4, 0, 0]],
+  ['jamal', 'Jamal', 18, [4, 1, 1, 1, 5, 2], [7, 8, 2, 0, 0, -1]],
+  ['butch', 'Cousin Butch', 19, [2, 1, 1, 3, 2, 5], [9, 1, 0, 1, 1, 1]],
+  ['dot', 'Aunt Dot', 20, [2, 1, 2, 2, 2, 5], [5, 3, 0, 3, 0, 0]],
+  ['pat', 'Officer Pat', 22, [3, 1, 1, 2, 2, 5], [7, 6, 1, 1, 1, 0]],
+  ['mom', 'Mom', 23, [2, 3, 2, 2, 3, 2], [0, 1, 0, 1, 2, 0]],
+  ['alex', 'Cousin Alex', 25, [3, 2, 3, 2, 2, 2], [6, 2, 1, 0, 0, 0]],
+  ['sam', 'Sam', 26, [2, 2, 2, 3, 2, 3], [3, 7, 2, 0, 1, 0]],
+  ['kim', 'Kim', 27, [3, 2, 2, 2, 3, 2], [1, 4, 3, 0, 2, -1]],
+  ['tyler', 'Tyler', 28, [4, 4, 1, 1, 2, 2], [2, 1, 0, 2, 0, -1]],
+  ['zoe', 'Zoe', 29, [4, 1, 4, 1, 3, 1], [8, 6, 2, 0, 2, -1]],
+  ['greg', 'Cousin Greg', 30, [2, 1, 4, 4, 1, 2], [4, 6, 0, 1, 0, 1]],
+  ['carmen', 'Abuela Carmen', 31, [2, 1, 2, 1, 4, 4], [2, 1, 1, 4, 0, 0]],
+  ['rocket', 'Kid Rocket', 32, [4, 1, 1, 2, 2, 4], [5, 2, 3, 2, 0, -1]],
+  ['dave', 'Pastor Dave', 33, [1, 4, 2, 4, 1, 2], [7, 3, 0, 3, 1, 1]],
+  ['phil', 'Uncle Phil', 35, [2, 2, 4, 3, 1, 2], [0, 8, 2, 3, 1, 0]],
+  ['nina', 'Nina', 36, [4, 1, 2, 1, 4, 2], [9, 5, 1, 0, 2, -1]],
+  ['brenda', 'Coach Brenda', 37, [2, 2, 1, 3, 3, 3], [6, 0, 3, 2, 1, 0]],
+].map(([id, name, num, st, lk]) => ({ id, name, num, stats: Object.fromEntries(STATS.map((k, i) => [k, st[i]])),
+  look: { sw: SWEATERS[lk[0]][0], swD: SWEATERS[lk[0]][1], trim: SWEATERS[lk[1]][0], num: lk[0] === 1 || lk[0] === 3 || lk[0] === 6 ? '#2a1810' : '#fff6d8', skin: SKINS[lk[2]], hair: HAIRS[lk[3]], hat: lk[4], build: lk[5] } }));
 const PLAYER = Object.fromEntries(PLAYERS.map(p => [p.id, p]));
 // eight tournament teams' colours (the hats)
 const SQUADS = [['pie', 'PIE', '#f0a040', '#e8742a', '#e0a82e'], ['gravy', 'GRAVY', '#9fc0ff', '#2a3f7a', '#fff6d8'], ['stuffing', 'STUFFING', '#e8d8b0', '#8a4a32', '#efe2bf'], ['yams', 'YAMS', '#ff9a5a', '#c9571e', '#fff6d8'],
   ['cranberry', 'CRANBERRY', '#ff7a8a', '#b0263a', '#efe2bf'], ['rolls', 'ROLLS', '#f6d060', '#b9861e', '#2a1810'], ['beans', 'GREEN BEANS', '#8fd0a0', '#2f6e4a', '#efe2bf'], ['corn', 'CORN', '#fff2c0', '#e0a82e', '#2f6e4a']]
   .map(([id, name, color, beanie, brim]) => ({ id, name, color, beanie, brim }));
-// a drafted player wears his family's shirt: their colour, their hat colour as the trim (his own skin, hair, hat style and build stay)
+// a drafted player wears his team's shirt: their colour, their hat colour as the trim (his own skin, hair, hat style and build stay)
 const shirt = (look, sq) => { const S = SQUADS[sq], dk = S.color.replace(/[0-9a-f]{2}/gi, h => Math.round(parseInt(h, 16) * 0.78).toString(16).padStart(2, '0')); return Object.assign({}, look, { sw: S.color, swD: dk, trim: S.beanie, num: '#2a1810' }); };
 // a drafted player as the sim sees him: his six stats (plus any turkey legs, +1 each, never past max) spread onto the sim's own numbers. 3 lands on 50, the neutral average
 const statPts = (v, k) => 50 + (v - 3) * CONFIG.players.step * (CONFIG.players.scale[k] != null ? CONFIG.players.scale[k] : 1);
 const SIMSTAT = { speed: ['speed', 'accel'], throwing: ['arm', 'throwAcc'], catching: ['catching', 'hands'], blocking: ['blocking', 'grip', 'power'], coverage: ['coverage', 'close'], tackling: ['tackling', 'reach'] };
 function simPlayer(p, legs) {
   const s = {}, stats = {}; for (const k of STATS) { s[k] = clamp(p.stats[k] + ((legs && legs[k]) | 0), CONFIG.players.min, CONFIG.players.max); for (const q of SIMSTAT[k]) stats[q] = statPts(s[k], q); }
-  return { id: p.id, num: p.num, name: '#' + p.num, full: p.name, nick: p.nick, s, stats, look: p.look, line: p.line, portrait: null, quirks: [] };
+  return { id: p.id, num: p.num, name: '#' + p.num, full: p.name, s, stats, look: p.look, portrait: null, quirks: [] };
 }
 // a squad: four player ids in lineup order (the first plays quarterback) and the turkey legs each has been fed: { id: { stat: n } }
 const squad = (ids, legs) => ids.map(id => simPlayer(PLAYER[id], legs && legs[id]));
@@ -1346,17 +1351,17 @@ const DRAFT = (() => {
   return { lineup, rating, worth, pick, feed, pools, run };
 })();
 
-/* ---------- the Turkey Bowl tournament: eight families draft, then single elimination. Rules and state only (no DOM) ----------
+/* ---------- the Turkey Bowl tournament: one family, eight teams. They draft, then single elimination. Rules and state only (no DOM) ----------
    State is plain JSON (saved as is). Team i drafts i-th in round one (snake after that); the bracket is seeded by draft rating, 1 v 8.
    Computer-vs-computer games are played by the real sim with the Easy planner on both sides (fast, and the draft decides them), seeded so they replay the same. */
-const FAMILIES = [['The Cousins', 'COUSINS'], ["Aunt Peg's Crew", "PEG'S CREW"], ['The In-Laws', 'IN-LAWS'], ["Uncle Bob's Bunch", "BOB'S BUNCH"], ['The Neighbors', 'NEIGHBORS'], ["Grandpa's Gang", "GRANDPA'S"],
-  ['The Kids Table', 'KIDS TABLE'], ['The Carpool', 'CARPOOL'], ['The Leftovers', 'LEFTOVERS'], ['The Second Cousins', '2ND COUSINS'], ['The Drumsticks', 'DRUMSTICKS'], ['The Pie Eaters', 'PIE EATERS']];
+const TEAM_NAMES = [['The Cousins', 'COUSINS'], ["Aunt Peg's Crew", "PEG'S CREW"], ['The In-Laws', 'IN-LAWS'], ["Uncle Bob's Bunch", "BOB'S BUNCH"], ['The Dish Crew', 'DISH CREW'], ["Grandpa's Gang", "GRANDPA'S"],
+  ['The Kids Table', 'KIDS TABLE'], ['The Nappers', 'NAPPERS'], ['The Leftovers', 'LEFTOVERS'], ['The Second Cousins', '2ND COUSINS'], ['The Drumsticks', 'DRUMSTICKS'], ['The Pie Eaters', 'PIE EATERS']];
 const TOUR = (() => {
   const N = () => CONFIG.draft.teams, ROUNDS = () => CONFIG.draft.rounds, WIN = { score: 'tds', timer: 'clock', either: 'either' };
   const shuffle = (a, rng) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const tid = i => 'T' + i;
   function create({ id, level, name, seed, rules }) {      // rules: { win: 'score'|'timer'|'either', tds, clockMin, legs, shutout }
-    const rng = rngMake(seed), slot = Math.floor(rng() * N()), fam = shuffle(FAMILIES.slice(), rng), cols = shuffle(SQUADS.map((_, i) => i), rng);
+    const rng = rngMake(seed), slot = Math.floor(rng() * N()), fam = shuffle(TEAM_NAMES.slice(), rng), cols = shuffle(SQUADS.map((_, i) => i), rng);
     let f = 0; const teams = cols.map((sq, i) => { const h = i === slot, [full, short] = h ? [name, name] : fam[f++]; return { full, short, sq, ids: [], legs: {}, human: h }; });
     const t = { v: 1, id, level, seed, slot, rules, teams, pools: DRAFT.pools(rng), pick: 0, br: null, res: null, round: 0, log: [], stage: 'draft' };
     register(t); return t;
@@ -1647,7 +1652,7 @@ const AI = (() => {
 })();
 
 const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, useBreak, clockLabel, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
-             OFF_FORMS, DEF_FORMS, presetRoute, rngMake, STATS, PLAYERS, PLAYER, SQUADS, simPlayer, squad, DRAFT, TOUR, FAMILIES, shirt };
+             OFF_FORMS, DEF_FORMS, presetRoute, rngMake, STATS, PLAYERS, PLAYER, SQUADS, simPlayer, squad, DRAFT, TOUR, TEAM_NAMES, shirt };
 (typeof window !== 'undefined' ? window : globalThis).BB = BB;
 
 /* =====================================================================
@@ -1686,7 +1691,7 @@ const SAVE = {
   net() { const s = SAVE.read(SAVE.K.net); return s && /^[A-Z]{4}$/.test(s.code) && Date.now() - s.at < CONFIG.save.netMaxAgeMs ? s : null; },
 };
 const ui = { phase: 'title', sel: 1, scrub: 0, cam: { x: 13, y: 20, z: 1 }, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null, level: LEVELS.indexOf(SET.level) < (SET.unlocked | 0 || 1) ? SET.level : 'easy', downs: 0, mem: AI.newMemory(), paused: null, save: SAVE.game() };
-BB.ui = ui; BB.tourDbg = { credit: r => credit(r), scout: tm => scout(tm), needs: ids => needs(ids) };      // for tests
+BB.ui = ui; BB.tourDbg = { credit: r => credit(r), edge: i => edge(i), needs: ids => needs(ids) };      // for tests
 
 /* ---------- pixel font: 5x7 capitals for text, 3x5 digits for jersey numbers ---------- */
 const F5 = {A:'.###./#...#/#...#/#####/#...#/#...#/#...#',B:'####./#...#/#...#/####./#...#/#...#/####.',C:'.###./#...#/#..../#..../#..../#...#/.###.',D:'####./#...#/#...#/#...#/#...#/#...#/####.',E:'#####/#..../#..../####./#..../#..../#####',F:'#####/#..../#..../####./#..../#..../#....',G:'.###./#...#/#..../#.###/#...#/#...#/.###.',H:'#...#/#...#/#...#/#####/#...#/#...#/#...#',I:'#####/..#../..#../..#../..#../..#../#####',J:'..###/...#./...#./...#./...#./#..#./.##..',K:'#...#/#..#./#.#../##.../#.#../#..#./#...#',L:'#..../#..../#..../#..../#..../#..../#####',M:'#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#',N:'#...#/##..#/#.#.#/#..##/#...#/#...#/#...#',O:'.###./#...#/#...#/#...#/#...#/#...#/.###.',P:'####./#...#/#...#/####./#..../#..../#....',Q:'.###./#...#/#...#/#...#/#.#.#/#..#./.##.#',R:'####./#...#/#...#/####./#.#../#..#./#...#',S:'.####/#..../#..../.###./....#/....#/####.',T:'#####/..#../..#../..#../..#../..#../..#..',U:'#...#/#...#/#...#/#...#/#...#/#...#/.###.',V:'#...#/#...#/#...#/#...#/#...#/.#.#./..#..',W:'#...#/#...#/#...#/#.#.#/#.#.#/##.##/#...#',X:'#...#/#...#/.#.#./..#../.#.#./#...#/#...#',Y:'#...#/#...#/.#.#./..#../..#../..#../..#..',Z:'#####/....#/...#./..#../.#.../#..../#####',
@@ -2184,13 +2189,11 @@ const TSAVE = {
 const tsave = () => { if (ui.tour) TSAVE.write(ui.tour); };
 const TPH = ['tSetup', 'tDraft', 'tBracket', 'tLineup', 'tLegs', 'tEnd'], ROUNDN = ['Quarterfinal', 'Semifinal', 'Final'];
 const STAB = { speed: 'SPD', throwing: 'THR', catching: 'CAT', blocking: 'STR', coverage: 'COV', tackling: 'TKL' };
-const ARCH = { speed: 'Burner', throwing: 'Cannon arm', catching: 'Sure hands', blocking: 'Brick wall', coverage: 'Ball hawk', tackling: 'Hammer' };
 const NEUTRAL = { id: 'nt', beanie: '#8a7a5c', brim: '#cfc09a' };
 const tEv = (type, data) => TRACK.tour(type, Object.assign({ tournament_id: ui.tour.id }, data));
 const tTeam = i => TEAMS[TOUR.tid(i)];
 const nameOk = s => norm(s || '').replace(/[^A-Z0-9 .,!?:'&/+()#-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
 const tagH = (s, cls) => `<span class="tag ${cls || ''}">${T(s, { s: 1, c: cls === 'need' ? '#ffb0a0' : cls === 'fill' ? '#8fd0a0' : PAL.w })}</span>`;
-const archOf = st => { const t = STATS.filter(k => st[k] >= 4).sort((a, b) => st[b] - st[a]).slice(0, 2).map(k => ARCH[k]); return t.length ? t : ['All-rounder']; };
 const SPU = new Map();
 function sprImg(pl, team, s = 2, pose = 0) {         // a player as a picture for the DOM screens
   const k = pl.id + team.id + pl.look.sw + pose; let u = SPU.get(k); if (!u) { u = sprite(pl, team, true, false, pose).toDataURL(); SPU.set(k, u); }
@@ -2222,14 +2225,18 @@ function needs(ids) {
   return out;
 }
 const fills = (ids, id) => { const after = needs(ids.concat(id)).map(x => x[0]); return needs(ids).filter(x => !after.includes(x[0])); };
-// the scouting note: their biggest strength and their softest spot, by jersey number so you can find them on the field
-function scout(tm) {
-  const L = TOUR.lineup(tm).map(id => simPlayer(PLAYER[id], tm.legs[id])), qb = L[0], rec = L.slice(1), by = (a, k) => a.slice().sort((x, y) => y.s[k] - x.s[k])[0];
-  const good = [[qb.s.throwing, `Big arm: #${qb.num} can throw it a mile.`], [by(L, 'coverage').s.coverage, `Their #${by(L, 'coverage').num} covers everything.`], [by(rec, 'speed').s.speed, `#${by(rec, 'speed').num} has wheels.`],
-    [by(rec, 'catching').s.catching, `#${by(rec, 'catching').num} catches everything.`], [by(L, 'tackling').s.tackling, `#${by(L, 'tackling').num} hits hard.`], [by(rec, 'blocking').s.blocking - 0.5, `#${by(rec, 'blocking').num} is the strongest one out there.`]].sort((a, b) => b[0] - a[0]);
-  const sum = (a, k) => a.reduce((t, p) => t + p.s[k], 0), bad = [[qb.s.throwing <= 2, 'No real arm.'], [sum(rec, 'speed') <= 6, 'Slow receivers.'], [sum(L.map(p => p).sort((a, b) => b.s.coverage - a.s.coverage).slice(0, 3), 'coverage') <= 7, 'Thin in coverage: throw on them.'],
-    [Math.max(...L.map(p => p.s.tackling)) <= 2, 'Nobody can tackle.'], [Math.max(...rec.map(p => p.s.catching)) <= 2, 'Shaky hands.']].filter(x => x[0]).map(x => x[1]);
-  return (bad.length ? [bad[0]] : []).concat(good[0][0] >= 4 ? [good[0][1]] : []).concat(!bad.length && good[1][0] >= 4 ? [good[1][1]] : []).join(' ') || 'No real weak spot. No real star either.';
+// a team in one line: where it stands furthest above and furthest below the other seven ("Strongest: speed. Weakest: arm.").
+// Each area is the job the draft rating counts (the QB's arm; the two best targets' speed and hands; the best blocker; coverage across three; the two best tacklers), turkey legs included
+const AREAS = ['arm', 'speed', 'hands', 'strength', 'coverage', 'tackling'];
+function areaVals(tm) {
+  const L = TOUR.lineup(tm).map(id => simPlayer(PLAYER[id], tm.legs[id]).s), rest = L.slice(1), top = (a, k, n) => { const v = a.map(p => p[k]).sort((x, y) => y - x).slice(0, n); return v.reduce((t, x) => t + x, 0) / v.length; };
+  return [L[0].throwing, top(rest, 'speed', 2), top(rest, 'catching', 2), top(rest, 'blocking', 1), top(L, 'coverage', 3), top(L, 'tackling', 2)];
+}
+function edge(i) {
+  const t = ui.tour, n = CONFIG.draft.rounds; if (!t || t.teams.some(x => x.ids.length < n)) return '';
+  const V = t.teams.map(areaVals), z = AREAS.map((_, k) => { const col = V.map(v => v[k]), m = col.reduce((a, x) => a + x, 0) / col.length, sd = Math.sqrt(col.reduce((a, x) => a + (x - m) * (x - m), 0) / col.length); return (V[i][k] - m) / Math.max(0.25, sd); });
+  let hi = 0, lo = 0; z.forEach((v, k) => { if (v > z[hi] + 1e-9) hi = k; if (v < z[lo] - 1e-9) lo = k; }); if (hi === lo) lo = z.length - 1 - hi;
+  return `Strongest: ${AREAS[hi]}. Weakest: ${AREAS[lo]}.`;
 }
 // the trophies: Easy bronze, Medium silver, Hard gold. Empty = the outline of the one still to win
 const TROPHY = { easy: ['#d08a4a', '#9a5a2a'], medium: ['#dfe6ee', '#9aa4b2'], hard: ['#ffd76a', '#c9961e'] };
@@ -2248,67 +2255,124 @@ function bigTrophy(lv) {            // the ceremony: the same cup, twice the siz
     R(x, 1, 52, 72, 25, PAL.k); R(x, 2, 53, 70, 23, PAL.wood2); R(x, 4, 55, 66, 19, PAL.wood); ptext(x, 'TURKEY BOWL', 5, 57, PAL.glow); ptext(x, "'94", 28, 66, PAL.glow); u = c.toDataURL(); PICO.set(k, u); }
   return `<img class="px" alt="Turkey Bowl '94 trophy" src="${u}" style="width:222px;height:234px;margin:0 auto">`;
 }
-// a player card: picture, name and nickname, archetype, stats
+// a player row: picture, name and number, stats
 function pcard(id, o = {}) {
   const p = PLAYER[id], legs = o.legs || {}, sp = simPlayer(p, legs).s;
   const ti = o.team && /^T\d$/.test(o.team.id) ? +o.team.id.slice(1) : -1, pic = ti >= 0 ? shirtOf(id, ti) : p;
-  return `<div class="pc${o.fit && o.fit.length ? ' fit' : ''}${o.mine ? ' mine' : ''}"><span data-a="card" data-v="${id}.${ti}">${sprImg(pic, o.team || NEUTRAL, 2, o.pose || 0)}</span><div class="who">${T(p.name, { s: 1 })} ${T(`${p.nick} #${p.num}`, { s: 1, c: PAL.glow })}${o.qb ? tagH('QB') : ''}${o.bump ? tagH(o.bump, 'fill') : ''}<br>`
-    + archOf(sp).map(a => tagH(a)).join('') + (o.fit || []).map(x => tagH('Fills: ' + FILL[x[0]], 'fill')).join('') + `<br>${statsImg(sp, legs)}${o.line ? '<br>' + T(p.line, { s: 1, c: PAL.dim }) : ''}${o.extra || ''}</div>${o.btn || ''}</div>`;
+  return `<div class="pc${o.fit && o.fit.length ? ' fit' : ''}${o.mine ? ' mine' : ''}"><span data-a="card" data-v="${id}.${ti}">${sprImg(pic, o.team || NEUTRAL, 2, o.pose || 0)}</span><div class="who">${T(p.name, { s: 1 })} ${T(`#${p.num}`, { s: 1, c: PAL.glow })}${o.qb ? tagH('QB') : ''}${o.bump ? tagH(o.bump, 'fill') : ''}${(o.fit || []).map(x => tagH('Fills: ' + FILL[x[0]], 'fill')).join('')}<br>${statsImg(sp, legs)}${o.extra || ''}</div>${o.btn || ''}</div>`;
 }
 const tAlive = t => { const me = TOUR.human(t); return !t.res.some((R2, r) => R2.some((x, m) => x && x.w !== me && (t.br[r][2 * m] === me || t.br[r][2 * m + 1] === me))); };      // not knocked out (yet)
 const FILL = { arm: 'QB arm', speed: 'speed', hands: 'hands', cover: 'coverage', tackle: 'tackling', block: 'strength' };
-const legsText = L => { const by = {}; for (const [id, k] of L) (by[id] = by[id] || {})[k] = ((by[id][k]) | 0) + 1; return Object.keys(by).map(id => `${PLAYER[id].nick} ${Object.keys(by[id]).map(k => `+${by[id][k]} ${STAB[k]}`).join(' ')}`).join(', '); };      // "Wheels +2 SPD +1 CAT, Mo +1 THR"
+const legsText = L => { const by = {}; for (const [id, k] of L) (by[id] = by[id] || {})[k] = ((by[id][k]) | 0) + 1; return Object.keys(by).map(id => `${PLAYER[id].name} ${Object.keys(by[id]).map(k => `+${by[id][k]} ${STAB[k]}`).join(' ')}`).join(', '); };      // "Cousin Danny +2 SPD +1 CAT, Little Mo +1 THR"
 const nameShow = () => T(nameOk(ui.tName == null ? 'YOUR CREW' : ui.tName) || ' ', { s: 3, c: '#8fe0ff' }) + '<span class="cur"></span>';      // the team name in the game's own font, with a blinking cursor
 const SCOL = { speed: '#8fe0ff', throwing: '#ffb060', catching: '#8fd0a0', blocking: '#d8a070', coverage: '#c8a0ff', tackling: '#ff8a7a' };      // each stat's colour: its chip, its row of pips on the draft stage
 const SDESC = { speed: 'How fast they run. Gets receivers open and runners to the edge.', throwing: 'Arm strength and accuracy. Deep balls get there; hurried throws stay on target.',
   catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Blocks hard and breaks tackles. Opens lanes and runs through arm tackles.',
   coverage: 'Sticking with receivers. Breaks up passes and picks them off.', tackling: 'Bringing them down. Fewer broken tackles, fewer yards after contact.' };
 const shirtOf = (id, i) => Object.assign({}, PLAYER[id], { look: shirt(PLAYER[id].look, ui.tour.teams[i].sq) });
-const draftOrder = t => { const pool = TOUR.onClock(t) < 0 ? [] : TOUR.pool(t), S = ui.tSort; return S ? pool.slice().sort((a, b) => PLAYER[b].stats[S] - PLAYER[a].stats[S] || DRAFT.worth(PLAYER[b]) - DRAFT.worth(PLAYER[a])) : pool; };
+const bySort = ids => { const S = ui.tSort; return S ? ids.slice().sort((a, b) => PLAYER[b].stats[S] - PLAYER[a].stats[S] || DRAFT.worth(PLAYER[b]) - DRAFT.worth(PLAYER[a])) : ids; };
+const draftOrder = t => bySort(TOUR.onClock(t) < 0 ? [] : TOUR.pool(t));
+// Remaining: the players of the rounds still to come, a row for each round
+const laterRounds = t => { const r = Math.floor(t.pick / CONFIG.draft.teams); return ui.tRem && TOUR.onClock(t) >= 0 ? t.pools.slice(r + 1).map((ids, j) => ({ n: r + 2 + j, ids: bySort(ids) })) : []; };
 // the draft as a living room: this round's players stand in a row on the rug with their stats beneath them. They walk to new spots when you sort,
-// walk in from the hall at the start of a round, and a drafted player pulls on his family's shirt and heads off to them
-let dsBg = null;
+// walk in from the hall at the start of a round, and a drafted player pulls on his team's shirt and heads off to them.
+// With Remaining on, the later rounds line up behind them on the carpet
+const STG = { H: 116, feet: 84, row: 72 }, dsBgs = new Map();
 function stageBg(W, H) {
-  if (dsBg && dsBg.width === W && dsBg.height === H) return dsBg;
-  const c = (dsBg = mkCanvas(W, H)).getContext('2d'), K = PAL.k;
+  const key = W + 'x' + H; let bg = dsBgs.get(key); if (bg) return bg;
+  if (dsBgs.size > 12) dsBgs.clear();
+  const c = (bg = mkCanvas(W, H)).getContext('2d'), K = PAL.k; dsBgs.set(key, bg);
   R(c, 0, 0, W, 60, '#e8d4a8'); for (let x = 3; x < W; x += 8) R(c, x, 0, 2, 60, '#dfc898'); for (let y = 6; y < 56; y += 12) for (let x = (y / 12 % 2) * 4; x < W; x += 8) R(c, x + 1, y, 2, 2, '#c0485a');
   R(c, 0, 52, W, 8, '#8a5a34'); R(c, 0, 52, W, 2, '#a87848');
   R(c, 10, 8, 34, 26, K); R(c, 11, 9, 32, 24, '#9fc8e8'); R(c, 26, 9, 2, 24, K); R(c, 11, 20, 32, 2, K); R(c, 6, 6, 8, 32, '#b0263a'); R(c, 40, 6, 8, 32, '#b0263a'); R(c, 6, 5, 42, 3, PAL.wood2);      // window with curtains
   R(c, W - 44, 24, 34, 28, K); R(c, W - 43, 25, 32, 26, PAL.wood); R(c, W - 39, 27, 24, 18, '#3a3a3e'); R(c, W - 37, 29, 20, 14, '#5a7a6a'); pline(c, W - 27, 24, W - 33, 12, K); pline(c, W - 27, 24, W - 20, 13, K);      // the TV, rabbit ears and all
   R(c, 0, 60, W, H - 60, '#8a6a3a'); for (let i = 0; i < W * (H - 60) / 14; i++) R(c, Math.random() * W, 60 + Math.random() * (H - 60), 1, 2, '#7a5a2c');      // shag carpet
   ell(c, W / 2, 80, W / 2 - 6, 9, '#8a2a2e'); ell(c, W / 2, 80, W / 2 - 12, 6, PAL.cream); ell(c, W / 2, 80, W / 2 - 18, 4, '#2f6e4a');      // the rug they stand on
-  return dsBg;
+  return bg;
 }
 function drawStage(now) {
   const cv2 = $('dstage'), t = ui.tour; if (!cv2 || !t) return;
-  const k = Math.max(2, Math.round(cv2.clientWidth / 195)), W = Math.floor(cv2.clientWidth / k), H = 116; if (!W) return;
+  const later = laterRounds(t), cut = later.length ? 40 : 0, k = Math.max(2, Math.round(cv2.clientWidth / 195)), W = Math.floor(cv2.clientWidth / k), top = STG.H - cut, H = top + later.length * STG.row, feet0 = STG.feet - cut; if (!W) return;      // with more rows to show, less of the wall
   if (cv2.width !== W || cv2.height !== H) { cv2.width = W; cv2.height = H; cv2.style.height = H * k + 'px'; }
-  const c = cv2.getContext('2d'), D = ui.ds = ui.ds || { x: {}, leave: [] }, dt = Math.min(0.1, (now - (D.at || now)) / 1000), order = draftOrder(t), colW = W / 8, feet = 84, me = TOUR.human(t), mine = t.teams[me];
-  D.at = now; D.k = k; D.colW = colW; D.order = order;
-  c.drawImage(stageBg(W, H), 0, 0);
+  const c = cv2.getContext('2d'), D = ui.ds = ui.ds || { x: {}, leave: [] }, dt = Math.min(0.1, (now - (D.at || now)) / 1000), order = draftOrder(t), colW = W / 8, me = TOUR.human(t), mine = t.teams[me], myTurn = TOUR.onClock(t) === me;
+  D.at = now; D.k = k; D.colW = colW; D.order = order; D.later = later; D.top = top;
+  c.drawImage(stageBg(W, H + cut), 0, -cut);
   const step = Math.floor(now / 130) % 2, team = NEUTRAL;
-  order.forEach((id, i) => {
-    const tx = (i + 0.5) * colW; if (D.x[id] == null) D.x[id] = W + 6 + i * 6;      // new round: they come in from the hall, on the right
+  const stand = (id, i, feet, cur) => {
+    const tx = (i + 0.5) * colW; if (D.x[id] == null) D.x[id] = cur ? W + 6 + i * 6 : tx;      // new to the room: they come in from the hall, on the right (later rounds are already lined up)
     const dx = tx - D.x[id], mv = Math.abs(dx) > 0.5; D.x[id] += Math.sign(dx) * Math.min(Math.abs(dx), 160 * dt);
     const X = Math.round(D.x[id]), pl = PLAYER[id];
     shadowOf(c, X + 2, feet - 6, 12); c.drawImage(sprite(pl, team, true, mv && step, 0, mv && dx < 0), X - 9, feet - 30);
-    if (ui.tSel === id) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = X + sx * 11, y = feet - 15 + sy * 17; R(c, x - (sx > 0 ? 2 : 0), y, 3, 1, PAL.glow); R(c, x, y - (sy > 0 ? 2 : 0), 1, 3, PAL.glow); }
-    if (fills(mine.ids, id).length && TOUR.onClock(t) === me && Math.floor(now / 400) % 2) ptext(c, '+', X - 2, feet - 40, '#8fd0a0', 1, { outline: PAL.k });
+    if (cur && ui.tSel === id) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = X + sx * 11, y = feet - 15 + sy * 17; R(c, x - (sx > 0 ? 2 : 0), y, 3, 1, PAL.glow); R(c, x, y - (sy > 0 ? 2 : 0), 1, 3, PAL.glow); }
+    if (cur && myTurn && fills(mine.ids, id).length && Math.floor(now / 400) % 2) ptext(c, '+', X - 2, feet - 40, '#8fd0a0', 1, { outline: PAL.k });
     STATS.forEach((st, r2) => { const v = pl.stats[st], on = !ui.tSort || ui.tSort === st, pw = Math.max(2, Math.floor((colW - 3) / 5) - 1);
       for (let n = 0; n < 5; n++) R(c, Math.round(X - (5 * (pw + 1)) / 2) + n * (pw + 1), feet + 5 + r2 * 4, pw, 3, n < v ? (on ? SCOL[st] : '#8a7a5c') : '#3a2a18'); });
-  });
-  for (const id in D.x) if (!order.includes(id) && !D.leave.some(L => L.id === id)) delete D.x[id];
+  };
+  order.forEach((id, i) => stand(id, i, feet0, true));
+  later.forEach((L, j) => { const y0 = top + j * STG.row; R(c, 0, y0, W, 10, '#3a2a18'); ptext(c, 'ROUND ' + L.n, 3, y0 + 2, PAL.cream); L.ids.forEach((id, i) => stand(id, i, y0 + 43, false)); });
+  const shown = new Set(order.concat(...later.map(L => L.ids)));
+  for (const id in D.x) if (!shown.has(id) && !D.leave.some(L => L.id === id)) delete D.x[id];
   D.leave = D.leave.filter(L => now - L.t0 < 1100);
-  for (const L of D.leave) {           // drafted: a flash into the family's shirt, then off down the hall to them
-    const u = (now - L.t0) / 1100, worn = u > 0.18 || Math.floor(now / 60) % 2, pl = worn ? shirtOf(L.id, L.team) : PLAYER[L.id], y = feet + Math.max(0, u - 0.25) * 70;
+  for (const L of D.leave) {           // drafted: a flash into the team's shirt, then off down the hall to them
+    const u = (now - L.t0) / 1100, worn = u > 0.18 || Math.floor(now / 60) % 2, pl = worn ? shirtOf(L.id, L.team) : PLAYER[L.id], y = feet0 + Math.max(0, u - 0.25) * 70;
     c.globalAlpha = Math.min(1, (1 - u) * 3); c.drawImage(sprite(pl, worn ? tTeam(L.team) : team, false, Math.floor(now / 120) % 2, 0), Math.round(L.x) - 9, Math.round(y) - 30); c.globalAlpha = 1;
   }
 }
-// a player card: picture, name, nickname, his line, what he's good at, all six stats. Opened from the draft, the rosters, the lineup, or a long press on the field
+// a team in the living room (the team card): its players lined up in their shirts, quarterback first, each one's six stats beneath him (turkey-leg points in gold)
+function drawTeamStage(now) {
+  const cv2 = $('tstage'), t = ui.tour, C = ui.card; if (!cv2 || !t || !C || C.team == null) return;
+  const tm = t.teams[C.team], ids = TOUR.lineup(tm), k = Math.max(2, Math.round(cv2.clientWidth / 142)), W = Math.floor(cv2.clientWidth / k), H = 142; if (!W) return;
+  if (cv2.width !== W || cv2.height !== H) { cv2.width = W; cv2.height = H; cv2.style.height = H * k + 'px'; }
+  const c = cv2.getContext('2d'), g = 21, colW = (W - g) / 4, feet = STG.feet, pw = Math.max(2, Math.floor((colW - 4) / 5) - 1);
+  ui.ts = { k, g, colW, ids, team: C.team };
+  c.drawImage(stageBg(W, H), 0, 0); R(c, 0, feet + 5, W, H - feet - 5, '#1c120b');
+  STATS.forEach((st, r) => ptext(c, STAB[st], 2, feet + 9 + r * 8, SCOL[st]));
+  ids.forEach((id, i) => { const X = Math.round(g + (i + 0.5) * colW), lg = tm.legs[id] || {}, s = simPlayer(PLAYER[id], lg).s;
+    shadowOf(c, X + 2, feet - 6, 12); c.drawImage(sprite(shirtOf(id, C.team), tTeam(C.team), true, false, 0), X - 9, feet - 30);
+    if (i === 0) ptext(c, 'QB', X - 5, feet - 41, PAL.glow, 1, { outline: PAL.k });
+    STATS.forEach((st, r) => { for (let n = 0; n < 5; n++) R(c, Math.round(X - (5 * (pw + 1)) / 2) + n * (pw + 1), feet + 9 + r * 8, pw, 6, n < s[st] ? (n >= s[st] - (lg[st] | 0) ? PAL.glow : SCOL[st]) : '#3a2a18'); }); });
+}
+// the draft order, drawn from a hat on Grandma's table: slips come out one at a time, first pick first, and land on their numbers. Yours is called out. A tap skips it
+function drawReveal(now) {
+  const cv2 = $('drev'), t = ui.tour, V = ui.tRev; if (!cv2 || !t || !V) return;
+  const k = Math.max(2, Math.round(cv2.clientWidth / 195)), W = Math.floor(cv2.clientWidth / k), H = 150; if (!W) return;
+  if (cv2.width !== W || cv2.height !== H) { cv2.width = W; cv2.height = H; cv2.style.height = H * k + 'px'; }
+  const c = cv2.getContext('2d'), K = PAL.k, n = t.teams.length, T0 = CONFIG.ui.revealMs, gap = T0 * 0.085, fly = T0 * 0.12, el = now - V.t0, cx = W >> 1, hx = cx - 10, hy = 30;
+  const at = i => 250 + i * gap, u = i => clamp((el - at(i)) / fly, 0, 1), pulling = t.teams.some((_, i) => u(i) > 0 && u(i) < 0.5);
+  // the dining room: wallpaper, Grandma behind her table, the hat on the tablecloth
+  R(c, 0, 0, W, 66, '#e8d4a8'); for (let x = 3; x < W; x += 8) R(c, x, 0, 2, 66, '#dfc898'); for (let y = 6; y < 44; y += 12) for (let x = (y / 12 % 2) * 4; x < W; x += 8) R(c, x + 1, y, 2, 2, '#c0485a');
+  R(c, 0, 44, W, 22, '#8a5a34'); R(c, 0, 44, W, 2, '#a87848');
+  c.drawImage(grandmaImg(0, pulling), cx + 12, 20);
+  R(c, cx - 67, 45, 134, 21, K); R(c, cx - 66, 46, 132, 19, PAL.cream); R(c, cx - 66, 52, 132, 2, '#b0263a'); for (let x = cx - 62; x < cx + 64; x += 8) R(c, x, 58, 4, 4, '#b0263a');
+  R(c, hx - 10, hy + 3, 20, 15, K); R(c, hx - 9, hy + 4, 18, 13, '#4a4a52'); R(c, hx - 9, hy + 4, 3, 13, '#5e5e68'); R(c, hx - 9, hy + 6, 18, 3, '#b0263a'); ell(c, hx, hy + 3, 17, 3, K); ell(c, hx, hy + 3, 16, 2, '#4a4a52'); ell(c, hx, hy + 3, 9, 1, '#1e1e24'); R(c, hx - 5, hy, 4, 3, PAL.w); R(c, hx + 2, hy - 1, 4, 4, PAL.w);      // Grandpa's hat, upside down, slips showing
+  // the order: 1 to 4 down the left, 5 to 8 down the right
+  R(c, 0, 66, W, H - 66, '#120a06');
+  const spot = i => [6 + (i >= n / 2 ? W >> 1 : 0), 73 + (i % (n / 2)) * 13];
+  let landed = 0;
+  t.teams.forEach((tm, i) => { const [x, y] = spot(i), col = tTeam(i).color, v = u(i);
+    ptext(c, String(i + 1), x, y, tm.human && v >= 1 ? PAL.glow : PAL.dim);
+    if (v >= 1) { landed++; if (tm.human) { R(c, x - 4, y - 3, (W >> 1) - 5, 13, PAL.glow); R(c, x - 3, y - 2, (W >> 1) - 7, 11, '#2a200c'); ptext(c, String(i + 1), x, y, PAL.glow); } ptext(c, tm.short, x + 10, y, col); } });
+  t.teams.forEach((tm, i) => { const v = u(i); if (v <= 0 || v >= 1) return; const [x, y] = spot(i), X = Math.round(hx + (x + 12 - hx) * v), Y = Math.round(hy + (y + 3 - hy) * v - 30 * Math.sin(Math.PI * v));
+    R(c, X - 5, Y - 4, 11, 8, K); R(c, X - 4, Y - 3, 9, 6, PAL.w); R(c, X - 2, Y - 1, 5, 2, tTeam(i).color); });
+  if (landed > V.n) { V.n = landed; SFX.play(landed - 1 === t.slot ? 'lock' : 'tap'); }
+  if (u(t.slot) >= 1) ptext(c, `YOU PICK ${ordinal(t.slot + 1)}`, cx, 131, PAL.glow, 2, { align: 'center', shadow: '#000' });
+  if (el >= T0) revDone();
+}
+function revDone() { if (!ui.tRev) return; ui.tRev = null; draftTick(); updateUI(); }
+// the popup card. A player: picture, name and number, team, stats; in the draft, what he would fix, the round he comes up in, and Draft when he can be taken.
+// A team: its players lined up in the living room (tap one for his card) and its strongest and weakest area. A tap anywhere outside closes it
+const openCard = C => { const P = ui.card; if (P && P.team != null && C.id) C.back = P.team; ui.card = C; ui.cardAt = performance.now(); };
 function cardHTML(C) {
-  const p = PLAYER[C.id], t = ui.tour, tm = t && C.ti >= 0 ? t.teams[C.ti] : null, legs = tm ? tm.legs[C.id] : null, sp = simPlayer(p, legs).s;
-  return `${sprImg(tm ? shirtOf(C.id, C.ti) : p, tm ? tTeam(C.ti) : NEUTRAL, 3)}<div>${T(p.name, { c: PAL.w })}</div><div>${T(`${p.nick} #${p.num}`, { c: PAL.glow })}</div>`
-    + (tm ? `<div>${T(tm.full, { s: 1, c: tTeam(C.ti).color })}</div>` : '') + `<div>${archOf(sp).map(a => tagH(a)).join('')}</div><div>${statsImg(sp, legs)}</div><div>${T(p.line, { s: 1, c: PAL.dim })}</div><div>${T('Tap to close', { s: 1, c: '#8a7a5c' })}</div>`;
+  const t = ui.tour;
+  if (C.team != null) { const tm = t.teams[C.team], e = edge(C.team), ids = TOUR.lineup(tm);
+    return `<div>${tName(C.team, 2)}${tm.seed ? ' ' + T(`seed ${tm.seed}`, { s: 1, c: PAL.dim }) : ''}</div><canvas id="tstage"></canvas>`
+      + `<div style="display:flex;padding-left:42px;line-height:0">${[0, 1, 2, 3].map(i => ids[i] ? `<span data-a="card" data-v="${ids[i]}.${C.team}" style="flex:1;min-width:0;padding:4px 0;cursor:pointer">${T(PLAYER[ids[i]].name, { s: 1 })}</span>` : '<span style="flex:1"></span>').join('')}</div>` + (e ? `<div>${T(e)}</div>` : ''); }
+  const p = PLAYER[C.id], tm = t && C.ti >= 0 ? t.teams[C.ti] : null, legs = tm ? tm.legs[C.id] : null, sp = simPlayer(p, legs).s;
+  let draft = '';
+  if (!tm && t && ui.phase === 'tDraft' && TOUR.onClock(t) >= 0) { const me = TOUR.human(t), now = TOUR.pool(t).includes(C.id), tags = fills(t.teams[me].ids, C.id).map(x => tagH('Fills: ' + FILL[x[0]], 'fill')).join('') + (now ? '' : tagH('Round ' + (t.pools.findIndex(q => q.includes(C.id)) + 1)));
+    draft = (tags ? `<div>${tags}</div>` : '') + (now && TOUR.onClock(t) === me ? btn('tPick', 'Draft', { v: C.id, cls: 'go' }) : ''); }
+  return `${sprImg(tm ? shirtOf(C.id, C.ti) : p, tm ? tTeam(C.ti) : NEUTRAL, 3)}<div>${T(p.name)} ${T('#' + p.num, { c: PAL.glow })}</div>`
+    + (tm ? `<div>${T(tm.full, { s: 1, c: tTeam(C.ti).color })}</div>` : '') + `<div>${statsImg(sp, legs)}</div>` + draft;
 }
 const tName = (i, s = 1) => T(ui.tour.teams[i].full, { s, c: tTeam(i).color });
 
@@ -2316,9 +2380,9 @@ const tName = (i, s = 1) => T(ui.tour.teams[i].full, { s, c: tTeam(i).color });
 function tourNew() {
   const lv = LEVELS[Math.min(LEVELS.indexOf(ui.tLevel || 'easy'), (SET.tourUnlocked || 1) - 1)] || 'easy';
   const t = TOUR.create({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), level: lv, name: nameOk(ui.tName) || 'YOUR CREW', seed: (Math.random() * 2 ** 31) | 0, rules: RULES.tour() });
-  ui.tour = t; ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.ds = null; ui.tSel = null; tsave();
+  ui.tour = t; ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.ds = null; ui.tSel = null; ui.tRem = false; ui.card = null; tsave();
   tEv('tournament_start', { difficulty: lv, slot: t.slot + 1, rules: t.rules });
-  ui.phase = 'tDraft'; draftTick();
+  ui.phase = 'tDraft'; ui.tRev = { t0: performance.now(), n: 0 };      // first, the order comes out of the hat (drawReveal starts the picks)
 }
 function tourPickId(id, human) {
   const t = ui.tour, r = Math.floor(t.pick / CONFIG.draft.teams), n = t.pick + 1, i = TOUR.pick(t, id); if (i < 0) return;
@@ -2327,7 +2391,7 @@ function tourPickId(id, human) {
   tEv('draft_pick', { round: r + 1, pick: n, player: id, by: human ? 'human' : 'ai', team_slot: i + 1 }); tsave();
 }
 function draftTick() {               // the computer picks with a short pause (Skip: no pause) until it is your turn or the draft is over
-  clearTimeout(ui.tT); const t = ui.tour; if (!t || ui.phase !== 'tDraft') return;
+  clearTimeout(ui.tT); const t = ui.tour; if (!t || ui.phase !== 'tDraft' || ui.tRev) return;
   const on = TOUR.onClock(t); if (on < 0 || t.teams[on].human) { ui.tSkip = false; return updateUI(); }
   ui.tT = setTimeout(() => { if (ui.phase !== 'tDraft' || ui.tour !== t || TOUR.onClock(t) !== on) return; tourPickId(TOUR.aiChoice(t), false); updateUI(); draftTick(); }, ui.tSkip ? 30 : CONFIG.ui.draftMs);
 }
@@ -2372,7 +2436,7 @@ function legGive(id, k) {
 function legUndo() { const t = ui.tour, tm = t.teams[TOUR.human(t)], g = t.given.pop(); if (!g) return; tm.legs[g[0]][g[1]]--; if (!tm.legs[g[0]][g[1]]) delete tm.legs[g[0]][g[1]]; t.due++; ui.tBump = null; tsave(); }
 function legsDone() { const t = ui.tour; for (const [player, stat] of t.given) tEv('turkey_leg', { round: t.round + 1, player, stat }); t.given = []; t.legsWon = 0; t.round++; t.stage = 'bracket'; ui.phase = 'tBracket'; tsave(); }
 function tourResume() {
-  const t = TSAVE.read(); if (!t) return; ui.tour = t; TOUR.register(t); ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.tBusy = null;
+  const t = TSAVE.read(); if (!t) return; ui.tour = t; TOUR.register(t); ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.tBusy = null; ui.tRev = null; ui.tRem = false; ui.card = null;
   if (t.stage === 'draft') { ui.phase = 'tDraft'; return draftTick(); }
   if (t.stage === 'game' && t.cur) {
     const c = t.cur, me = TOUR.human(t), [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
@@ -2393,7 +2457,7 @@ function credit(run) {
   const last = ty => { for (let i = E.length - 1; i >= 0; i--) if (E[i].type === ty) return E[i]; return null; };
   const val = x => x.type === 'td' ? 40 : x.type === 'int' ? -25 : x.type === 'incomplete' ? 0 : Math.round(x.y - los);
   const v0 = val(r), c = last('catch'), th = last('throw'), kb = E.filter(e => e.type === 'engage').sort((a, b) => b.q - a.q)[0], cands = [];
-  const add = (side, i, k, text) => { const pl = (side === 'o' ? oT : dT)[i]; if (pl && pl.s && pl.s[k] >= 4) cands.push({ side, i, k, text: text.replace('{N}', pl.nick) }); };
+  const add = (side, i, k, text) => { const pl = (side === 'o' ? oT : dT)[i]; if (pl && pl.s && pl.s[k] >= 4) cands.push({ side, i, k, text: text.replace('{N}', pl.full) }); };
   if (r.type === 'int' && r.byI >= 0) { add('d', r.byI, 'coverage', '{N} picked it off'); add('d', r.byI, 'speed', '{N} closed in a flash'); }
   if (r.type === 'incomplete' && r.why === 'breakup' && r.byI >= 0) { add('d', r.byI, 'coverage', '{N} jumped the route'); add('d', r.byI, 'speed', '{N} closed in a flash'); }
   if ((r.type === 'tackle' || r.type === 'oob') && r.byI >= 0 && v0 <= 3) { add('d', r.byI, 'tackling', `{N} wrapped up ${O(r.who)}`); add('d', r.byI, 'speed', `{N} ran down ${O(r.who)}`); }
@@ -2419,57 +2483,56 @@ function tourHTML() {
   const t = ui.tour, ph = ui.phase, big = (s, c) => `<div class="hd">${T(s, { s: 3, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="hd">${T(s, { c: c || PAL.w })}</div>`, sm = (s, c) => T(s, { s: 1, c: c || PAL.dim });
   if (ph === 'tSetup') {
     const un = SET.tourUnlocked || 1, lv = LEVELS[Math.min(LEVELS.indexOf(ui.tLevel || 'easy'), un - 1)], cap = l => l[0].toUpperCase() + l.slice(1);
-    return big('Turkey Bowl') + par('One family. Eight teams. Let the 1994 Turkey Bowl begin.', PAL.dim)
+    return big('Turkey Bowl') + par('Eight teams. Draft four players, then win three games.', PAL.dim)
       + LEVELS.map((l, i) => i < un ? btn('tLevel', l, { v: l, cls: lv === l ? 'go' : '' }) : btn('tLevel', `${cap(l)} - win on ${cap(LEVELS[i - 1])} to unlock`, { v: l, dis: true })).join('')
       + `<div class="hd">${sm('Your team name')}</div><label class="tname" for="tname"><span id="tnameShow">${nameShow()}</span><input id="tname" maxlength="12" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Team name" value="${esc(ui.tName == null ? 'YOUR CREW' : ui.tName)}"></label>`
       + `<div class="bar">${btn('menu', 'Back')}${btn('tStart', 'Start the draft', { cls: 'go' })}</div>`;
   }
   const me = TOUR.human(t), mine = t.teams[me];
   if (ph === 'tDraft') {
-    const on = TOUR.onClock(t), done = on < 0, myTurn = on === me, r = Math.min(CONFIG.draft.rounds, Math.floor(t.pick / CONFIG.draft.teams) + 1), nd = needs(mine.ids), S = ui.tSort, pool = draftOrder(t);
-    if (ui.tSel && !pool.includes(ui.tSel)) ui.tSel = null;
-    const rost = t.teams.map((tm, i) => `<div class="${i === on ? 'clock' : ''} ${tm.human ? 'mine' : ''}">${tName(i)}<br>${[0, 1, 2, 3].map(k => tm.ids[k] ? `<span data-a="card" data-v="${tm.ids[k]}.${i}">${sprImg(shirtOf(tm.ids[k], i), tTeam(i), 1)}</span>` : `<span style="display:inline-block;width:18px;height:30px;margin:1px 2px;border:1px dashed #5a4630;vertical-align:middle"></span>`).join('')}</div>`).join('');
+    if (ui.tRev) return `<div data-a="tRevX" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px">${big('Draft order')}<canvas id="drev" style="width:100%;image-rendering:pixelated"></canvas></div><div class="bar">${btn('tRevX', 'Skip', { cls: 'go' })}</div>`;
+    const on = TOUR.onClock(t), done = on < 0, myTurn = on === me, r = Math.min(CONFIG.draft.rounds, Math.floor(t.pick / CONFIG.draft.teams) + 1), nd = needs(mine.ids), S = ui.tSort, pool = draftOrder(t), rem = ui.tRem && r < CONFIG.draft.rounds;
+    if (ui.tSel && (!pool.includes(ui.tSel) || ui.tRem)) ui.tSel = null;
+    const rost = t.teams.map((tm, i) => `<div data-a="team" data-v="${i}" class="${i === on ? 'clock' : ''} ${tm.human ? 'mine' : ''}">${tName(i)}<br>${[0, 1, 2, 3].map(k => tm.ids[k] ? sprImg(shirtOf(tm.ids[k], i), tTeam(i), 1) : `<span style="display:inline-block;width:18px;height:30px;margin:1px 2px;border:1px dashed #5a4630;vertical-align:middle"></span>`).join('')}</div>`).join('');
     return `<div class="hd">${done ? T('Draft complete', { s: 2, c: PAL.glow }) : myTurn ? T('Your pick!', { s: 3, c: PAL.glow }) : T('On the clock: ', { c: PAL.dim }) + tName(on, 2)}</div>`
-      + `<div class="hd">${sm(done ? '' : `Round ${r} of ${CONFIG.draft.rounds}, pick ${t.pick + 1} of ${TOUR.total()}. ` + (ui.tLast || `You pick ${ordinal(t.slot + 1)} in round 1, then snake order.`), PAL.w)}</div>`
-      + (done ? '' : `<canvas id="dstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas>`)
-      + (mine.ids.length ? `<div class="hd">${sm('Your needs: ')}${nd.length ? nd.map(x => tagH(x[1], 'need')).join('') : sm('none right now', '#8fd0a0')}</div>` : '')
+      + (done ? '' : `<div class="hd">${sm(`Round ${r} of ${CONFIG.draft.rounds}, pick ${t.pick + 1} of ${TOUR.total()}. ` + (ui.tLast || `You pick ${ordinal(t.slot + 1)}.`), PAL.w)}</div>`
+        + `<canvas id="dstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas>`)
+      + (mine.ids.length && !done ? `<div class="hd">${sm('Your needs: ')}${nd.length ? nd.map(x => tagH(x[1], 'need')).join('') : sm('none', '#8fd0a0')}</div>` : '')
       + (done ? '' : row(STATS.map(k => btn('tSort', STAB[k], { v: k, on: S === k, raw: `<span style="display:block;height:3px;margin:0 6px 3px;background:${SCOL[k]}"></span>` })).join(''), 'sorts')
-        + `<div class="hd">${S ? T(STAB[S] + ': ', { s: 1, c: SCOL[S] }) + sm(SDESC[S], PAL.w) : sm('Sort by a stat. Tap a player for his card.')}</div>`
-        + (ui.tSel ? pcard(ui.tSel, { fit: fills(mine.ids, ui.tSel), line: true, btn: myTurn ? btn('tPick', 'Draft', { v: ui.tSel, cls: 'go' }) : '' }) : ''))
-      + `<div class="hd">${sm('The families')}</div><div class="rost">${rost}</div>`
-      + `<div class="bar">${btn('menu', 'Menu')}${done ? btn('tSee', 'See the bracket', { cls: 'go' }) : myTurn ? '' : btn('tSkipPicks', 'Skip ahead')}</div>`;
+        + `<div class="hd">${S ? T(STAB[S] + ': ', { s: 1, c: SCOL[S] }) + sm(SDESC[S], PAL.w) : sm('Tap a stat to sort. Tap a player to see him.')}</div>`
+        + (ui.tSel ? pcard(ui.tSel, { fit: fills(mine.ids, ui.tSel), btn: myTurn ? btn('tPick', 'Draft', { v: ui.tSel, cls: 'go' }) : '' }) : ''))
+      + `<div class="hd">${sm('Teams. Tap one to see it.')}</div><div class="rost">${rost}</div>`
+      + `<div class="bar">${btn('menu', 'Menu', { cls: done ? '' : 'nar' })}${done ? btn('tSee', 'See the bracket', { cls: 'go' }) : (r < CONFIG.draft.rounds ? btn('tRem', 'Remaining', { on: rem }) : '') + (myTurn ? '' : btn('tSkipPicks', 'Skip ahead'))}</div>`;
   }
   if (ph === 'tBracket' || ph === 'tEnd') {
     const pos = t.br[0].indexOf(me), alive = tAlive(t);
-    const trow = (i, sc, won, played) => i == null ? `<div class="t">${sm('-')}</div>` : `<div class="t${i === me ? ' me' : ''}${played && !won ? ' out' : ''}"><span>${T(t.teams[i].short, { s: 1, c: tTeam(i).color })}</span>${sc != null ? T(String(sc), { s: 1, c: won ? PAL.w : PAL.dim }) : ''}</div>`;
+    const trow = (i, sc, won, played) => i == null ? `<div class="t">${sm('-')}</div>` : `<div data-a="team" data-v="${i}" class="t${i === me ? ' me' : ''}${played && !won ? ' out' : ''}"><span>${T(t.teams[i].short, { s: 1, c: tTeam(i).color })}</span>${sc != null ? T(String(sc), { s: 1, c: won ? PAL.w : PAL.dim }) : ''}</div>`;
     const hdr = `<div class="br">${[0, 1, 2].map(r => `<div class="col">${sm(r === 2 ? 'Final' : ROUNDN[r] + 's')}</div>`).join('')}</div>`, cols = [0, 1, 2].map(r => `<div class="col">${Array.from({ length: 4 >> r }, (_, m) => {
       const a = t.br[r][2 * m], b = t.br[r][2 * m + 1], x = t.res[r][m], path = alive && (pos >> (r + 1)) === m && !(a === me || b === me) && !x;
       return `<div class="m${path ? ' next' : ''}">${trow(a, x && x.score[0], x && x.w === a, !!x)}${trow(b, x && x.score[1], x && x.w === b, !!x)}</div>`; }).join('')}</div>`).join('');
     const champ = t.br[3][0];
-    let body = big(ph === 'tEnd' ? (champ === me ? 'Champions!' : 'Turkey Bowl over') : ui.tBusy ? 'Around the yard' : `The ${ROUNDN[t.round].toLowerCase()}`) + par(`${t.level} Turkey Bowl`, PAL.dim);
+    let body = big(ph === 'tEnd' ? (champ === me ? 'Champions!' : 'Turkey Bowl over') : ui.tBusy ? 'Other games' : `The ${ROUNDN[t.round].toLowerCase()}`) + par(`${t.level} Turkey Bowl`, PAL.dim);
     if (ph === 'tEnd') {
       const place = TOUR.finish(t, me);
       body = champ === me ? big('Champions!') + `<div class="hd">${bigTrophy(t.level)}</div><div class="hd">${TOUR.lineup(mine).map(id => sprImg(shirtOf(id, me), tTeam(me), 2, 2)).join('')}</div>`
-          + par(`${mine.full} win the ${t.level} Turkey Bowl '94!`) + (ui.tUnlocked ? par(`${ui.tUnlocked} Turkey Bowl unlocked!`, PAL.glow) : '') + par('The trophy goes on Grandma\'s mantel.', PAL.dim)
-        : big({ 2: 'Runner-up', 3: 'Out in the semifinal', 5: 'Out in the quarterfinal' }[place], PAL.w) + par(`${t.teams[champ].full} win the Turkey Bowl.`, tTeam(champ).color) + par(place === 2 ? 'So close. Grandma says next year.' : 'Loser does the dishes.', PAL.dim);
+          + par(`${mine.full} win the ${t.level} Turkey Bowl '94!`) + (ui.tUnlocked ? par(`${ui.tUnlocked} Turkey Bowl unlocked!`, PAL.glow) : '')
+        : big({ 2: 'Runner-up', 3: 'Out in the semifinal', 5: 'Out in the quarterfinal' }[place], PAL.w) + par(`${t.teams[champ].full} win the Turkey Bowl.`, tTeam(champ).color);
     }
     body += hdr + `<div class="br">${cols}</div>` + (champ != null && ph !== 'tEnd' ? par(`Champion: ${t.teams[champ].full}`, PAL.glow) : '');
-    const fed = t.log.filter(x => x.r === t.round - 1 || (ph === 'tEnd' && x.r === t.round));
-    if (fed.length && !ui.tBusy) body += `<div class="hd">${sm('Turkey legs')}</div>` + fed.map(x => `<div>${T(t.teams[x.team].short + ':', { s: 1, c: tTeam(x.team).color })} ${sm(legsText(x.legs), PAL.w)}</div>`).join('');
     if (ui.tBusy) return body + par(ui.tBusy, PAL.glow);
     if (ph === 'tBracket' && t.stage === 'bracket' && alive) {
-      const [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, om = t.teams[opp];
-      body += `<div class="note"><div>${T('Scouting: ', { c: '#e2d0ff' })}${tName(opp, 2)} ${sm(`(seed ${om.seed})`)}</div><div>${T(scout(om), { s: 1, c: PAL.w })}</div><div class="hd">${TOUR.lineup(om).map(id => `<span data-a="card" data-v="${id}.${opp}" style="display:inline-block;text-align:center;line-height:0">${sprImg(shirtOf(id, opp), tTeam(opp), 1)}<br>${T('#' + PLAYER[id].num, { s: 1 })}</span>`).join('')}</div></div>`
-        + `<div class="hd">${sm('Your team')}</div>` + TOUR.lineup(mine).map((id, k) => pcard(id, { legs: mine.legs[id], team: tTeam(me), mine: true, qb: k === 0 })).join('')
+      const [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, om = t.teams[opp], fed = t.log.find(x => x.r === t.round - 1 && x.team === opp);      // what they fed their players after the last round
+      body += `<div class="note" data-a="team" data-v="${opp}" style="cursor:pointer"><div>${T('Next: ', { c: '#e2d0ff' })}${tName(opp, 2)} ${sm(`(seed ${om.seed})`)}</div><div>${T(edge(opp), { s: 1, c: PAL.w })}</div>${fed ? `<div>${sm('Turkey legs: ' + legsText(fed.legs), PAL.w)}</div>` : ''}<div class="hd">${TOUR.lineup(om).map(id => `<span data-a="card" data-v="${id}.${opp}" style="display:inline-block;text-align:center;line-height:0">${sprImg(shirtOf(id, opp), tTeam(opp), 1)}<br>${T('#' + PLAYER[id].num, { s: 1 })}</span>`).join('')}</div></div>`
+        + `<div class="hd">${sm('Your team. ' + edge(me), PAL.w)}</div>` + TOUR.lineup(mine).map((id, k) => pcard(id, { legs: mine.legs[id], team: tTeam(me), mine: true, qb: k === 0 })).join('')
         + `<div class="bar">${btn('menu', 'Menu')}${btn('tPlay', `Play the ${ROUNDN[t.round].toLowerCase()}`, { cls: 'go' })}</div>`;
     } else if (ph === 'tEnd') body += `<div class="bar">${btn('tDone', 'Menu')}${btn('tAgain', 'Play again', { cls: 'go' })}</div>`;
     return body;
   }
   if (ph === 'tLineup') {
     const L = TOUR.lineup(mine), best = DRAFT.lineup(mine.ids, mine.legs)[0], [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, oqb = PLAYER[TOUR.lineup(t.teams[opp])[0]];
-    return big('Your lineup') + par('Pick your quarterback. Everyone else runs routes and blocks. All four play defense.', PAL.dim)
-      + L.map((id, k) => pcard(id, { legs: mine.legs[id], team: tTeam(me), mine: true, qb: k === 0, bump: id === best ? 'Best arm' : '', btn: k === 0 ? btn('tQB', 'QB', { v: id, cls: 'go', dis: true }) : btn('tQB', 'Make QB', { v: id }), card: true })).join('')
-      + `<div class="hd">${sm(`Their QB: ${oqb.name} "${oqb.nick}" #${oqb.num}`, tTeam(opp).color)}</div>`
+    return big('Your lineup') + par('Pick your quarterback. All four play defense.', PAL.dim)
+      + L.map((id, k) => pcard(id, { legs: mine.legs[id], team: tTeam(me), mine: true, qb: k === 0, bump: id === best ? 'Best arm' : '', btn: k === 0 ? btn('tQB', 'QB', { v: id, cls: 'go', dis: true }) : btn('tQB', 'Make QB', { v: id }) })).join('')
+      + `<div class="hd">${sm(`Their QB: ${oqb.name} #${oqb.num}`, tTeam(opp).color)}</div>`
       + `<div class="bar">${btn('tSee', 'Bracket')}${btn('tKick', 'Kick off', { cls: 'go' })}</div>`;
   }
   if (ph === 'tLegs') {
@@ -2510,6 +2573,7 @@ function devTick(now) {
   if (ph === 'planDef' && mineSide != null) { ui.defPlan = AI.planDefense(ctx({ form: ui.defForms[ui.defPick], offForm: ui.offForms[ui.offPick], names: teamNames(defId(), 'def'), offNames: teamNames(offId(), 'off') })); return A.lock(), updateUI(); }
   if (ph === 'result' && ui.pb && !ui.pb.playing) return A.next(), updateUI();
   if (ph === 'over' && game.tour) return A.tNext(), updateUI();
+  if (ph === 'tDraft' && ui.tRev) return revDone();
   if (ph === 'tDraft' && ui.tour) { const t = ui.tour, on = TOUR.onClock(t); if (on >= 0 && t.teams[on].human) A.tPick(DRAFT.pick(lv, TOUR.pool(t), t.teams[on].ids)); else if (on < 0) A.tSee(); return updateUI(); }
   if (ph === 'tBracket' && ui.tour && ui.tour.stage === 'bracket' && tAlive(ui.tour)) return A.tPlay(), updateUI();
   if (ph === 'tLineup') return A.tKick(), updateUI();
@@ -2532,6 +2596,7 @@ function devFinish() {
 // jump a tournament to a round: draft for you if needed, you win every earlier game 3-0, the rest of those rounds is played out
 function devJump(r) {
   clearTimeout(ui.tT); if (!ui.tour || ui.tour.stage === 'done') { ui.tLevel = LEVELS[(SET.tourUnlocked || 1) - 1]; tourNew(); clearTimeout(ui.tT); }
+  ui.tRev = null;
   const t = ui.tour, me = TOUR.human(t); while (TOUR.onClock(t) >= 0) { const on = TOUR.onClock(t); tourPickId(on === me ? DRAFT.pick('medium', TOUR.pool(t), t.teams[on].ids) : TOUR.aiChoice(t), on === me); }
   t.cur = null; RULES.begin();
   for (let q = t.round; q < r; q++) { TOUR.matches(t, q).forEach((pr, m) => { if (t.res[q][m]) return; if (pr.includes(me)) { const o = TOUR.record(t, q, m, pr[0] === me ? [3, 0] : [0, 3]); t.teams[me].legs = DRAFT.feed('medium', t.teams[me].ids, t.teams[me].legs, o.legs); } else TOUR.playAI(t, q, m); }); t.round = q + 1; }
@@ -2908,15 +2973,18 @@ const actions = {
   tour() { ui.phase = 'tSetup'; ui.tLevel = LEVELS[Math.min(2, (SET.tourUnlocked || 1) - 1)]; },
   tLevel(v) { if (LEVELS.indexOf(v) < (SET.tourUnlocked || 1)) ui.tLevel = v; },
   tStart() { const el = $('tname'); if (el) ui.tName = el.value; tourNew(); },
-  tPick(v) { const t = ui.tour, on = TOUR.onClock(t); if (on < 0 || !t.teams[on].human) return; tourPickId(v, true); SFX.play('lock'); draftTick(); },
+  tPick(v) { const t = ui.tour, on = TOUR.onClock(t); if (on < 0 || !t.teams[on].human) return; ui.card = null; tourPickId(v, true); SFX.play('lock'); draftTick(); },
+  tRem() { ui.tRem = !ui.tRem; ui.tSel = null; },
+  tRevX() { revDone(); },
+  team(v) { if (ui.tour && ui.tour.teams[v]) openCard({ team: v }); },
   tSort(v) { ui.tSort = ui.tSort === v ? null : v; },
   tSkipPicks() { ui.tSkip = true; draftTick(); },
   tSee() { ui.phase = 'tBracket'; },
   tPlay() { ui.phase = 'tLineup'; },
   tKick() { tourPlay(); },
   tQB(v) { const t = ui.tour, tm = t.teams[TOUR.human(t)]; if (tm.ids.includes(v)) { tm.qb = v; tsave(); } },
-  card(v) { const [id, ti] = String(v).split('.'); if (PLAYER[id]) ui.card = { id, ti: ti == null ? -1 : +ti }; },
-  cardX() { ui.card = null; },
+  card(v) { const [id, ti] = String(v).split('.'); if (PLAYER[id]) openCard({ id, ti: ti == null ? -1 : +ti }); },
+  cardX() { if (performance.now() - (ui.cardAt || 0) < 350) return; const C = ui.card; ui.card = C && C.back != null ? { team: C.back } : null; },      // (not the tap that opened it.) A player opened from a team card goes back to the team
   qbMenu() { ui.paused = 'qb'; },
   qbSet(v) { const t = ui.tour, tm = t.teams[TOUR.human(t)]; if (!tm.ids.includes(v)) return; tm.qb = v; tsave(); ui.qbPend = true; ui.paused = 'menu'; },
   tNext() { tourAfterGame(); },
@@ -3144,7 +3212,12 @@ function netDrop(why) {
 }
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'code') { actions.netJoin(); updateUI(); } });
 function netNotice(title, sub, rejoin) { ui.paused = null; ui.phase = 'netmsg'; ui.netNote = { title, sub, rejoin }; updateUI(); }
-document.addEventListener('pointerdown', e => { if (e.target.id !== 'dstage' || !ui.ds || !ui.ds.order) return; const D = ui.ds, x = e.offsetX / D.k, id = D.order.find(q => Math.abs(D.x[q] - x) < D.colW / 2); if (id) { ui.tSel = id; SFX.play('tap'); updateUI(); } });      // the draft stage: tap a player for his card
+document.addEventListener('pointerdown', e => {      // the draft stage: tap a player to pick him out (off him: nobody); Remaining rows and the team card: tap a player for his card
+  const at = (ids, xs, w, x) => ids.find((q, i) => Math.abs((xs ? xs[q] : w.g + (i + 0.5) * w.colW) - x) < w.colW / 2);
+  if (e.target.id === 'dstage' && ui.ds && ui.ds.order) { const D = ui.ds, x = e.offsetX / D.k, y = e.offsetY / D.k, j = y < D.top ? -1 : Math.floor((y - D.top) / STG.row), id = at(j < 0 ? D.order : (D.later[j] || { ids: [] }).ids, D.x, D, x);
+    if (id && (j >= 0 || ui.tRem)) openCard({ id, ti: -1 }); else ui.tSel = id || null; if (id) SFX.play('tap'); updateUI(); }
+  else if (e.target.id === 'tstage' && ui.ts) { const S = ui.ts, id = at(S.ids, null, S, e.offsetX / S.k); if (id) { openCard({ id, ti: S.team }); SFX.play('tap'); updateUI(); } }
+});
 document.addEventListener('input', e => { if (e.target.id === 'tname') { ui.tName = e.target.value; const el = $('tnameShow'); if (el) el.innerHTML = nameShow(); } });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
@@ -3220,7 +3293,7 @@ cv.addEventListener('pointerdown', e => {
   if (touches.size > 2) return;
   const g = { id: e.pointerId, sx: e.offsetX, sy: e.offsetY, moved: false, undo: false, pts: [], kind: 'pan', cam: Object.assign({}, ui.cam) };
   ui.ptr = g; ui.clearArm = false; ui.miss = null; ui.demo = false;
-  if (game.tour) { const q = toField(e.offsetX, e.offsetY); setTimeout(() => { if (ui.ptr !== g || g.moved) return; const hit = playerAt(q); if (hit) { ui.ptr = null; ui.card = hit; SFX.play('tap'); updateUI(); } }, CONFIG.ui.holdMs); }      // Turkey Bowl: hold a player for his card
+  if (game.tour) { const q = toField(e.offsetX, e.offsetY); setTimeout(() => { if (ui.ptr !== g || g.moved) return; const hit = playerAt(q); if (hit) { ui.ptr = null; openCard(hit); SFX.play('tap'); updateUI(); } }, CONFIG.ui.holdMs); }      // Turkey Bowl: hold a player for his card
   if (ui.phase !== 'planOff' && ui.phase !== 'planDef') return;
   const p = g.p0 = toField(e.offsetX, e.offsetY), off = ui.phase === 'planOff', plan = curPlan();
   g.own = nearest(plan.players, p, CONFIG.ui.hit);
@@ -3408,7 +3481,7 @@ function updateUI() {
   const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
   if (game.teams) {
     const rolls = i => timed() ? `<span class="rolls">${I('roll', { c: game.breaks[i] > 0 ? PAL.w : '#5a4a3a' })}</span>` : '';      // the bathroom break: white = still has it
-    const nm = i => T(tn(i), { c: tcol(i), s: tn(i).length > 6 ? 1 : 2 });      // a long Turkey Bowl family name goes small
+    const nm = i => T(tn(i), { c: tcol(i), s: tn(i).length > 6 ? 1 : 2 });      // a long Turkey Bowl team name goes small
     setHTML($('t0'), (off === 0 ? T('@', { c: tcol(0) }) : '') + nm(0) + T(game.score[0]) + rolls(0));
     setHTML($('t1'), rolls(1) + T(game.score[1]) + nm(1) + (off === 1 ? T('@', { c: tcol(1) }) : ''));
     drawMid();
@@ -3431,7 +3504,7 @@ function updateUI() {
     + row(btn('after', 'Go for yards', { v: 'yards', on: p.after !== 'clock', cls: 'sm' }) + btn('after', 'Stop the clock', { v: 'clock', on: p.after === 'clock', cls: 'sm' }));      // timed games: yards, or the sideline
   const nextBtn = (list, from, a, pre) => { const t = SET.autoNext ? null : nextTarget(); if (!t) return pre ? row(pre) : ''; return row((pre || '') + btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis })); };      // the button only with auto-next off
   const planBar = miss => (canBreak() ? btn('brk', '', { cls: 'ic', raw: I('roll', { c: PAL.w, s: 3 }) }) : '') + btn('undo', '', { cls: 'ic', dis: !ui.undo.length, raw: I('undo', { c: ui.undo.length ? PAL.w : PAL.dim }) })
-    + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + (game.tour ? btn('rost', 'Stats', { cls: 'sm' }) : '') + btn('lock', 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') });   // never truly disabled: tapping it early says what's missing
+    + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + (game.tour ? btn('rost', 'Stats', { cls: 'sm st' }) : '') + btn('lock', 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') });   // never truly disabled: tapping it early says what's missing
   if (ph === 'formOff' || ph === 'formDef') {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
     steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
@@ -3514,7 +3587,7 @@ function updateUI() {
   else if (ph === 'levels') setHTML(cvr, big('Quick play') + winBtn() + LEVELS.map((l, i) => i < (SET.unlocked || 1) ? btn('quick', l, { v: l, cls: ui.level === l ? 'go' : '' }) : btn('quick', `${l} - win on ${LEVELS[i - 1]} to unlock`, { v: l, dis: true })).join('') + btn('menu', 'Back'));
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }));
   else if (ph === 'over' && game.tour) setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) : '') + big(game.winner === 0 ? 'You win!' : `${tn(game.winner)} win`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
-    + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out. The bracket plays on without you.', PAL.dim) + btn('tNext', 'Continue', { cls: 'go' }));
+    + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out.', PAL.dim) + btn('tNext', 'Continue', { cls: 'go' }));
   else if (ph === 'over') setHTML(cvr, (ui.unlockedNow ? par(`${ui.unlockedNow[0].toUpperCase() + ui.unlockedNow.slice(1)} unlocked!`, PAL.glow) : '') + (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
   else if (ph === 'how') setHTML(cvr, big('How to play') + `<div class="how">${[
     '1. Pick a formation. Both lineups are revealed before anyone draws a play.',
@@ -3525,11 +3598,11 @@ function updateUI() {
     '6. In the replay a ring marks each read: as wide as the room the QB saw. Red, he moved on. Gold, he threw. A red arrow is the defender who beat the throw.',
     `7. ${NUMW[CONFIG.rules.downs] || CONFIG.rules.downs} downs to reach the ${CONFIG.rules.firstDownAt}, ${NUMW[CONFIG.rules.downs] || CONFIG.rules.downs} more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins, unless you pick Dinner bell: then most touchdowns when the clock runs out wins, and a tie goes to sudden death.`,
     '8. Against the clock, it stops on an incompletion, out of bounds, a score or a turnover. Pick Stop the clock in the QB step to send the ball carrier out of bounds, and each side has one bathroom break (the roll button) to save the time between plays.',
-    '9. Turkey Bowl: eight families draft four players each from the neighborhood, then play single elimination. Every player has six stats from 1 to 5; tap Stats while planning to see both teams. Winners get turkey legs: +1 to a stat.'].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
+    '9. Turkey Bowl: eight teams draft four players each, then play single elimination. Every player has six stats from 1 to 5; tap Stats while planning to see both teams. Winners get turkey legs: +1 to a stat.'].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
   else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));
   $('devBtn').classList.toggle('show', !!ui.dev); $('devp').classList.toggle('show', !!(ui.dev && ui.devOpen)); if (ui.dev && ui.devOpen) setHTML($('devp'), devHTML());
-  { const pc = $('pcard'); pc.classList.toggle('show', !!ui.card); if (ui.card) setHTML(pc, cardHTML(ui.card)); }
+  $('pop').classList.toggle('show', !!ui.card); if (ui.card) setHTML($('pcard'), cardHTML(ui.card));
   { const tv = (TPH.includes(ph) || (!!ui.rost && !!game.tour && !ui.paused)) && !ui.settings; $('tour').classList.toggle('show', tv); if (tv) setHTML($('tour'), tourHTML()); }
   cvr.classList.toggle('show', !!ui.paused || !!ui.settings || !!ui.pbMenu || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph));
   if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
@@ -4090,7 +4163,8 @@ function loop(now) {
   if (timed() && ui.phase !== 'title') drawMid();
   if (ui.autoAt && ui.phase === 'result' && !ui.paused && !ui.pbMenu && now >= ui.autoAt) { actions.next(); updateUI(); }
   if (ui.phase === 'walk' && ui.walk && now - ui.walk.t0 >= CONFIG.ui.walkMs) walkDone();
-  if (ui.phase === 'tDraft') drawStage(now);
+  if (ui.phase === 'tDraft') { if (ui.tRev) drawReveal(now); else drawStage(now); }
+  if (ui.card && ui.card.team != null) drawTeamStage(now);
   devTick(now);
   if (ui.phase === 'g2' && ui.g2 && now - ui.g2.t0 >= CONFIG.ui.g2Ms) g2Done();
   camStep(dtR);
