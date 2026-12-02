@@ -6,29 +6,29 @@ Every formation pairing, play and call from the 15, with every player a 3 except
 
 | Stat moved on | Measure | At 1 | At 3 | At 5 | 5 vs 3 |
 | --- | --- | --- | --- | --- | --- |
-| speed: the three receivers and backs | yards per play (all plays) | 6.9 | 7.4 | 8.1 | +0.8 |
-| speed: the three receivers and backs | completion rate | 78% | 79% | 79% | +1 pts |
-| speed: the three receivers and backs | yards per run | 3.6 | 3.7 | 4.1 | +0.4 |
-| speed: all four defenders | yards per play (all plays) | 8.4 | 7.4 | 6.5 | -0.8 |
-| speed: all four defenders | completion rate | 80% | 79% | 77% | -2 pts |
-| speed: all four defenders | yards per run | 4.1 | 3.7 | 3.6 | -0.2 |
-| throwing: the quarterback | yards per play (passes) | 6.8 | 8.8 | 10.3 | +1.6 |
-| throwing: the quarterback | completion rate | 69% | 79% | 85% | +7 pts |
-| throwing: the quarterback | yards per deep pass | 3.7 | 7.9 | 11.3 | +3.4 |
-| throwing: the quarterback | yards per pass against a blitz | 9.8 | 11.9 | 13.4 | +1.5 |
-| catching: the three receivers | yards per play (passes) | 8.5 | 8.8 | 9.8 | +1.0 |
-| catching: the three receivers | completion rate | 76% | 79% | 86% | +7 pts |
-| catching: the three receivers | passes broken up or intercepted | 17% | 15% | 8% | -7 pts |
-| blocking: the three non-quarterbacks, on plays with a blocker | yards per play (plays with a blocker) | 5.3 | 6.8 | 7.2 | +0.4 |
-| blocking: the three non-quarterbacks, on plays with a blocker | yards per run | 2.6 | 3.7 | 4.3 | +0.6 |
-| blocking: the three non-quarterbacks, on plays with a blocker | sack rate against a blitz | 32% | 17% | 16% | 0 pts |
-| blocking: all four defenders (shedding blocks), on plays with a blocker | yards per play (plays with a blocker) | 7.0 | 6.8 | 6.8 | -0.1 |
-| blocking: all four defenders (shedding blocks), on plays with a blocker | yards per run | 3.8 | 3.7 | 3.6 | -0.1 |
-| blocking: all four defenders (shedding blocks), on plays with a blocker | sack rate against a blitz | 17% | 17% | 17% | 0 pts |
-| coverage: all four defenders | yards per play (passes) | 10.3 | 8.8 | 7.1 | -1.7 |
-| coverage: all four defenders | completion rate | 86% | 79% | 68% | -11 pts |
-| coverage: all four defenders | passes broken up or intercepted | 7% | 15% | 26% | +11 pts |
-| coverage: all four defenders | interceptions | 0.3% | 0.7% | 3.1% | +2.5 pts |
-| tackling: all four defenders | yards per play (all plays) | 8.3 | 7.4 | 6.6 | -0.8 |
-| tackling: all four defenders | yards per run | 5.0 | 3.7 | 3.0 | -0.7 |
+| speed: the three receivers and backs | yards per play (all plays) | 6.6 | 7.1 | 8.0 | +0.9 |
+| speed: the three receivers and backs | completion rate | 77% | 78% | 78% | +0 pts |
+| speed: the three receivers and backs | yards per run | 3.7 | 3.9 | 4.2 | +0.3 |
+| speed: all four defenders | yards per play (all plays) | 8.1 | 7.1 | 6.3 | -0.8 |
+| speed: all four defenders | completion rate | 79% | 78% | 76% | -2 pts |
+| speed: all four defenders | yards per run | 4.1 | 3.9 | 3.7 | -0.2 |
+| throwing: the quarterback | yards per play (passes) | 7.0 | 8.4 | 9.5 | +1.1 |
+| throwing: the quarterback | completion rate | 71% | 78% | 82% | +4 pts |
+| throwing: the quarterback | yards per deep pass | 4.4 | 7.3 | 9.4 | +2.2 |
+| throwing: the quarterback | yards per pass against a blitz | 10.0 | 11.4 | 12.6 | +1.2 |
+| catching: the three receivers | yards per play (passes) | 8.3 | 8.4 | 9.5 | +1.0 |
+| catching: the three receivers | completion rate | 76% | 78% | 86% | +8 pts |
+| catching: the three receivers | passes broken up or intercepted | 17% | 15% | 8% | -8 pts |
+| blocking: the three non-quarterbacks, on plays with a blocker | yards per play (plays with a blocker) | 5.0 | 6.4 | 6.8 | +0.4 |
+| blocking: the three non-quarterbacks, on plays with a blocker | yards per run | 2.7 | 3.9 | 4.4 | +0.5 |
+| blocking: the three non-quarterbacks, on plays with a blocker | sack rate against a blitz | 31% | 16% | 16% | 0 pts |
+| blocking: all four defenders (shedding blocks), on plays with a blocker | yards per play (plays with a blocker) | 6.6 | 6.4 | 6.3 | -0.1 |
+| blocking: all four defenders (shedding blocks), on plays with a blocker | yards per run | 4.0 | 3.9 | 3.7 | -0.1 |
+| blocking: all four defenders (shedding blocks), on plays with a blocker | sack rate against a blitz | 16% | 16% | 16% | 0 pts |
+| coverage: all four defenders | yards per play (passes) | 9.4 | 8.4 | 7.0 | -1.4 |
+| coverage: all four defenders | completion rate | 83% | 78% | 68% | -10 pts |
+| coverage: all four defenders | passes broken up or intercepted | 10% | 15% | 25% | +9 pts |
+| coverage: all four defenders | interceptions | 0.2% | 0.6% | 2.4% | +1.7 pts |
+| tackling: all four defenders | yards per play (all plays) | 8.4 | 7.1 | 6.1 | -1.0 |
+| tackling: all four defenders | yards per run | 5.6 | 3.9 | 3.0 | -0.9 |
 | tackling: all four defenders | touchdown rate | 3% | 2% | 2% | 0 pts |
