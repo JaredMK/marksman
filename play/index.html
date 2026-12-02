@@ -2182,7 +2182,7 @@ const TSAVE = {
 };
 const tsave = () => { if (ui.tour) TSAVE.write(ui.tour); };
 const TPH = ['tSetup', 'tDraft', 'tBracket', 'tLineup', 'tLegs', 'tEnd'], ROUNDN = ['Quarterfinal', 'Semifinal', 'Final'];
-const STAB = { speed: 'SPD', throwing: 'THR', catching: 'CAT', blocking: 'BLK', coverage: 'COV', tackling: 'TKL' };
+const STAB = { speed: 'SPD', throwing: 'THR', catching: 'CAT', blocking: 'STR', coverage: 'COV', tackling: 'TKL' };
 const ARCH = { speed: 'Burner', throwing: 'Cannon arm', catching: 'Sure hands', blocking: 'Brick wall', coverage: 'Ball hawk', tackling: 'Hammer' };
 const NEUTRAL = { id: 'nt', beanie: '#8a7a5c', brim: '#cfc09a' };
 const tEv = (type, data) => TRACK.tour(type, Object.assign({ tournament_id: ui.tour.id }, data));
@@ -2217,7 +2217,7 @@ function needs(ids) {
   if (rec.length && mx(rec, 'catching') <= 2) out.push(['hands', 'No sure hands']);
   if (ids.length >= 2 && mx(P, 'coverage') <= 2) out.push(['cover', 'Nobody covers']);
   if (ids.length >= 2 && mx(P, 'tackling') <= 2) out.push(['tackle', 'No tackler']);
-  if (ids.length >= 3 && mx(P, 'blocking') <= 2) out.push(['block', 'No blocker']);
+  if (ids.length >= 3 && mx(P, 'blocking') <= 2) out.push(['block', 'Nobody strong']);
   return out;
 }
 const fills = (ids, id) => { const after = needs(ids.concat(id)).map(x => x[0]); return needs(ids).filter(x => !after.includes(x[0])); };
@@ -2225,7 +2225,7 @@ const fills = (ids, id) => { const after = needs(ids.concat(id)).map(x => x[0]);
 function scout(tm) {
   const L = TOUR.lineup(tm).map(id => simPlayer(PLAYER[id], tm.legs[id])), qb = L[0], rec = L.slice(1), by = (a, k) => a.slice().sort((x, y) => y.s[k] - x.s[k])[0];
   const good = [[qb.s.throwing, `Big arm: #${qb.num} can throw it a mile.`], [by(L, 'coverage').s.coverage, `Their #${by(L, 'coverage').num} covers everything.`], [by(rec, 'speed').s.speed, `#${by(rec, 'speed').num} has wheels.`],
-    [by(rec, 'catching').s.catching, `#${by(rec, 'catching').num} catches everything.`], [by(L, 'tackling').s.tackling, `#${by(L, 'tackling').num} hits hard.`], [by(rec, 'blocking').s.blocking - 0.5, `#${by(rec, 'blocking').num} is a wall up front.`]].sort((a, b) => b[0] - a[0]);
+    [by(rec, 'catching').s.catching, `#${by(rec, 'catching').num} catches everything.`], [by(L, 'tackling').s.tackling, `#${by(L, 'tackling').num} hits hard.`], [by(rec, 'blocking').s.blocking - 0.5, `#${by(rec, 'blocking').num} is the strongest one out there.`]].sort((a, b) => b[0] - a[0]);
   const sum = (a, k) => a.reduce((t, p) => t + p.s[k], 0), bad = [[qb.s.throwing <= 2, 'No real arm.'], [sum(rec, 'speed') <= 6, 'Slow receivers.'], [sum(L.map(p => p).sort((a, b) => b.s.coverage - a.s.coverage).slice(0, 3), 'coverage') <= 7, 'Thin in coverage: throw on them.'],
     [Math.max(...L.map(p => p.s.tackling)) <= 2, 'Nobody can tackle.'], [Math.max(...rec.map(p => p.s.catching)) <= 2, 'Shaky hands.']].filter(x => x[0]).map(x => x[1]);
   return (bad.length ? [bad[0]] : []).concat(good[0][0] >= 4 ? [good[0][1]] : []).concat(!bad.length && good[1][0] >= 4 ? [good[1][1]] : []).join(' ') || 'No real weak spot. No real star either.';
@@ -2255,12 +2255,12 @@ function pcard(id, o = {}) {
     + archOf(sp).map(a => tagH(a)).join('') + (o.fit || []).map(x => tagH('Fills: ' + FILL[x[0]], 'fill')).join('') + `<br>${statsImg(sp, legs)}${o.line ? '<br>' + T(p.line, { s: 1, c: PAL.dim }) : ''}${o.extra || ''}</div>${o.btn || ''}</div>`;
 }
 const tAlive = t => { const me = TOUR.human(t); return !t.res.some((R2, r) => R2.some((x, m) => x && x.w !== me && (t.br[r][2 * m] === me || t.br[r][2 * m + 1] === me))); };      // not knocked out (yet)
-const FILL = { arm: 'QB arm', speed: 'speed', hands: 'hands', cover: 'coverage', tackle: 'tackling', block: 'blocking' };
+const FILL = { arm: 'QB arm', speed: 'speed', hands: 'hands', cover: 'coverage', tackle: 'tackling', block: 'strength' };
 const legsText = L => { const by = {}; for (const [id, k] of L) (by[id] = by[id] || {})[k] = ((by[id][k]) | 0) + 1; return Object.keys(by).map(id => `${PLAYER[id].nick} ${Object.keys(by[id]).map(k => `+${by[id][k]} ${STAB[k]}`).join(' ')}`).join(', '); };      // "Wheels +2 SPD +1 CAT, Mo +1 THR"
 const nameShow = () => T(nameOk(ui.tName == null ? 'YOUR CREW' : ui.tName) || ' ', { s: 3, c: '#8fe0ff' }) + '<span class="cur"></span>';      // the team name in the game's own font, with a blinking cursor
 const SCOL = { speed: '#8fe0ff', throwing: '#ffb060', catching: '#8fd0a0', blocking: '#d8a070', coverage: '#c8a0ff', tackling: '#ff8a7a' };      // each stat's colour: its chip, its row of pips on the draft stage
 const SDESC = { speed: 'How fast they run. Gets receivers open and runners to the edge.', throwing: 'Arm strength and accuracy. Deep balls get there; hurried throws stay on target.',
-  catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Strength. Holds off defenders, and runs through tackles with the ball.',
+  catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Blocks hard and breaks tackles. Opens lanes and runs through arm tackles.',
   coverage: 'Sticking with receivers. Breaks up passes and picks them off.', tackling: 'Bringing them down. Fewer broken tackles, fewer yards after contact.' };
 const shirtOf = (id, i) => Object.assign({}, PLAYER[id], { look: shirt(PLAYER[id].look, ui.tour.teams[i].sq) });
 const draftOrder = t => { const pool = TOUR.onClock(t) < 0 ? [] : TOUR.pool(t), S = ui.tSort; return S ? pool.slice().sort((a, b) => PLAYER[b].stats[S] - PLAYER[a].stats[S] || DRAFT.worth(PLAYER[b]) - DRAFT.worth(PLAYER[a])) : pool; };

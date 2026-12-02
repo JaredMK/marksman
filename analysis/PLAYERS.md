@@ -47,7 +47,7 @@ Tunables: `CONFIG.stats` (sim weight of each internal stat), `CONFIG.players` (b
 
 Shipped rules (3 legs per win, 1 more for a shutout, bracket seeded by draft rating), 160 tournaments (`out/12_tourney.md`).
 
-Blocking-heavy teams first won only 6% of titles (34% of games). The fix: the blocking stat now also gives **power**, a new internal stat (`CONFIG.stats.power`, `CONFIG.tackle.powerEdge/powerSlow/powerStun`). A ball carrier with blocking at least a notch above his tackler's tackling breaks his first tackle, and a strong carrier has to be wrapped up from closer in. Stat 3 is unchanged and Quick Play players have none, so Quick Play is untouched: `8_acceptance.js` output is identical to the pre-players run, and the sim fingerprint is the same over 12,800 plays. Blocking is also described as strength on the draft screen.
+Blocking-heavy teams first won only 6% of titles (34% of games). The fix: the blocking stat now also gives **power**, a new internal stat (`CONFIG.stats.power`, `CONFIG.tackle.powerEdge/powerSlow/powerStun`). A ball carrier with blocking at least a notch above his tackler's tackling breaks his first tackle, and a strong carrier has to be wrapped up from closer in. Stat 3 is unchanged and Quick Play players have none, so Quick Play is untouched: `8_acceptance.js` output is identical to the pre-players run, and the sim fingerprint is the same over 12,800 plays. The stat is called Strength in the game (internal key: blocking).
 
 | Check | Result |
 | --- | --- |
