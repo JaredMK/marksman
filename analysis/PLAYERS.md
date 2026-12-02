@@ -43,13 +43,21 @@ Reproduce: `node analysis/12_players.js stats|coach|tourney|ladder [workers] [n]
 
 Tunables: `CONFIG.stats` (sim weight of each internal stat), `CONFIG.players` (budget, range, per-stat scale), `CONFIG.draft` (drafting weights), `CONFIG.ai.statCands`. No retraining was needed: the trained policy is stat-free, and the AI accounts for stats through its sim rollouts, plus two extra candidate plays when drafted players are on the field.
 
-## With the tournament's turkey legs
+## With the tournament's turkey legs, and the blocking fix
 
-Rerun with the shipped rules (3 legs per win, 1 more for a shutout, bracket seeded by draft rating; `out/12_tourney.md`, 160 tournaments):
+Shipped rules (3 legs per win, 1 more for a shutout, bracket seeded by draft rating), 160 tournaments (`out/12_tourney.md`).
 
-- No silver bullet holds: top title share Mr. Kowalski 20% (cap 25%); best game record Mr. Kowalski 60%, right at the cap and within noise (about +/-5 points).
-- Drafting still matters: games won by drafter Hard 58%, Medium 54%, Easy 41%, random 32%.
-- Builds: speed-heavy 21% of titles from 15% of teams, air attack 12% from 8%, balanced 46% from 45%, defense-first 16% from 18%, big and physical 6% from 13% (34% of games). Blocking-heavy players are the weakest picks (Uncle Stan, Aunt Carol, Coach Brenda at the bottom). Not a failure of the checks, but the first thing to tune if blocking should matter more (`CONFIG.players.scale.blocking`, `CONFIG.stats.grip`).
+Blocking-heavy teams first won only 6% of titles (34% of games). The fix: the blocking stat now also gives **power**, a new internal stat (`CONFIG.stats.power`, `CONFIG.tackle.powerEdge/powerSlow/powerStun`). A ball carrier with blocking at least a notch above his tackler's tackling breaks his first tackle, and a strong carrier has to be wrapped up from closer in. Stat 3 is unchanged and Quick Play players have none, so Quick Play is untouched: `8_acceptance.js` output is identical to the pre-players run, and the sim fingerprint is the same over 12,800 plays. Blocking is also described as strength on the draft screen.
+
+| Check | Result |
+| --- | --- |
+| Blocking-heavy teams win a fair share (12-20% of titles) | 13% of titles from 13% of teams, 46% of games (was 6% / 34%) |
+| Other builds | balanced 42%, defense-first 19%, speed-heavy 16%, air attack 11% of titles |
+| Titles per player (cap 25%) | top: Mr. Kowalski 19%; Aunt Carol, Uncle Stan, Big Tony, Coach Brenda 10-13% (were 5-9%) |
+| Games won per player (cap 60%) | top: Mr. Kowalski 62%, just over, inside the noise of +/-5 points (60% and 58% in earlier runs); worst: Cousin Alex 36% |
+| Drafting matters | games won by Hard 57%, Medium 52%, Easy 41%, random 45% (the random seat is one team in eight, so it is noisy; Easy v random head to head in `out/12_coach.md`) |
+| Coaching beats stats | Medium AI with the weakest team beats the playbook coach with the strongest 98% (48 games) |
+| Difficulty ladder | Hard v Medium, Medium v Easy, Hard v Easy: 100% each (12 games) |
 
 ## Assumptions
 
