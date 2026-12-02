@@ -282,13 +282,21 @@ const CONFIG = {
   analytics: { url: 'https://uksgncqhstamacsyynim.supabase.co/rest/v1/events', key: 'sb_publishable_jBpfVLGpxx66gsnJGEnl-g_D6AtfJ6m', flushMs: 5000, batch: 20, keep: 200 },   // anonymous gameplay events (see /privacy/); the key is the public, insert-only one
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
-  stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, react: 0.3, blocking: 0.3, tackling: 0.5 },   // how much a 50-point stat edge moves things (catching: yards of catch margin)
+  stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, react: 0.3, blocking: 0.3, tackling: 0.5,   // how much a 50-point stat edge moves things (catching: yards of catch margin)
+           hands: 0.4, close: 0.06, reach: 0.45, grip: 0.4 },   // hands: yards less separation the QB needs to see before throwing to a good catcher; close: a cover man's speed breaking on the ball; reach: tackle radius; grip: how far off a blocker can lock on
+  // tournament players: six stats from 1 to 5, the same total for everyone. 3 is the neutral average (exactly a player with no stats). step: internal points per stat point
+  players: { budget: 14, min: 1, max: 5, step: 25, scale: { speed: 0.4, accel: 0.4, catching: 2.5, blocking: 2, coverage: 0.8, close: 0.8 } },      // scale: per internal stat, to tune one stat's weight without touching the others
+  // the draft: teams x rounds players, a fresh pool of `teams` each round. w: what each job is worth in a team's rating; v: one player judged alone (Medium and Easy drafters)
+  draft: { teams: 8, rounds: 4, mediumSlip: 0.25, needArm: 1.5,
+           w: { arm: 1.0, qbRun: 0.1, target: 0.3, targetSpeed: 1.2, block: 0.25, cover: 0.3, tackle: 0.22, defSpeed: 0.2 },
+           v: { speed: 1.2, throwing: 0.5, catching: 0.8, blocking: 0.5, coverage: 0.9, tackling: 0.6 } },
   ai: {
     thinkMs: 120,                          // just long enough for "drawing up a play" to show
     modelTemp: 0.08,                       // softmax temperature when guessing what the opponent will call
     freeDepth: 13, freeRange: 12,          // man-free: where the free safety sits and how far he ranges
     freeTie: 1.5,                          // man-free: any defender within this many yards of the deepest can be the free safety
     // in-match adaptation: the AI's guess at your call leans toward what you have shown, by lam = N / (N + adaptPrior), never more than adaptCap (so a habit can be faked)
+    statCands: 2,                          // extra plays tried in the sim when drafted players (with stats) are on the field
     late: 150,                             // timed games: game seconds left when the AI starts managing the clock (see clockMode)
     adaptPrior: 4,                         // snaps of evidence it takes to lean halfway
     adaptCap: 0.65,                        // the most it will ever lean on your habits
@@ -508,8 +516,9 @@ function applyResult(r) {            // mutates game, returns banner text
 /* =====================================================================
    Simulation — fixed timestep, no DOM. runPlay(plans) → frames + events
    ===================================================================== */
-const statOf = (e, k) => e.pl && e.pl.stats ? e.pl.stats[k] : 50;
-const statMul = (pl, k) => 1 + ((pl && pl.stats ? pl.stats[k] : 50) - 50) / 50 * CONFIG.stats[k];
+const statV = (pl, k) => { const v = pl && pl.stats ? pl.stats[k] : null; return v == null ? 50 : v; };      // a stat a player doesn't have is average
+const statOf = (e, k) => statV(e.pl, k);
+const statMul = (pl, k) => 1 + (statV(pl, k) - 50) / 50 * CONFIG.stats[k];
 function mkEnt(team, i, p, max, acc, pl) {
   return { team, i, role: p.role, pl: pl || null, x: p.x, y: p.y, vx: 0, vy: 0, dvx: 0, dvy: 0, max: max * statMul(pl, 'speed'), acc: acc * statMul(pl, 'accel'), stun: 0, slow: 0,
            eng: null, engN: 0, path: null, ps: 0, pathDone: false, home: { x: p.x, y: p.y }, cool: {}, hist: [] };
@@ -591,7 +600,7 @@ function follow(e, stopAtEnd) {      // carrot-on-a-path with corner braking
 }
 function integrate(e, dt) {
   if (!e.eng) {
-    const cap = e.max * (e.slow > 0 ? 0.6 : 1), dl = hyp(e.dvx, e.dvy);
+    const cap = e.max * (e.slow > 0 ? 0.6 : 1) * (e.boost || 1), dl = hyp(e.dvx, e.dvy);
     if (dl > cap) { e.dvx *= cap / dl; e.dvy *= cap / dl; }
     let ax = e.dvx - e.vx, ay = e.dvy - e.vy; const m = hyp(ax, ay), lim = e.acc * dt;
     if (m > lim) { ax *= lim / m; ay *= lim / m; }
@@ -743,6 +752,7 @@ function blockerAI(s, e) {
 
 /* ---------- defense AI ---------- */
 function defenseAI(s, d) {
+  d.boost = 1;
   if (d.stun > 0) { d.dvx = d.dvy = 0; return; }
   const C = CONFIG.cover, R = CONFIG.rush, b = s.ball, A = d.assign;
   // defenders already breaking on the throw keep coming; everyone else needs a beat to recognise the runner: longer the deeper they are, longer still for a man defender chasing his receiver away
@@ -754,7 +764,7 @@ function defenseAI(s, d) {
     }
     if (s.t >= d.runSeen) return pursue(d, s.runner);
   } else d.runSeen = null;
-  if (b.state === 'air' && d.breakAt != null && s.t >= d.breakAt) return goTo(d, b.tx, b.ty, true);
+  if (b.state === 'air' && d.breakAt != null && s.t >= d.breakAt) { goTo(d, b.tx, b.ty, true); d.boost = statMul(d.pl, 'close'); d.dvx *= d.boost; d.dvy *= d.boost; return; }      // breaking on the ball: a good cover man closes faster
   if (A.type === 'blitz') {
     if (d.path && !d.pathDone) return follow(d, false);
     if (b.state === 'held') {         // a called blitz is timed to get home at rush.home if nobody blocks it
@@ -818,7 +828,7 @@ function updateEngagements(s) {
     const g = s.engs[k], b = g.b, d = g.d;
     if (s.t >= g.tEnd || d.stun > 0 || b.stun > 0) {
       s.engs.splice(k, 1); b.eng = null; if (--d.engN <= 0) { d.engN = 0; d.eng = null; }
-      if (s.t >= g.tEnd) { b.stun = B.shedStun; b.cool[d.i] = s.t + 1.2; d.offBal = s.t + CONFIG.tackle.offBalance; ev(s, 'shed', { b: b.i, d: d.i, held: s.t - g.t0 }); }
+      if (s.t >= g.tEnd) { b.stun = B.shedStun; b.cool[d.i] = s.t + 1.2; d.offBal = s.t + CONFIG.tackle.offBalance * statMul(b.pl, 'grip'); ev(s, 'shed', { b: b.i, d: d.i, held: s.t - g.t0 }); }
       continue;
     }
     // the defender leans toward the ball at a fraction of his speed; the blocker drives him the other way, off the spot, opening the lane behind the block
@@ -857,7 +867,7 @@ function collide(s) {
   const holder = s.ball.state === 'held' ? s.ball.holder : null;
   for (const o of s.off) for (const d of s.def) {
     const dx = d.x - o.x, dy = d.y - o.y, dd = hyp(dx, dy);
-    if (o.blocking && !o.eng && o.stun <= 0 && d.stun <= 0 && dd <= C.block.contact && (o.cool[d.i] || 0) <= s.t) tryEngage(s, o, d, dx, dy, dd);
+    if (o.blocking && !o.eng && o.stun <= 0 && d.stun <= 0 && dd <= C.block.contact * statMul(o.pl, 'grip') && (o.cool[d.i] || 0) <= s.t) tryEngage(s, o, d, dx, dy, dd);
     if (o === holder || (o.eng && o.eng.d === d)) continue;
     if (o.path && !o.pathDone && !o.blocking) continue;        // a receiver in his route slips past a defender rather than running up his back
     if (dd < R2 && dd > 1e-6) { const p = (R2 - dd) / 2; o.x -= dx / dd * p; o.y -= dy / dd * p; d.x += dx / dd * p; d.y += dy / dd * p; }
@@ -921,18 +931,19 @@ function throwWindow(s, r) {
   }
   const d = dist(s.qb, p); return { m, who, p, d, x: m - CONFIG.qb.marginPerYd * d };      // x = the window with the length of the throw taken off
 }
-// How long after the ball leaves the QB's hand a defender takes to break on it. Set by where he is looking and by his ball skills (the catching stat), nothing else:
+// How long after the ball leaves the QB's hand a defender takes to break on it. Set by where he is looking and by his coverage stat, nothing else:
 // a zone defender is watching the QB; a man defender on top of his receiver can see both; one trailing has his back to the ball; anyone else has to notice it.
 function breakReact(d, r, x, y) {
   const K = CONFIG.cover, A = d.assign;
   const base = A.type === 'zone' && (d.carry === r.i || hyp(A.x - x, A.y - y) <= A.r + K.zoneBreak) ? K.zoneReact
     : A.type === 'man' && A.target === r.i ? (d.y >= r.y ? K.manReact : K.manTrailReact) : K.otherReact;
-  return base * clamp(1 - (statOf(d, 'catching') - 50) / 50 * CONFIG.stats.react, 0.5, 1.5);
+  return base * clamp(1 - (statOf(d, 'coverage') - 50) / 50 * CONFIG.stats.react, 0.5, 1.5);
 }
 // a blitz leaves somebody uncovered: is a free rusher on his way?
 const blitzOn = s => s.def.some(d => d.assign.type === 'blitz' && d.stun <= 0 && !d.eng && dist(d, s.qb) <= CONFIG.rush.hotRange);
 function bestWindow(s) { let best = null; for (const r of s.reads) { const w = throwWindow(s, r); if (!best || w.x > best.w.x) best = { r, w }; } return best; }
 function tuck(s, pressure) { const q = s.qb; s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = scrambleLane(s, q); q.ps = 0; q.pathDone = false; ev(s, 'scramble', { pressure }); }
+const hands = r => (statOf(r, 'hands') - 50) / 50 * CONFIG.stats.hands;
 function qbReads(s) {                 // one look at each read for a clean window; then the best tight one; then run. A free rusher in his face forces the ball out early and short.
   const Q = CONFIG.qb, q = s.qb;
   if (s.t < s.hold) return;           // not looking yet: a rusher who gets home now has a sack
@@ -952,14 +963,14 @@ function qbReads(s) {                 // one look at each read for a clean windo
     if (k >= 0) { s.hot = true; if (k !== s.readIdx) { s.readIdx = k; s.readSince = s.t - Q.readMin; } ev(s, 'hot', { who: s.reads[k].i }); }
   }
   const r = s.reads[s.readIdx], look = s.t - s.readSince, w = throwWindow(s, r);
-  if (w.x >= Q.throwMargin && look >= Q.readMin) return throwBall(s, r, w, 0);
+  if (w.x >= Q.throwMargin - hands(r) && look >= Q.readMin) return throwBall(s, r, w, 0);      // a sure-handed receiver gets the ball on a smaller window
   if (look < Q.readTime) return;
   ev(s, 'covered', { k: s.readIdx, who: r.i, sep: w.m, by: w.who, x: w.p ? w.p.x : r.x, y: w.p ? w.p.y : r.y });
   if (++s.looked >= s.reads.length || s.t >= Q.giveUp) {             // been through them all
     if (near > Q.pocket && s.t < Q.giveUp && (s.cyc = (s.cyc || 0) + 1) < Q.cycles) s.looked = 0;        // nobody free near him: the protection has bought another trip through the reads
     else {
     const b = bestWindow(s);
-    if (b.w.x >= Q.tightMargin) { s.readIdx = s.reads.indexOf(b.r); return throwBall(s, b.r, b.w, 0, true); }
+    if (b.w.x >= Q.tightMargin - hands(b.r)) { s.readIdx = s.reads.indexOf(b.r); return throwBall(s, b.r, b.w, 0, true); }
     return tuck(s, false);
     }
   }
@@ -1009,7 +1020,7 @@ function resolveCatch(s) {
   const undercut = (D.x - r.x) * fx + (D.y - r.y) * fy < -0.3;         // the defender is between the QB and the receiver
   const early = D.spotT != null ? Math.max(0, s.t - D.spotT - P.spotGrace) * D.max : 0;       // a defender already waiting at the spot has beaten the receiver to it by this much
   const margin = hyp(D.x - b.x, D.y - b.y) - early - (undercut ? P.undercutBonus : 0) - dOff
-    + (statOf(r, 'catching') - statOf(D, 'catching')) / 50 * CONFIG.stats.catching - (defs.length > 1 ? P.crowd : 0);
+    + (statOf(r, 'catching') - statOf(D, 'coverage')) / 50 * CONFIG.stats.catching - (defs.length > 1 ? P.crowd : 0);
   const edge = margin - P.holdOn;                                       // he has to beat the defender to the ball by holdOn to hang on to it: a defender arriving with the ball knocks it loose
   const fifty = Math.abs(edge) < P.coinBand, won = fifty ? coin(b.x, b.y, r.x, r.y, D.x, D.y, s.step) === 1 : edge > 0;
   if (!won) {
@@ -1029,7 +1040,7 @@ function checkTackle(s) {
   const C = CONFIG, b = s.ball; if (b.state !== 'held' || s.preview) return;
   const c = b.holder;
   for (const d of s.def) {
-    if (d.stun > 0 || d.eng || (d.tklCool || 0) > s.t || dist(d, c) > C.tackle.radius) continue;
+    if (d.stun > 0 || d.eng || (d.tklCool || 0) > s.t || dist(d, c) > C.tackle.radius * statMul(d.pl, 'reach')) continue;
     const pocket = s.playType === 'pass' && !s.thrown && !s.scramble && c === s.qb && c.y < s.los;      // a sack is being caught in the pocket; a QB who has tucked it and run is just a ball carrier
     // a defender still off balance from shedding a block misses if the carrier is at least as shifty as he is sure: once per carrier, no roll
     if (!pocket && !c.broke && (d.offBal || 0) > s.t && statOf(c, 'accel') + C.tackle.breakEdge >= statOf(d, 'tackling')) { c.broke = true; d.stun = C.tackle.missStun; d.tklCool = s.t + 1; c.slow = 0.25; ev(s, 'brokenTackle', { by: d.i, who: c.i, x: c.x, y: c.y }); continue; }
@@ -1147,7 +1158,7 @@ function analyze(run) {
    named characters (portrait, quirks) can be dropped in later.
    Stats run 0-100, 50 = average; CONFIG.stats says how much each one moves the simulation.
    ===================================================================== */
-const mkPlayer = (id, num, stats, look) => ({ id, num, name: '#' + num, stats, look, portrait: null, quirks: [] });
+const mkPlayer = (id, num, stats, look) => ({ id, num, name: '#' + num, stats: Object.assign({ coverage: stats.catching }, stats), look, portrait: null, quirks: [] });      // (their coverage is their old catching number: that is what the defender-side rules read before)
 const ROSTER = {
   pie12:   mkPlayer('pie12',   12, { speed: 46, accel: 50, throwAcc: 60, arm: 58, catching: 45, blocking: 44, tackling: 48 }, { sw: '#2f6e4a', swD: '#22523a', trim: '#e0a82e', num: '#ffd76a', skin: '#f0c090', hair: '#b9861e' }),
   pie80:   mkPlayer('pie80',   80, { speed: 60, accel: 56, throwAcc: 40, arm: 42, catching: 60, blocking: 40, tackling: 44 }, { sw: '#e0a82e', swD: '#b9861e', trim: '#2f6e4a', num: '#2a1810', skin: '#a86a44', hair: '#2a1810' }),
@@ -1163,8 +1174,117 @@ const TEAMS = {
   pie:   { id: 'pie',   name: 'PIE',   color: '#f0a040', beanie: '#e8742a', brim: '#e0a82e', lineup: ['pie12', 'pie80', 'pie21', 'pie34'] },
   gravy: { id: 'gravy', name: 'GRAVY', color: '#9fc0ff', beanie: '#2a3f7a', brim: '#fff6d8', lineup: ['gravy16', 'gravy24', 'gravy55', 'gravy99'] },
 };
-const teamPlayers = id => TEAMS[id].lineup.map(k => ROSTER[k]);
+const teamPlayers = id => game.squads && game.squads[id] ? game.squads[id] : TEAMS[id].lineup.map(k => ROSTER[k]);      // game.squads: drafted teams (tournament); otherwise the two Quick Play teams
 const teamNames = id => teamPlayers(id).map(p => p.name);
+
+/* =====================================================================
+   The neighbourhood: 32 players a tournament drafts from. Data only.
+   Six stats from 1 to 5; everyone's add up to CONFIG.players.budget, so everybody is good at something and bad at something.
+   Names, nicknames and lines are placeholders until the characters are written.
+   ===================================================================== */
+const STATS = ['speed', 'throwing', 'catching', 'blocking', 'coverage', 'tackling'];
+const SWEATERS = [['#2f6e4a', '#22523a'], ['#e0a82e', '#b9861e'], ['#b0263a', '#861a2a'], ['#efe2bf', '#cfc09a'], ['#6a3a78', '#4e2a5a'], ['#4f8f9a', '#3a6f78'], ['#d8d2c4', '#b4ae9e'], ['#2a3f7a', '#1e2e5a'], ['#e8742a', '#b9541a'], ['#8a4a32', '#6d3826']];
+const SKINS = ['#f0c090', '#a86a44', '#7a4628', '#f8d8b0'], HAIRS = ['#2a1810', '#5a3018', '#b9861e', '#8a8a8a', '#d8d2c4', '#b0263a'];
+// id, name, nickname, number, [speed, throwing, catching, blocking, coverage, tackling], [sweater, trim sweater, skin, hair, hat (0 beanie, 1 cap, 2 headband), build (-1 slim, 0, 1 big)], line
+const PLAYERS = [
+  ['danny', 'Cousin Danny', 'Wheels', 1, [5, 1, 3, 1, 2, 2], [8, 3, 0, 1, 2, -1], 'Already running.'],
+  ['tasha', 'Tasha', 'Jet', 2, [5, 1, 2, 1, 3, 2], [5, 1, 1, 0, 2, -1], 'From two doors down. Fastest on the street.'],
+  ['mo', 'Little Mo', 'Blur', 3, [5, 2, 2, 1, 2, 2], [1, 7, 2, 0, 0, -1], 'Small, quick, impossible to find at bedtime.'],
+  ['linda', 'Aunt Linda', 'Mitts', 4, [2, 1, 5, 2, 2, 2], [2, 3, 0, 2, 0, 0], 'Has never dropped a casserole.'],
+  ['priya', 'Priya', 'Glue', 5, [3, 1, 5, 1, 3, 1], [4, 1, 1, 0, 2, -1], 'If it touches her hands, it stays there.'],
+  ['ray', 'Uncle Ray', 'Velcro', 6, [1, 2, 5, 3, 1, 2], [9, 3, 0, 3, 1, 1], 'Catches everything. Runs nowhere.'],
+  ['joe', 'Grandpa Joe', 'Cannon', 7, [1, 5, 2, 3, 1, 2], [3, 2, 3, 4, 1, 0], 'Threw for State in 1951. Will tell you.'],
+  ['becca', 'Cousin Becca', 'Laser', 8, [2, 5, 2, 1, 2, 2], [7, 1, 0, 2, 2, -1], 'Softball pitcher. Do not stand in the way.'],
+  ['kowalski', 'Mr. Kowalski', 'Rifle', 9, [1, 5, 1, 3, 2, 2], [0, 3, 3, 3, 1, 1], 'The neighbour with the good lawn.'],
+  ['dad', 'Dad', 'Gunslinger', 10, [3, 4, 2, 2, 1, 2], [2, 6, 0, 1, 1, 0], 'Calls every throw a spiral.'],
+  ['stan', 'Uncle Stan', 'Fridge', 11, [1, 1, 2, 5, 1, 4], [6, 7, 0, 0, 0, 1], 'Shaped like one. Moves like one.'],
+  ['tony', 'Big Tony', 'Bulldozer', 13, [1, 2, 1, 5, 2, 3], [8, 0, 1, 0, 1, 1], 'Nobody gets past the driveway.'],
+  ['carol', 'Aunt Carol', 'Wall', 14, [2, 1, 2, 5, 2, 2], [4, 3, 3, 5, 0, 1], 'Blocks like she guards the dessert table.'],
+  ['mia', 'Cousin Mia', 'Hawk', 15, [3, 1, 3, 1, 5, 1], [1, 2, 1, 0, 2, -1], 'Sees the pass before the passer does.'],
+  ['rose', 'Nana Rose', 'Radar', 17, [1, 2, 3, 1, 5, 2], [3, 4, 3, 4, 0, 0], 'Knows where everybody is at all times.'],
+  ['jamal', 'Jamal', 'Shadow', 18, [4, 1, 1, 1, 5, 2], [7, 8, 2, 0, 0, -1], 'You will not shake him.'],
+  ['butch', 'Cousin Butch', 'Hammer', 19, [2, 1, 1, 3, 2, 5], [9, 1, 0, 1, 1, 1], 'Two-hand touch was never his game.'],
+  ['dot', 'Aunt Dot', 'Clamp', 20, [2, 1, 2, 2, 2, 5], [5, 3, 0, 3, 0, 0], 'Hugs that end plays.'],
+  ['pat', 'Officer Pat', 'Lasso', 22, [3, 1, 1, 2, 2, 5], [7, 6, 1, 1, 1, 0], 'Off duty. Mostly.'],
+  ['mom', 'Mom', 'Coach', 23, [2, 3, 2, 2, 3, 2], [0, 1, 0, 1, 2, 0], 'Has a whistle and uses it.'],
+  ['alex', 'Cousin Alex', 'Swiss', 25, [3, 2, 3, 2, 2, 2], [6, 2, 1, 0, 0, 0], 'Pretty good at all of it.'],
+  ['sam', 'Sam', 'Steady', 26, [2, 2, 2, 3, 2, 3], [3, 7, 2, 0, 1, 0], 'The mailman. Rain, sleet or third and long.'],
+  ['kim', 'Kim', 'Utility', 27, [3, 2, 2, 2, 3, 2], [1, 4, 3, 0, 2, -1], 'Next door. Plays wherever you need her.'],
+  ['tyler', 'Tyler', 'Houdini', 28, [4, 4, 1, 1, 2, 2], [2, 1, 0, 2, 0, -1], 'Never where the rush thought he was.'],
+  ['zoe', 'Zoe', 'Flash', 29, [4, 1, 4, 1, 3, 1], [8, 6, 2, 0, 2, -1], 'Track team. Says football is easy.'],
+  ['greg', 'Cousin Greg', 'Tank', 30, [2, 1, 4, 4, 1, 2], [4, 6, 0, 1, 0, 1], 'Catches it, then carries two cousins.'],
+  ['carmen', 'Abuela Carmen', 'Net', 31, [2, 1, 2, 1, 4, 4], [2, 1, 1, 4, 0, 0], 'Nothing gets by. Nothing.'],
+  ['rocket', 'Kid Rocket', 'Bolt', 32, [4, 1, 1, 2, 2, 4], [5, 2, 3, 2, 0, -1], 'Twelve years old and after your quarterback.'],
+  ['dave', 'Pastor Dave', 'Pulpit', 33, [1, 4, 2, 4, 1, 2], [7, 3, 0, 3, 1, 1], 'Stands tall in the pocket. Forgives sacks.'],
+  ['phil', 'Uncle Phil', 'Chains', 35, [2, 2, 4, 3, 1, 2], [0, 8, 2, 3, 1, 0], 'Seven yards. Every time. Seven.'],
+  ['nina', 'Nina', 'Lockdown', 36, [4, 1, 2, 1, 4, 2], [9, 5, 1, 0, 2, -1], 'Your best receiver is her problem now.'],
+  ['brenda', 'Coach Brenda', 'Clipboard', 37, [2, 2, 1, 3, 3, 3], [6, 0, 3, 2, 1, 0], 'Gym teacher. Has seen it all.'],
+].map(([id, name, nick, num, st, lk, line]) => ({ id, name, nick, num, stats: Object.fromEntries(STATS.map((k, i) => [k, st[i]])),
+  look: { sw: SWEATERS[lk[0]][0], swD: SWEATERS[lk[0]][1], trim: SWEATERS[lk[1]][0], num: lk[0] === 1 || lk[0] === 3 || lk[0] === 6 ? '#2a1810' : '#fff6d8', skin: SKINS[lk[2]], hair: HAIRS[lk[3]], hat: lk[4], build: lk[5] }, line }));
+const PLAYER = Object.fromEntries(PLAYERS.map(p => [p.id, p]));
+// eight tournament teams' colours (the hats)
+const SQUADS = [['pie', 'PIE', '#f0a040', '#e8742a', '#e0a82e'], ['gravy', 'GRAVY', '#9fc0ff', '#2a3f7a', '#fff6d8'], ['stuffing', 'STUFFING', '#e8d8b0', '#8a4a32', '#efe2bf'], ['yams', 'YAMS', '#ff9a5a', '#c9571e', '#fff6d8'],
+  ['cranberry', 'CRANBERRY', '#ff7a8a', '#b0263a', '#efe2bf'], ['rolls', 'ROLLS', '#f6d060', '#b9861e', '#2a1810'], ['beans', 'GREEN BEANS', '#8fd0a0', '#2f6e4a', '#efe2bf'], ['corn', 'CORN', '#fff2c0', '#e0a82e', '#2f6e4a']]
+  .map(([id, name, color, beanie, brim]) => ({ id, name, color, beanie, brim }));
+// a drafted player as the sim sees him: his six stats (plus any turkey legs, +1 each, never past max) spread onto the sim's own numbers. 3 lands on 50, the neutral average
+const statPts = (v, k) => 50 + (v - 3) * CONFIG.players.step * (CONFIG.players.scale[k] != null ? CONFIG.players.scale[k] : 1);
+const SIMSTAT = { speed: ['speed', 'accel'], throwing: ['arm', 'throwAcc'], catching: ['catching', 'hands'], blocking: ['blocking', 'grip'], coverage: ['coverage', 'close'], tackling: ['tackling', 'reach'] };
+function simPlayer(p, legs) {
+  const s = {}, stats = {}; for (const k of STATS) { s[k] = clamp(p.stats[k] + ((legs && legs[k]) | 0), CONFIG.players.min, CONFIG.players.max); for (const q of SIMSTAT[k]) stats[q] = statPts(s[k], q); }
+  return { id: p.id, num: p.num, name: '#' + p.num, full: p.name, nick: p.nick, s, stats, look: p.look, line: p.line, portrait: null, quirks: [] };
+}
+// a squad: four player ids in lineup order (the first plays quarterback) and the turkey legs each has been fed: { id: { stat: n } }
+const squad = (ids, legs) => ids.map(id => simPlayer(PLAYER[id], legs && legs[id]));
+
+/* ---------- drafting: what a team is worth, and how each difficulty picks ----------
+   A team's rating is built from the jobs that have to be filled, not from totals: one arm, two targets, a blocker, coverage and tackling across the yard.
+   The weights (CONFIG.draft.w) come from analysis/12_players.js: what a point of each stat is worth in yards. */
+const DRAFT = (() => {
+  const top = (a, n) => a.slice().sort((x, y) => y - x).slice(0, n).reduce((t, v) => t + v, 0);
+  function lineup(ids, legs) {          // who plays quarterback: the best arm (legs counted), ties to the slower runner; the rest by speed, quickest first
+    const S = id => simPlayer(PLAYER[id], legs && legs[id]).s, o = ids.slice().sort((a, b) => S(b).throwing - S(a).throwing || S(a).speed - S(b).speed);
+    return [o[0]].concat(o.slice(1).sort((a, b) => S(b).speed + S(b).catching - S(a).speed - S(a).catching));
+  }
+  function rating(ids, legs) {          // a full or part-built team, in the same units whatever its size (missing players count as nobody)
+    if (!ids.length) return 0; const W = CONFIG.draft.w, L = lineup(ids, legs).map(id => simPlayer(PLAYER[id], legs && legs[id]).s), qb = L[0], rest = L.slice(1);
+    return W.arm * qb.throwing + W.qbRun * qb.speed
+      + W.target * top(rest.map(p => p.speed * W.targetSpeed + p.catching), 2) + W.block * top(rest.map(p => p.blocking), 1)
+      + W.cover * top(L.map(p => p.coverage), 3) + W.tackle * top(L.map(p => p.tackling), 2) + W.defSpeed * top(L.map(p => p.speed), 3);
+  }
+  const worth = p => { const W = CONFIG.draft.v; return STATS.reduce((t, k) => t + W[k] * p.stats[k], 0); };      // one player by himself: a quick eye test
+  // pick one of `pool` (ids) for a team that already has `have`. hard: whatever lifts the team's rating most. medium: the best single player, with an eye on a missing arm. easy: anyone from the better half
+  function pick(level, pool, have, rng = Math.random) {
+    if (pool.length === 1) return pool[0];
+    const by = f => pool.slice().sort((a, b) => f(b) - f(a) || (a < b ? -1 : 1));
+    if (level === 'hard') return by(id => rating(have.concat(id)))[0];
+    const noArm = !have.some(id => PLAYER[id].stats.throwing >= 3), eye = id => worth(PLAYER[id]) + (noArm && have.length >= 2 ? CONFIG.draft.needArm * PLAYER[id].stats.throwing : 0);
+    if (level === 'medium') { const o = by(eye); return o[rng() < CONFIG.draft.mediumSlip && o.length > 1 ? 1 : 0]; }
+    const o = by(eye); return o[Math.floor(rng() * Math.ceil(o.length / 2))];
+  }
+  // turkey legs: n of them, one at a time. hard: wherever the team's rating gains most. medium: the starter's headline stat (arm for the QB, then each player's best). easy: a random player's best stat that isn't full
+  function feed(level, ids, legs, n, rng = Math.random) {
+    legs = JSON.parse(JSON.stringify(legs || {}));
+    const room = (id, k) => PLAYER[id].stats[k] + (((legs[id] || {})[k]) | 0) < CONFIG.players.max, give = (id, k) => { (legs[id] = legs[id] || {})[k] = ((legs[id][k]) | 0) + 1; };
+    for (let q = 0; q < n; q++) {
+      const opts = []; for (const id of ids) for (const k of STATS) if (room(id, k)) opts.push([id, k]); if (!opts.length) break;
+      if (level === 'hard') { let best = opts[0], bv = -1e9; for (const [id, k] of opts) { const t = JSON.parse(JSON.stringify(legs)); (t[id] = t[id] || {})[k] = ((t[id][k]) | 0) + 1; const v = rating(ids, t); if (v > bv + 1e-9) { bv = v; best = [id, k]; } } give(best[0], best[1]); continue; }
+      const bestOf = id => STATS.filter(k => room(id, k)).sort((a, b) => PLAYER[id].stats[b] - PLAYER[id].stats[a])[0];
+      if (level === 'medium') { const L = lineup(ids, legs), order = [[L[0], 'throwing']].concat(L.slice(1).map(id => [id, bestOf(id)])).filter(([id, k]) => k && room(id, k)); const o = order[q % Math.max(1, order.length)] || opts[0]; give(o[0], o[1]); continue; }
+      const id = ids[Math.floor(rng() * ids.length)], k = bestOf(id); if (k) give(id, k); else give(opts[0][0], opts[0][1]);
+    }
+    return legs;
+  }
+  // the draft itself: all 32 dealt into rounds of `teams` players; each round every team takes one, in snake order
+  function pools(rng = Math.random) { const ids = PLAYERS.map(p => p.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    const n = CONFIG.draft.teams, out = []; for (let r = 0; r < CONFIG.draft.rounds; r++) out.push(ids.slice(r * n, (r + 1) * n)); return out; }
+  function run(levels, rng = Math.random, P = pools(rng)) {      // levels: one drafter per team ('hard' | 'medium' | 'easy' | 'random'); returns each team's four ids, in lineup order
+    const T = levels.map(() => []);
+    P.forEach((pool, r) => { const left = pool.slice(), order = levels.map((_, i) => i); if (r % 2) order.reverse();
+      for (const t of order) { const id = levels[t] === 'random' ? left[Math.floor(rng() * left.length)] : pick(levels[t], left, T[t], rng); T[t].push(id); left.splice(left.indexOf(id), 1); } });
+    return T.map(ids => lineup(ids));
+  }
+  return { lineup, rating, worth, pick, feed, pools, run };
+})();
 
 /* =====================================================================
    Computer opponent — no DOM. It plans the way a person does: pick a formation, then
@@ -1348,6 +1468,8 @@ const AI = (() => {
     return L.temp ? draw(softmax(q, L.temp, side === 'off' ? 1 : -1), rng) : argmax(q.map(v => side === 'off' ? v : -v));
   }
   const sim = (op, dp, c, rng) => valueOf(c.los, c.down, runPlay(op, dp, c.los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: c.offTeam, defTeam: c.defTeam }).result);
+  // with drafted players on the field the trained table is only a starting point (it learned on the Quick Play teams), so more ideas get tried out in the sim, which does know the stats
+  const statWide = c => (c.offTeam || []).concat(c.defTeam || []).some(p => p && p.s) ? CONFIG.ai.statCands : 0;
   // c: { level, los, down, form, defForm, names, defNames, mem, rng, offTeam, defTeam }
   function planOffense(c) {
     const rng = c.rng || Math.random, L = CONFIG.ai[c.level], D = c.defForm.pts, O = c.form.pts;
@@ -1361,7 +1483,7 @@ const AI = (() => {
     const defs = DEF_PLAYS.map((_, i) => defPlan(i, c.defForm, O, c.los, c.defNames));
     const G = lean(DEF_PLAYS, defs, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def, { los: c.los, down: c.down, form: c.defForm.name }, 'def'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return done(plans[avail[Math.floor(rng() * avail.length)]]);      // the surer it is of their habit, the less it wanders
-    const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands);
+    const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands + statWide(c));
     if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what beats it is on the table
       const top = defs[argmax(guess)]; for (const [, i] of avail.map(i => [sim(plans[i], top, c, rng), i]).sort((a, b) => b[0] - a[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
@@ -1383,7 +1505,7 @@ const AI = (() => {
     const oq = qOff(sit, c.offForm.name, c.form.name).map((v, i) => offs[i] ? v / 100 : -9);
     const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return plans[Math.floor(rng() * (plans.length - (L.noise >= 1 ? 1 : 0)))];   // easy never sends everyone
-    const cands = plans.map((_, i) => i).sort((a, b) => q[a] - q[b]).slice(0, L.cands);
+    const cands = plans.map((_, i) => i).sort((a, b) => q[a] - q[b]).slice(0, L.cands + statWide(c));
     if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what stops it is on the table
       const top = offs[argmax(guess)]; for (const [, i] of plans.map((p, i) => [sim(top, p, c, rng), i]).sort((a, b) => a[0] - b[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
@@ -1400,7 +1522,7 @@ const AI = (() => {
 })();
 
 const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, useBreak, clockLabel, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
-             OFF_FORMS, DEF_FORMS, presetRoute, rngMake };
+             OFF_FORMS, DEF_FORMS, presetRoute, rngMake, STATS, PLAYERS, PLAYER, SQUADS, simPlayer, squad, DRAFT };
 (typeof window !== 'undefined' ? window : globalThis).BB = BB;
 
 /* =====================================================================
@@ -1520,7 +1642,10 @@ function playerGrid(pl, team, face, step, pose, mir) {
   else { gr(g, 1, 9, 2, 6 + s, L.sw); gr(g, 1, 15 + s, 2, 1, L.skin); gr(g, 13, 9, 2, 7 - s, L.swD); gr(g, 13, 16 - s, 2, 1, L.skin); }
   gr(g, 3, 8, 10, 10, L.sw); gr(g, 11, 8, 2, 10, L.swD); gr(g, 3, 8, 10, 1, L.trim); gr(g, 3, 16, 10, 2, L.trim);
   gr(g, 5, 4, 6, 4, face ? L.skin : L.hair); if (face) { g[5][6] = k; g[5][9] = k; }
-  gr(g, 5, 1, 6, 3, team.beanie); gr(g, 5, 3, 6, 1, team.brim); gr(g, 7, 0, 2, 1, PAL.w);
+  if (L.build === 1) { gr(g, 2, 9, 1, 8, L.sw); gr(g, 13, 9, 1, 8, L.swD); } else if (L.build === -1) { gr(g, 3, 9, 1, 9, null); gr(g, 12, 9, 1, 9, null); gr(g, 2, 9, 1, 6 + s, L.sw); gr(g, 12, 9, 1, 7 - s, L.swD); }      // big: a wider sweater. slim: a narrower one, arms tucked in
+  if (L.hat === 1) { gr(g, 5, 2, 6, 2, team.beanie); gr(g, face ? 4 : 5, 3, face ? 8 : 6, 1, team.brim); }      // ball cap
+  else if (L.hat === 2) { gr(g, 5, 2, 6, 2, L.hair); gr(g, 5, 3, 6, 1, team.beanie); }                       // headband
+  else { gr(g, 5, 1, 6, 3, team.beanie); gr(g, 5, 3, 6, 1, team.brim); gr(g, 7, 0, 2, 1, PAL.w); }
   if (mir) for (const line of g) line.reverse();      // mirrored pose, but the number still reads the right way round
   const nx = num.length > 1 ? 4 : 6;
   for (let n = 0; n < num.length; n++) { const gl = F3[num[n]]; for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) if (gl[r][q] === '#') gr(g, nx + n * 4 + q, 10 + r, 1, 1, L.num); }
