@@ -262,6 +262,7 @@ const CONFIG = {
     padAhead: 9, padBehind: 6, near: 9,    // during a play it frames the ball, whoever matters and defenders this close to the ball, with this much grass upfield and behind
     zoomMax: 1.6, zoomStep: 1.25,          // manual zoom: closest allowed, and the +/- button step (farthest is always "whole yard on screen")
     wheel: 0.0025,                         // ctrl+wheel / trackpad pinch sensitivity
+    planBelow: 2.2, planAhead: 9,          // while planning: grass kept in view below the deepest offensive player and beyond the line
   },
   analytics: { url: 'https://uksgncqhstamacsyynim.supabase.co/rest/v1/events', key: 'sb_publishable_jBpfVLGpxx66gsnJGEnl-g_D6AtfJ6m', flushMs: 5000, batch: 20, keep: 200 },   // anonymous gameplay events (see /privacy/); the key is the public, insert-only one
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
@@ -1791,7 +1792,7 @@ function tutTip() {
     if (ui.step === 'routes') {
       const a = P[ui.sel].assign, o = lrOrder(P, 1), last = o[o.length - 1] === ui.sel, who = P[ui.sel].role;
       if (last && !a) return [`For ${who}, tap *Block*.`, '[data-a="preset"][data-v="block"]'];
-      if (last && blockPicking()) return ['Now tap who he protects, or a defender for him to block. Skip it and he protects the QB.', '[data-a="nextPlayer"]'];
+      if (last && blockPicking()) return ['Or skip it, and he protects the QB.', '[data-a="nextPlayer"]'];
       if (!a) return [`Give ${who} a route. Tap one below, or drag from him on the field to draw your own.`, null];
       return nxt(last, 'QB') || ['', null];
     }
@@ -2690,7 +2691,13 @@ function autoCam(ph) {
     lo -= C.padBehind; hi += C.padAhead;
     return { x, y: (lo + hi) / 2, z: Math.min(1, vh / (hi - lo)) };
   }
-  return { x, y: ui.los + (0.5 - (ph === 'formDef' ? 0.2 : 0.3)) * vh, z: 1 };
+  const y = ui.los + (0.5 - (ph === 'formDef' ? 0.2 : 0.3)) * vh;
+  if ((ph === 'planOff' || ph === 'planDef') && ui.offPlan) {      // planning: every offensive player stays in view, however much of the screen the panel takes (zooming out if it must)
+    const lo = Math.min(...ui.offPlan.players.map(q => q.y)) - C.planBelow, hi = ui.los + C.planAhead;
+    if (vh < hi - lo) return { x, y: (lo + hi) / 2, z: vh / (hi - lo) };
+    return { x, y: Math.min(y, lo + vh / 2), z: 1 };
+  }
+  return { x, y, z: 1 };
 }
 function camStep(dt) {
   if (!view.h) return;
