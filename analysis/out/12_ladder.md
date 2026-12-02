@@ -4,6 +4,6 @@ Each AI drafts for itself in a mixed eight-team draft, feeds its own 2 turkey le
 
 | Match-up | Games | First side wins |
 | --- | --- | --- |
-| hard v medium | 24 | 96% |
-| medium v easy | 24 | 96% |
-| hard v easy | 24 | 100% |
+| hard v medium | 12 | 100% |
+| medium v easy | 12 | 100% |
+| hard v easy | 12 | 100% |
