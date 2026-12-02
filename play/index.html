@@ -1415,10 +1415,12 @@ const PAL = { k: '#2a1810', w: '#fff6d8', dim: '#cfc09a', glow: '#ffd76a', red: 
   cream: '#efe2bf', or: '#e8742a', jeans: '#4a6aa0', jeans2: '#34508a', sh: 'rgba(42,24,10,.34)' };
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
-const SET_DEF = { slowmo: true, sound: true, level: 'medium', autoNext: false, win: null, ver: 3 };      // win: null = whatever the live rules say (3 touchdowns unless changed)
+const LEVELS = ['easy', 'medium', 'hard'];
+const SET_DEF = { slowmo: true, sound: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4 };      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next)      // win: null = whatever the live rules say (3 touchdowns unless changed)
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {}
   if (!(o.ver >= 2)) { delete o.autoNext; o.ver = 2; }      // settings v2: "Next button" became the default, once, for everyone
   if (!(o.ver >= 3)) { delete o.win; o.ver = 3; }           // v3: the win condition is only a player's choice if they made one
+  if (!(o.ver >= 4)) { o.unlocked = 1; o.level = 'easy'; o.ver = 4; }      // v4: Medium and Hard are earned, for everyone
   return Object.assign({}, SET_DEF, o); })();
 const saveSet = () => { try { localStorage.setItem('turkeybowl', JSON.stringify(SET)); } catch (e) {} };
 // saved games: one local game (vs computer or same phone), written after every completed play, plus the room code and score of an online game.
@@ -1436,7 +1438,7 @@ const SAVE = {
   },
   net() { const s = SAVE.read(SAVE.K.net); return s && /^[A-Z]{4}$/.test(s.code) && Date.now() - s.at < CONFIG.save.netMaxAgeMs ? s : null; },
 };
-const ui = { phase: 'title', sel: 1, scrub: 0, cam: { x: 13, y: 20, z: 1 }, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null, level: SET.level, downs: 0, mem: AI.newMemory(), paused: null, save: SAVE.game() };
+const ui = { phase: 'title', sel: 1, scrub: 0, cam: { x: 13, y: 20, z: 1 }, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null, level: LEVELS.indexOf(SET.level) < (SET.unlocked | 0 || 1) ? SET.level : 'easy', downs: 0, mem: AI.newMemory(), paused: null, save: SAVE.game() };
 BB.ui = ui;
 
 /* ---------- pixel font: 5x7 capitals for text, 3x5 digits for jersey numbers ---------- */
@@ -2030,11 +2032,16 @@ function walkThen(then) {
   ui.walk = { t0: performance.now(), from: W, to: { off: off.pts, def: def.pts }, then }; ui.phase = 'walk'; updateUI();
 }
 function walkDone() { const w = ui.walk; if (!w) return false; ui.walk = null; w.then(); updateUI(); return true; }
+function unlockCheck() {
+  ui.unlockedNow = null; if (game.mode !== 'cpu' || game.winner !== 0 || ui.tut || !game.cpu) return;
+  const i = LEVELS.indexOf(game.cpu.level); if (i < 0 || i + 1 >= LEVELS.length || (SET.unlocked || 1) > i + 1) return;
+  SET.unlocked = i + 2; saveSet(); ui.unlockedNow = LEVELS[i + 1];
+}
 function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend, brk: ui.brkDown,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); walkFrom(pre.offense); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
@@ -2211,7 +2218,7 @@ const actions = {
   brk() { callBreak(planSide()); },
   nextPlayer() { nextPlayer(); },
   sound() { SET.sound = !SET.sound; saveSet(); },
-  quick(v) { ui.level = SET.level = v; saveSet(); startMatch('cpu'); },
+  quick(v) { if (LEVELS.indexOf(v) >= (SET.unlocked || 1)) return; ui.level = SET.level = v; saveSet(); startMatch('cpu'); },      // a locked level does nothing
   tutGo() { startTut(); },
   tutSkip() { SET.tutDone = true; saveSet(); ui.phase = 'levels'; },
   tutStep() { ui.tut.r++; },
@@ -2808,9 +2815,9 @@ function updateUI() {
     : big('No luck') + par(N.msg, PAL.dim) + btn(N.code ? 'netJoinView' : 'netHost', 'Try again', { cls: 'go' }) + btn('netMenu', 'Back to menu'));
   else if (ui.paused === 'confirm') setHTML(cvr, big(ui.tut ? 'Leave the tutorial?' : 'Quit this game?') + par(ui.tut ? 'You can start it again from How to play.' : ui.save ? 'You can continue it from the main menu.' : 'Nothing is saved until the first play is over.', PAL.dim) + btn('quitYes', 'Yes, quit to menu') + btn('quitNo', 'No, go back', { cls: 'go' }));
   else if (ui.paused) setHTML(cvr, big('Paused') + btn('resume', 'Resume', { cls: 'go' }) + (inPlay() ? btn('restart', 'Restart play') : '') + gear('Settings') + btn('quit', 'Quit to menu'));
-  else if (ph === 'levels') setHTML(cvr, big('Quick play') + winBtn() + ['easy', 'medium', 'hard'].map(l => btn('quick', l, { v: l, cls: ui.level === l ? 'go' : '' })).join('') + btn('menu', 'Back'));
+  else if (ph === 'levels') setHTML(cvr, big('Quick play') + winBtn() + LEVELS.map((l, i) => i < (SET.unlocked || 1) ? btn('quick', l, { v: l, cls: ui.level === l ? 'go' : '' }) : btn('quick', `${l}: win on ${LEVELS[i - 1]} to unlock`, { v: l, dis: true })).join('') + btn('menu', 'Back'));
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }));
-  else if (ph === 'over') setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
+  else if (ph === 'over') setHTML(cvr, (ui.unlockedNow ? par(`${ui.unlockedNow[0].toUpperCase() + ui.unlockedNow.slice(1)} unlocked!`, PAL.glow) : '') + (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
   else if (ph === 'how') setHTML(cvr, big('How to play') + `<div class="how">${[
     '1. Pick a formation. Both lineups are revealed before anyone draws a play.',
     '2. Routes: give each teammate a route or a block. Drag from a player to draw your own. For a block, tap a teammate to protect him or a defender to block him. Every play you run is saved under its formation: next time, tap its card to use it again.',
