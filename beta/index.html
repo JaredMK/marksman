@@ -267,7 +267,8 @@ const CONFIG = {
              missMs: 4000,       // how long the "what's missing" list stays up after tapping Lock in too early
              sayMs: 4200,        // how long a Grandma line stays in the caption bar
              runoffRate: 28, stopFlashMs: 2500,
-             autoNextMs: 3200,   // the result banner moves on to the next down by itself after this, unless the replay is opened      // the clock runs off the huddle time at this many game seconds per second; how long it flashes when it stops
+             autoNextMs: 3200,
+             walkMs: 1500,       // after a change of possession, both teams jog from where the play ended to their new spots (a tap skips it)   // the result banner moves on to the next down by itself after this, unless the replay is opened      // the clock runs off the huddle time at this many game seconds per second; how long it flashes when it stops
              demoMs: 300,        // the one-time 1 > 2 > 3 > Run cue on the QB step: time per hop
              pulseMs: 420, dim: 0.5,   // blink rate of tap targets; opacity of players who aren't part of the current step
              throwGrab: 40 },    // px either side of the throw marker that still grabs it
@@ -1955,6 +1956,11 @@ function startDown() {
   const los = ui.los = game.los, o = game.offense;
   ui.offForms = genForms(OFF_FORMS, los); ui.defForms = genForms(DEF_FORMS, los);
   ui.offPick = 0; ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++;
+  if (ui.walkPend && !isNet()) return walkThen(nextDown);      // online, the host sends the next down first and walks while the guest does
+  nextDown();
+}
+function nextDown() {
+  const los = ui.los, o = game.offense;
   if (isNet()) return netDown();
   if (game.mode === 'cpu' && AI.wantBreak(clockCtx(game.cpu.side))) callBreak(game.cpu.side);
   if (isCpu(o)) { ui.offPick = AI.pickFormation('off', game.cpu.level, los, game.down, ui.offForms); setPhase('formDef'); }
@@ -2013,11 +2019,23 @@ function skipPlay() {                // tap during the play: straight to the res
   pb.t = run.dur; pb.hold = 0; pb.didHold = true; pb.o = ui.outro.dur + CONFIG.fx.endPause; pb.playing = true; ui.skipped = true; return true;
 }
 const stopAuto = () => { ui.autoAt = null; };
+// the walk-back: remember where everyone stood when the ball changed hands, then jog them to the new line before the next down
+function walkFrom(prevOff) {
+  if (ui.tut || game.winner != null || game.offense === prevOff || !ui.run) { ui.walkPend = null; return; }
+  const f = ui.run.frames[ui.run.frames.length - 1], at = e => ({ x: e[0], y: e[1] });
+  ui.walkPend = { off: f.d.map(at), def: f.o.map(at) };        // the old defense is the new offense
+}
+function walkThen(then) {
+  const W = ui.walkPend; ui.walkPend = null; if (!W) return then();
+  const L = ui.los, off = ui.offForms ? ui.offForms[0] : placeForm(OFF_FORMS[0], L, false), def = ui.defForms ? ui.defForms[0] : placeForm(DEF_FORMS[0], L, false);
+  ui.walk = { t0: performance.now(), from: W, to: { off: off.pts, def: def.pts }, then }; ui.phase = 'walk'; updateUI();
+}
+function walkDone() { const w = ui.walk; if (!w) return false; ui.walk = null; w.then(); updateUI(); return true; }
 function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend, brk: ui.brkDown,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); walkFrom(pre.offense); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
@@ -2260,6 +2278,7 @@ const actions = {
     if (ui.sel > 0) jobSet(wasDone, name === 'block' ? true : a);      // a new blocker stays selected so "Block who?" can be answered
   },
   pickX() { ui.blockPick = -1; },
+  walkSkip() { walkDone(); },
   pbLoad(id) {                       // a saved play onto this formation, every player; anything that didn't fit is flagged
     const sd = ui.phase === 'planOff' ? 'off' : 'def', off = sd === 'off', plan = off ? ui.offPlan : ui.defPlan, form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
     pushUndo(); const r = BOOK.load(sd, id, plan, form, off ? ui.defPlan.players : ui.offPlan.players); if (!r) return;
@@ -2361,7 +2380,7 @@ function netDown() {                   // host: new formation options for each s
   const guestOff = game.offense !== mine();
   ui.netPick = {}; ui.netPlan = {}; ui.ready = {};
   NET.send({ t: 'down', game: netGame(), forms: guestOff ? ui.offForms : ui.defForms });
-  setPhase(guestOff ? 'formDef' : 'formOff');
+  walkThen(() => setPhase(guestOff ? 'formDef' : 'formOff'));
 }
 function netPick(side, i) {
   ui.netPick[side] = i; if (side === 'off') ui.offPick = i; else ui.defPick = i;
@@ -2412,7 +2431,8 @@ function netMsg(m) {
       if (off) { ui.offForms = m.forms; ui.offPick = 0; } else { ui.defForms = m.forms; ui.defPick = 0; }
       ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++; ui.brkDown = false; if (ui.resultAt) ui.toNext = Math.round(performance.now() - ui.resultAt);
       if (game.say && game.say.length) { grandma(game.say); game.say = []; }
-      setPhase(off ? 'formOff' : 'formDef');
+      const otherForms = off ? 'defForms' : 'offForms'; ui[otherForms] = null;
+      walkThen(() => setPhase(off ? 'formOff' : 'formDef'));
     }
     else if (m.t === 'reveal') netReveal(m.off, m.def);
     else if (m.t === 'over') { Object.assign(game, m.game); ui.phase = 'over'; ui.rematch = false; ui.overNote = ''; netForget(); }
@@ -2481,8 +2501,8 @@ const yd = px => px / (view.k * view.z * view.s);             // CSS px -> yards
 function camSet(c) { Object.assign(ui.cam, c); camClamp(ui.cam); ui.camMan = true; }
 function pinchOf() { const [a, b] = [...touches.values()]; return { d: Math.max(20, hyp(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 cv.addEventListener('wheel', e => { if (!canView()) return; e.preventDefault(); if (e.ctrlKey) camSet({ z: ui.cam.z * Math.exp(-e.deltaY * CONFIG.cam.wheel * 4) }); else camSet({ y: ui.cam.y - yd(e.deltaY), x: ui.cam.x + yd(e.deltaX) }); }, { passive: false });
-cv.addEventListener('pointerdown', () => { if (!skipPlay() && ui.phase === 'result') stopAuto(); });      // during the play a tap skips it; on the result it stops the auto-advance
-$('cap').addEventListener('click', () => { if (skipPlay()) return; if (ui.phase === 'result' && ui.pb && !ui.pb.playing) { stopAuto(); actions.next(); updateUI(); } });      // tap the result banner to go on
+cv.addEventListener('pointerdown', () => { if (walkDone()) return; if (!skipPlay() && ui.phase === 'result') stopAuto(); });      // during the play a tap skips it; on the result it stops the auto-advance
+$('cap').addEventListener('click', () => { if (walkDone() || skipPlay()) return; if (ui.phase === 'result' && ui.pb && !ui.pb.playing) { stopAuto(); actions.next(); updateUI(); } });      // tap the result banner to go on
 cv.addEventListener('pointerdown', e => {
   if (!canView()) return;
   cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2735,6 +2755,8 @@ function updateUI() {
     top = bookRow('def') + row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign)).join(''), 'chips')
       + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join('')) + nextBtn(p.players, 0, a));
     showTl = true; act = planBar(missing().length);
+  } else if (ph === 'walk') {
+    barR = btn('walkSkip', 'Skip', { cls: 'go sm' });
   } else if (ph === 'play' || ph === 'result') {
     showTl = true;
     barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm' + (ui.autoAt && ph === 'result' ? ' auto' : ''), dis: ph === 'play' });
@@ -2812,7 +2834,7 @@ new ResizeObserver(() => { scene = null; if (ui.phase === 'title') buildTitle();
 // the whole yard, drawn once: house at the top, the neighbour's fence at the bottom
 function buildBg() {
   const F = CONFIG.field, s = view.s, W = F.width, w = view.w, top = FIELD_TOP(), K = PAL.k;
-  view.yMax = top + 54 / s; view.yMin = -F.endZone - 16 / s;
+  view.yMax = top + 54 / s; view.yMin = -F.endZone - (16 + ROAD_H) / s;      // below the bottom fence: the street (scenery only)
   const H = Math.ceil((view.yMax - view.yMin) * s), r = rngOf(31);
   bg = mkCanvas(w, H); const c = bg.getContext('2d');
   const X = x => Math.round(view.ox + x * s), Y = y => Math.round((view.yMax - y) * s), x0 = X(0), x1 = X(W), fw = x1 - x0;
@@ -2834,6 +2856,21 @@ function buildBg() {
   R(c, x1 + 1, 54, w - x1 - 1, H - 54, PAL.g3); R(c, x1 + 5, 54, 2, H - 54, PAL.wood2); for (let y = 58; y < H; y += 7) { R(c, x1 + 2, y, 8, 5, K); R(c, x1 + 3, y, 6, 4, PAL.cream); }
   for (let y = F.length - 15, i = 0; y > 2; y -= 19, i++) { shadowOf(c, x1 + 2, Y(y) + 18, 10); chair(c, x1 - 9, Y(y), i % 2 ? PAL.cran : PAL.forest, i === 1); }
   const by = Y(-F.endZone); R(c, 0, by + 2, w, H - by - 2, PAL.g3); R(c, 0, by + 8, w, 2, PAL.wood2); for (let x = 0; x < w; x += 7) { R(c, x, by + 4, 6, 10, K); R(c, x + 1, by + 4, 4, 9, PAL.cream); }
+  street(c, 0, by + 16, w, H - by - 16, rngOf(77), x1 - 26);
+}
+// the street past the bottom fence: sidewalk, curb, asphalt with a faded centre line, a few leaves, and the mailbox (flag up) at the edge of the yard
+const ROAD_H = 46;
+function street(c, x, y, w, h, r, mx) {
+  const K = PAL.k, side = 7, curb = 3, ay = y + side + curb, ah = h - side - curb;
+  R(c, x, y, w, side, '#b4ae9e'); for (let q = x + 5; q < x + w; q += 17) R(c, q, y, 1, side, '#9a947f'); R(c, x, y + side - 1, w, 1, '#9a947f');      // sidewalk slabs
+  R(c, x, y + side, w, 1, '#d8d2c4'); R(c, x, y + side + 1, w, curb - 1, '#6c727c');                                                                   // curb: lit top, shaded face
+  R(c, x, ay, w, ah, '#3a3a3e'); for (let i = 0; i < w * ah / 18; i++) R(c, x + r() * w, ay + r() * ah, 1, 1, r() < 0.5 ? '#45454b' : '#2f2f33');     // asphalt and its grain
+  c.globalAlpha = 0.45; for (let q = x + 3; q < x + w; q += 18) R(c, q, ay + Math.floor(ah / 2), 10, 1, '#e0a82e'); c.globalAlpha = 1;                // faded centre line
+  for (let i = 0; i < Math.max(4, w / 30); i++) { const lx = x + r() * w, ly = ay + 1 + r() * (ah - 3), col = LEAF[Math.floor(r() * LEAF.length)]; R(c, lx, ly, 2, 1, col); if (r() < 0.5) R(c, lx + 1, ly + 1, 1, 1, col); }      // leaves blown into the road
+  if (mx != null) { const px = Math.round(mx), py = y + side - 1;                                                                                     // the mailbox, flag up
+    R(c, px - 1, py - 9, 3, 10, K); R(c, px, py - 9, 1, 9, PAL.wood);                                                                                 // post
+    R(c, px - 6, py - 16, 13, 8, K); R(c, px - 5, py - 15, 11, 6, '#4a6aa0'); R(c, px - 4, py - 16, 9, 1, K); R(c, px - 4, py - 15, 9, 1, '#6c8cc0'); R(c, px + 5, py - 14, 1, 4, '#34508a');      // box, lid and door
+    R(c, px - 7, py - 20, 1, 8, K); R(c, px - 7, py - 20, 4, 3, K); R(c, px - 6, py - 19, 2, 1, PAL.red); }                                          // the flag, up
 }
 // landing screen backdrop: the house at golden hour, as a home-video title card
 function buildTitle() {
@@ -2854,6 +2891,7 @@ function buildTitle() {
   R(c, 0, hy + 57, w, 3, PAL.g3); for (let i = 0; hy + 60 + i * 12 < h; i++) R(c, 0, hy + 60 + i * 12, w, 12, i % 2 ? PAL.g1 : PAL.g2);
   c.fillStyle = PAL.sh; for (let i = 0; i < 40; i++) c.fillRect(i, hy + 62 + i * .5, 46 - i, 1); for (let i = 0; i < 30; i++) c.fillRect(w - 30 + i, hy + 64 + i * .5, 30, 1);
   for (let i = 0; i < h * w / 400; i++) R(c, r() * w, hy + 62 + r() * (h - hy - 62), 1, 2, PAL.g3); leaves(c, r, 0, hy + 60, w, h - hy - 60, w * (h - hy) / 260, LEAF);
+  { const top = Math.min(h - 22, hy + 106), sh = h - top; street(c, 0, top, w, sh, rngOf(78), w - 16); }      // the street at the bottom of the yard: sidewalk and mailbox just above the menu, asphalt behind it
   ptext(c, 'THE ANNUAL', cx, hy - 80, K, 1, { align: 'center' });
   ptext(c, 'TURKEY', cx, hy - 69, PAL.must, 4, { align: 'center', outline: K, shadow: PAL.cran, sx: 0, sy: 3 });
   ptext(c, 'BOWL', cx, hy - 36, W_, 4, { align: 'center', outline: K, shadow: PAL.cran, sx: 0, sy: 3 });
@@ -3073,7 +3111,13 @@ function draw(now) {
   const oI = inPlay() && ui.sides ? ui.sides.o : offId(), dI = inPlay() && ui.sides ? ui.sides.d : defId();
   const oT = TEAMS[oI], dT = TEAMS[dI], oR = teamPlayers(oI), dR = teamPlayers(dI);
   const still = (pts, extra) => pts.map((p, i) => ({ x: p.x, y: p.y, o: extra ? extra(i) : null }));
-  if (ph === 'formOff') drawTeam(still(ui.offForms[ui.offPick].pts), oR, oT, {});
+  if (ph === 'walk' && ui.walk) {
+    const W = ui.walk, k = clamp((performance.now() - W.t0) / CONFIG.ui.walkMs, 0, 1), ease = u => u * u * (3 - 2 * u), leg = Math.floor(performance.now() / 140) % 2 === 1;
+    const jog = (from, to) => from.map((a, i) => { const b = to[i] || a, u = ease(clamp((k - i * 0.06) / (1 - 3 * 0.06), 0, 1)), moving = u > 0 && u < 1 && hyp(b.x - a.x, b.y - a.y) > 0.3;
+      return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), o: { step: moving && leg } }; });
+    drawTeam(jog(W.from.def, W.to.def), dR, dT, { face: true }); drawTeam(jog(W.from.off, W.to.off), oR, oT, {});
+  }
+  else if (ph === 'formOff') drawTeam(still(ui.offForms[ui.offPick].pts), oR, oT, {});
   else if (ph === 'formDef') drawTeam(still(ui.defForms[ui.defPick].pts), dR, dT, { face: true });
   else if (ph === 'planOff' || ph === 'planDef' || ph === 'think') {
     const off = ph === 'planOff', g = ui.ptr, pv = ui.preview, edit = ph !== 'think' && ui.phase !== 'wait';
@@ -3208,6 +3252,7 @@ function loop(now) {
   }
   if (timed() && ui.phase !== 'title') drawMid();
   if (ui.autoAt && ui.phase === 'result' && !ui.paused && !ui.pbMenu && now >= ui.autoAt) { actions.next(); updateUI(); }
+  if (ui.phase === 'walk' && ui.walk && now - ui.walk.t0 >= CONFIG.ui.walkMs) walkDone();
   camStep(dtR);
   if (ph === 'title') drawTitle(now); else draw(now);
   if (ui.phase === 'wait') setHTML($('cap'), capHTML());
