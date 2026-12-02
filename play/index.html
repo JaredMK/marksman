@@ -176,7 +176,7 @@ button img.px{margin:2px 4px}
   </div>
   <div id="title"><canvas id="tcv"></canvas><div id="menu"></div></div>
 </div>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous" async></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -185,7 +185,7 @@ button img.px{margin:2px 4px}
 const CONFIG = {
   field: { width: 26, length: 60, endZone: 8, startYard: 15, minLos: 5 },
   routes: { slant: 3, out: 6, post: 8, curl: 8, curlBack: 1.8 },   // yards past the line where each preset route breaks
-  rules: { downs: 4, tdsToWin: 3, firstDownAt: 40 },
+  rules: { downs: 4, tdsToWin: 3, firstDownAt: 40, breaks: 1 },   // downs, tdsToWin, breaks (and the clock and start-yard values) can be changed live: see RULES
   // the game clock (timed modes): game seconds, counted down from length. A play takes its simulated time; while the clock runs, the huddle adds runoff at the next snap
   clock: { length: 900, runoff: 35, twoMin: 120, lastMin: 60 },      // runoff tuned so a Dinner-bell game is about as many plays as first-to-3 (analysis/11_clock.js)   // crossing firstDownAt earns a fresh set of downs (null = score-or-bust)
   sim:   { dt: 1 / 60, maxTime: 10, timelineMax: 4 },
@@ -446,7 +446,7 @@ const game = {};
 const lineToGain = los => { const fd = CONFIG.rules.firstDownAt; return fd && los < fd ? fd : CONFIG.field.length; };
 function newGame(setup) {           // setup: { teams:[idA,idB], mode:'pvp'|'cpu', cpu:{ side, level }, win: 'tds'|'clock'|'either' }
   Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null, teams: ['pie', 'gravy'], mode: 'pvp', cpu: null,
-    win: 'tds', clock: CONFIG.clock.length, pend: false, breaks: [1, 1], sudden: false, warn2: false, warn1: false, dinner: false, say: [] }, setup);
+    win: 'tds', clock: CONFIG.clock.length, pend: false, breaks: [CONFIG.rules.breaks, CONFIG.rules.breaks], sudden: false, warn2: false, warn1: false, dinner: false, say: [] }, setup);
   if (timed()) game.say = ['kick'];
 }
 // the clock: 'tds' = first to tdsToWin, 'clock' = most touchdowns at 4:00 (dinner), 'either' = whichever comes first. A tie at 4:00 goes to sudden death
@@ -1414,9 +1414,10 @@ const PAL = { k: '#2a1810', w: '#fff6d8', dim: '#cfc09a', glow: '#ffd76a', red: 
   cream: '#efe2bf', or: '#e8742a', jeans: '#4a6aa0', jeans2: '#34508a', sh: 'rgba(42,24,10,.34)' };
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
-const SET_DEF = { slowmo: true, sound: true, level: 'medium', autoNext: false, win: 'tds', ver: 2 };
+const SET_DEF = { slowmo: true, sound: true, level: 'medium', autoNext: false, win: null, ver: 3 };      // win: null = whatever the live rules say (3 touchdowns unless changed)
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {}
   if (!(o.ver >= 2)) { delete o.autoNext; o.ver = 2; }      // settings v2: "Next button" became the default, once, for everyone
+  if (!(o.ver >= 3)) { delete o.win; o.ver = 3; }           // v3: the win condition is only a player's choice if they made one
   return Object.assign({}, SET_DEF, o); })();
 const saveSet = () => { try { localStorage.setItem('turkeybowl', JSON.stringify(SET)); } catch (e) {} };
 // saved games: one local game (vs computer or same phone), written after every completed play, plus the room code and score of an online game.
@@ -1429,7 +1430,7 @@ const SAVE = {
   game() {                            // a local game worth continuing, or null
     const s = SAVE.read(SAVE.K.game), g = s && s.game, F = CONFIG.field, num = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
     const ok = g && (s.mode === 'pvp' || (s.mode === 'cpu' && g.cpu && CONFIG.ai[g.cpu.level])) && Array.isArray(g.score) && g.score.length === 2 && g.score.every(v => num(v, 0, CONFIG.rules.tdsToWin - 1))
-      && num(g.down, 1, CONFIG.rules.downs) && num(g.los, F.minLos, F.length - 1) && num(g.offense, 0, 1) && Array.isArray(g.teams) && g.teams.every(t => TEAMS[t]);
+      && num(g.down, 1, 5) && num(g.los, F.minLos, F.length - 1) && num(g.offense, 0, 1) && Array.isArray(g.teams) && g.teams.every(t => TEAMS[t]);
     return ok ? s : null;
   },
   net() { const s = SAVE.read(SAVE.K.net); return s && /^[A-Z]{4}$/.test(s.code) && Date.now() - s.at < CONFIG.save.netMaxAgeMs ? s : null; },
@@ -1756,7 +1757,50 @@ const BOOK = (() => {
     count: () => Object.values(b.off).reduce((n, L) => n + L.length, 0) + Object.values(b.def).reduce((n, L) => n + L.length, 0),
   };
 })();
-const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner'], clockState = () => Object.assign({ breaks: game.breaks.slice() }, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
+/* ---------- live game rules: a few rules the admin can change without a new build ----------
+   One row per site in public.game_config (main = 'live', /beta/ = 'beta'). Fetched on launch in the background (never blocks start-up),
+   cached on the device, applied only when a game starts, and sent by the online host so both sides play the same rules.
+   Only the keys below are read, each checked against its range; anything else in the row is ignored. To add a rule: add a line here. */
+const RULES = (() => {
+  const K = { cfg: 'turkeybowl.cfg' }, profile = /\/beta(\/|$)/.test(location.pathname) ? 'beta' : 'live';
+  const SPEC = {      // key: [min, max, default, what it sets]
+    tdsToWin: [1, 7, 3, v => { CONFIG.rules.tdsToWin = v; }],
+    clockMin: [3, 20, 15, v => { CONFIG.clock.length = v * 60; }],
+    runoff: [0, 40, 35, v => { CONFIG.clock.runoff = v; }],
+    startYard: [5, 30, 15, v => { CONFIG.field.startYard = v; }],
+    downs: [3, 5, 4, v => { CONFIG.rules.downs = v; }],
+    breaks: [0, 3, 1, v => { CONFIG.rules.breaks = v; }],
+    twoWarn: [0, 1, 1, v => { CONFIG.clock.twoMin = v ? 120 : -1; }],
+  }, WINS = ['score', 'timer', 'either'], WIN = { score: 'tds', timer: 'clock', either: 'either' };
+  const clean = o => {        // whitelisted keys only, in range; the rest of the row is dropped
+    const out = {}; if (!o || typeof o !== 'object') return out;
+    for (const k in SPEC) { const v = o[k], [lo, hi] = SPEC[k]; const n = typeof v === 'boolean' ? +v : v; if (typeof n === 'number' && isFinite(n) && Number.isInteger(n) && n >= lo && n <= hi) out[k] = n; }
+    if (WINS.includes(o.win)) out.win = o.win; return out;
+  };
+  const rd = () => { try { const o = JSON.parse(localStorage.getItem(K.cfg) || 'null'); return o && o.profile === profile && o.settings ? { profile, version: o.version | 0, settings: clean(o.settings) } : null; } catch (e) { return null; } };
+  let pending = rd();             // last good config (the cache), until a fresher one arrives
+  function fetchCfg() {
+    if (typeof fetch !== 'function') return;
+    const A = CONFIG.analytics, ctl = typeof AbortController === 'function' ? new AbortController() : null, t = setTimeout(() => ctl && ctl.abort(), 3000);
+    try { fetch(`${A.url.replace('/events', '/game_config')}?profile=eq.${profile}&select=profile,settings,version`, { headers: { apikey: A.key }, signal: ctl ? ctl.signal : undefined })
+      .then(r => r.ok ? r.json() : null).then(rows => { const r = rows && rows[0]; if (!r || r.profile !== profile) return; pending = { profile, version: r.version | 0, settings: clean(r.settings) };
+        try { localStorage.setItem(K.cfg, JSON.stringify(pending)); } catch (e) {} }).catch(() => {}).then(() => clearTimeout(t)); } catch (e) { clearTimeout(t); }
+  }
+  const api = {
+    profile, SPEC, WINS, clean, fetchCfg,
+    apply(cfg) {          // set CONFIG from a config (or the defaults, for null) and remember what is in force. Called only as a game begins
+      const set = clean(cfg && cfg.settings); for (const k in SPEC) SPEC[k][3](k in set ? set[k] : SPEC[k][2]);
+      api.cur = cfg ? { profile: cfg.profile || profile, version: cfg.version | 0, settings: set } : { profile, version: 0, settings: {} }; return api.cur;
+    },
+    begin() { return api.apply(pending); },          // a new game here: whatever has been fetched or cached
+    cur: { profile, version: 0, settings: {} },
+    win: () => WIN[((pending || api.cur).settings.win)] || null,    // the config's default win condition, in the game's own words (the next game's)
+    next: k => { const set = pending ? pending.settings : {}; return k in set ? set[k] : SPEC[k][2]; },      // a rule as the next game will have it
+  };
+  if (typeof document !== 'undefined') setTimeout(fetchCfg, 0);
+  return api;
+})();
+const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg'], clockState = () => Object.assign({ breaks: game.breaks.slice() }, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
 const netGame = () => Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() }, clockState());
 /* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
 const TRACK = (() => {
@@ -1794,7 +1838,7 @@ const TRACK = (() => {
     start(resume) {                  // resume: the saved game's id, so a continued game stays one game
       if (resume) { gid = resume; ended = false; return; }
       gid = rid(); ended = false;
-      ev('game_start', { mode: game.mode === 'cpu' ? 'cpu' : game.mode === 'net' ? 'online' : 'same_phone', difficulty: game.mode === 'cpu' ? game.cpu.level : null, win_condition: game.win || 'tds', breaks: timed() ? game.breaks.slice() : null });
+      ev('game_start', { mode: game.mode === 'cpu' ? 'cpu' : game.mode === 'net' ? 'online' : 'same_phone', difficulty: game.mode === 'cpu' ? game.cpu.level : null, win_condition: game.win || 'tds', breaks: timed() ? game.breaks.slice() : null, config_version: game.cfg ? game.cfg.version : 0, config_profile: game.cfg ? game.cfg.profile : RULES.profile });
     },
     play(run, off, def, pre) {        // pre: the state before the play
       if (!gid || ended) return;
@@ -1804,7 +1848,7 @@ const TRACK = (() => {
         yards: a.int ? 0 : a.gain, result: a.td ? 'td' : a.int ? 'turnover' : r.type === 'sack' ? 'sack' : r.type === 'incomplete' ? 'incomplete' : 'gain',
         off_call: AI.classifyOff(off, run, pre.los), def_call: AI.classifyDef(def, pre.los), downs: !!a.downs, me_off: pre.offense === me(), play_no: ui.downs,
         after: off.after === 'clock' ? 'clock' : 'yards', protect: P.map(q => q.assign && q.assign.type === 'block' && q.assign.target == null ? (q.assign.protect ? 'teammate' : 'QB') : null).filter(Boolean), block: P.filter(q => q.assign && q.assign.type === 'block' && q.assign.target != null).length,
-        win_condition: game.win || 'tds', clock_left: pre.timed ? Math.round(pre.clock) : null, clock_running: pre.timed ? pre.pend : null, break_called: pre.timed ? !!pre.brk : null,
+        config_version: game.cfg ? game.cfg.version : 0, config_profile: game.cfg ? game.cfg.profile : RULES.profile, win_condition: game.win || 'tds', clock_left: pre.timed ? Math.round(pre.clock) : null, clock_running: pre.timed ? pre.pend : null, break_called: pre.timed ? !!pre.brk : null,
         breaks_left: pre.timed ? [game.breaks[me()], game.breaks[1 - me()]] : null, out_of_bounds: r.type === 'oob', ...(pre.timing || {}) });
     },
     end(finished) {
@@ -1820,6 +1864,7 @@ const TRACK = (() => {
 })();
 function waitFor(what) { ui.waitFrom = ui.phase; ui.waitWhat = what; ui.phase = 'wait'; updateUI(); }
 const simOpts = extra => Object.assign({ offTeam: teamPlayers(offId()), defTeam: teamPlayers(defId()) }, extra);
+const effWin = () => SET.win || (RULES.win() ? RULES.win() : 'tds');      // the player's own choice, else the live default, else first to N touchdowns
 const clockCtx = side => timed() ? { left: huddle(true), diff: game.score[side] - game.score[1 - side], running: game.pend, breaks: game.breaks[side] } : null;
 const aiCtx = extra => Object.assign({ level: game.cpu.level, los: ui.los, down: game.down, mem: ui.mem, clock: clockCtx(game.cpu.side) }, simOpts(), extra);
 // Grandma, from the kitchen window: a line in the caption bar at kickoff, the two-minute warning, the last minute, dinner and sudden death
@@ -1851,7 +1896,7 @@ function callBreak(side, remote) {    // bathroom break: no huddle runoff before
 function cover(title, sub, btnLabel, next) { ui.phase = 'cover'; ui.cover = { title, sub, btn: btnLabel, next }; updateUI(); }
 function startMatch(mode) {
   if (mode === 'net') return netStart();
-  newGame({ mode, cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null, win: SET.win });
+  RULES.begin(); newGame({ mode, cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null, win: effWin(), cfg: RULES.cur });
   SAVE.clear(SAVE.K.game); ui.save = null; ui.dinLine = null;
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null;
   TRACK.start();
@@ -1860,10 +1905,11 @@ function startMatch(mode) {
 // tutorial: a practice game on Easy, one down on offense, then one on defense, with a tip for each step. Not saved, not tracked.
 // A tip is [text, what to blink, optional button]; *word* in a tip is drawn bold.
 function startTut() {
-  newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' } }); SAVE.clear(SAVE.K.game); ui.save = null;
+  RULES.apply(null); newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' } }); SAVE.clear(SAVE.K.game); ui.save = null;
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.tut = { n: 1, r: 0, pvOff: false, pvDef: false };
   cover('Welcome to the Turkey Bowl!', `Thanksgiving 1994, the annual family game in the backyard: Team ${tn(0)} against Team ${tn(1)}. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`, "Let's play", startDown);
 }
+const NUMW = { 3: 'three', 4: 'four', 5: 'five' };
 function tutTip() {
   const ph = ui.phase, T2 = ui.tut, nxt = (last, lbl) => SET.autoNext ? null : [`Tap ${last ? lbl : 'Next player'}.`, '[data-a="nextPlayer"]'];
   if (ph === 'formOff') return ["You're on offense. Pick one of the three formations, then tap Lock formation.", '[data-a="lockForm"]'];
@@ -1897,7 +1943,7 @@ function tutTip() {
   if (ph === 'result') {
     if (T2.n === 2) return ['Tap Finish.', '[data-a="next"]'];
     if (T2.r === 0) return ['Tap Replay to see it again.', '[data-a="replay"]', ['tutStep', 'Next']];
-    if (T2.r === 1) return ['You get four downs to reach the first-down line (the blue line) or score a touchdown in the end zone by the house.', null, ['tutStep', 'Next']];
+    if (T2.r === 1) return [`You get ${NUMW[CONFIG.rules.downs] || CONFIG.rules.downs} downs to reach the first-down line (the blue line) or score a touchdown in the end zone by the house.`, null, ['tutStep', 'Next']];
     return ["For this tutorial we'll skip the rest of the drive and put you on defense.", null, ['next', 'Go to defense']];
   }
   return ['', null];
@@ -2116,7 +2162,7 @@ const actions = {
   fit() { ui.camMan = false; },
   saveGo() {                         // Continue: pick the saved game up at the start of its next down
     const s = ui.save; if (!s) return;
-    newGame(Object.assign({ mode: s.mode }, s.game)); game.say = []; ui.mem = s.mem && s.mem.off && s.mem.def ? s.mem : AI.newMemory(); ui.downs = s.downs | 0; ui.paused = null;
+    RULES.apply(s.game.cfg || null); newGame(Object.assign({ mode: s.mode }, s.game)); game.say = []; ui.mem = s.mem && s.mem.off && s.mem.def ? s.mem : AI.newMemory(); ui.downs = s.downs | 0; ui.paused = null;
     if (game.cpu) ui.level = game.cpu.level;
     TRACK.start(s.gid || null); if (!s.gid) TRACK.start();
     startDown();
@@ -2124,7 +2170,7 @@ const actions = {
   saveNew() { SAVE.clear(SAVE.K.game); ui.save = null; },
   slowmo() { SET.slowmo = !SET.slowmo; saveSet(); },
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
-  winMode() { const W = ['tds', 'clock', 'either']; SET.win = W[(W.indexOf(SET.win) + 1) % W.length]; saveSet(); },
+  winMode() { const W = ['tds', 'clock', 'either']; SET.win = W[(W.indexOf(effWin()) + 1) % W.length]; saveSet(); },
   brk() { callBreak(planSide()); },
   nextPlayer() { nextPlayer(); },
   sound() { SET.sound = !SET.sound; saveSet(); },
@@ -2305,7 +2351,7 @@ const actions = {
 function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
 function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 function netStart() {                  // host: (re)start the match and tell the guest
-  TRACK.end(false); newGame({ mode: 'net', net: { role: 'host', side: 0 }, win: SET.win }); TRACK.start();
+  TRACK.end(false); RULES.begin(); newGame({ mode: 'net', net: { role: 'host', side: 0 }, win: effWin(), cfg: RULES.cur }); TRACK.start();
   ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.net = null; ui.dinLine = null; clearRoomParam();
   NET.send({ t: 'start', game: netGame() });
   startDown();
@@ -2358,7 +2404,7 @@ function netMsg(m) {
     else if (m.t === 'plan' && m.plan && m.plan.players) netPlan(m.side === 'off' ? 'off' : 'def', m.plan);
     else if (m.t === 'ready') netReady('guest');
   } else {
-    if (m.t === 'start') { const fresh = !TRACK.gid || game.mode !== 'net' || (!m.game.score[0] && !m.game.score[1] && m.game.down === 1 && m.game.los === CONFIG.field.startYard && m.game.offense === 0);      /* a new match or a rematch; a resync after a dropout keeps the same game */ newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); if (fresh) { TRACK.end(false); TRACK.start(); if (timed()) game.say = ['kick']; } saveGame(); ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); }
+    if (m.t === 'start') { RULES.apply(m.game && m.game.cfg ? { profile: m.game.cfg.profile, version: m.game.cfg.version, settings: m.game.cfg.settings } : null); const fresh = !TRACK.gid || game.mode !== 'net' || (!m.game.score[0] && !m.game.score[1] && m.game.down === 1 && m.game.los === CONFIG.field.startYard && m.game.offense === 0);      /* a new match or a rematch; a resync after a dropout keeps the same game */ newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); if (fresh) { TRACK.end(false); TRACK.start(); if (timed()) game.say = ['kick']; } saveGame(); ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); }
     else if (m.t === 'down') {
       Object.assign(game, m.game); ui.los = game.los;
       const off = game.offense === mine();
@@ -2704,7 +2750,7 @@ function updateUI() {
   if (showTl) updateTimeline();
   $('pauseBtn').style.visibility = ['title', 'how', 'levels', 'over', 'net', 'netmsg'].includes(ph) ? 'hidden' : 'visible';
   const cvr = $('cover'), big = (s, c) => `<div class="box">${T(s, { s: 4, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="box">${T(s, { c: c || PAL.w })}</div>`;
-  const winBtn = () => btn('winMode', 'Win: ' + { tds: `First to ${CONFIG.rules.tdsToWin} TDs`, clock: 'Dinner bell (15:00)', either: 'Whichever comes first' }[SET.win]);
+  const winBtn = () => btn('winMode', 'Win: ' + { tds: `First to ${RULES.next('tdsToWin')} TDs`, clock: `Dinner bell (${RULES.next('clockMin')}:00)`, either: 'Whichever comes first' }[effWin()]);
   const card = (title, body) => `<div class="card"><div class="hd">${T(title, { c: PAL.glow })}</div>${body}</div>`, gear = (label, cls) => btn('settings', label, { cls, raw: I('gear') });
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
   if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
@@ -2731,7 +2777,7 @@ function updateUI() {
     '4. Defense: tap an attacker to cover him, drag on grass for a zone, drag from a defender to blitz.',
     '5. The camera follows the play. Drag open grass (or use two fingers) to look around, pinch or +/- to zoom, Fit field to reset.',
     '6. In the replay a ring marks each read: as wide as the room the QB saw. Red, he moved on. Gold, he threw. A red arrow is the defender who beat the throw.',
-    `7. Four downs to reach the ${CONFIG.rules.firstDownAt}, four more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins, unless you pick Dinner bell: then most touchdowns when the clock runs out wins, and a tie goes to sudden death.`,
+    `7. ${NUMW[CONFIG.rules.downs] || CONFIG.rules.downs} downs to reach the ${CONFIG.rules.firstDownAt}, ${NUMW[CONFIG.rules.downs] || CONFIG.rules.downs} more to score. First to ${CONFIG.rules.tdsToWin} touchdowns wins, unless you pick Dinner bell: then most touchdowns when the clock runs out wins, and a tie goes to sudden death.`,
     '8. Against the clock, it stops on an incompletion, out of bounds, a score or a turnover. Pick Stop the clock in the QB step to send the ball carrier out of bounds, and each side has one bathroom break (the roll button) to save the time between plays.'].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
   else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));

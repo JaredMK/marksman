@@ -55,10 +55,11 @@
       <label>From<input type="date" id="from"></label>
       <label>To<input type="date" id="to"></label>
       <label>Ref<select id="ref"><option value="">All</option><option value="-">(none)</option></select></label>
+      <label>Rules version<select id="cver"><option value="">All</option></select></label>
       <label class="chk"><input type="checkbox" id="exme" checked> Exclude me</label>
       <button id="go">Apply</button>
     </div>
-    <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="planning">Planning</button><button data-t="links">Links</button></div>
+    <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="planning">Planning</button><button data-t="rules">Game Rules</button><button data-t="links">Links</button></div>
     <p id="status" class="muted"></p>
     <div id="view"></div>
   </section>
@@ -83,7 +84,11 @@ const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-', f1 = v => v == nu
 const S = { tab: 'overview', ev: null, games: null, lab: {} };
 // player labels (admin-only table): a nickname and "this is me". With Exclude me on, is_me players drop out of every stat, chart and list
 const isMe = pid => !!(S.lab[pid] && S.lab[pid].is_me), excl = () => $('exme').checked, keep = pid => !(excl() && isMe(pid));
-const EV = () => (S.ev || []).filter(e => keep(e.player_id)), GM = () => (S.games || []).filter(g => keep(g.player_id));
+// a game's rules version, from its events ("live:7"); games recorded before rules were tunable have none
+const cfgKey = () => $('cver').value, gcfg = {};
+const verOf = gid => gcfg[gid] || 'none';
+const okVer = gid => !cfgKey() || verOf(gid) === cfgKey();
+const EV = () => (S.ev || []).filter(e => keep(e.player_id) && okVer(e.game_id)), GM = () => (S.games || []).filter(g => keep(g.player_id) && okVer(g.game_id));
 const nick = pid => S.lab[pid] && S.lab[pid].nickname, who = pid => nick(pid) ? `<b>${esc(nick(pid))}</b> <code>${esc(pid)}</code>` : `<code>${esc(pid)}</code>`;
 async function loadLabels() { const { data } = await SB.from('player_labels').select('player_id,nickname,is_me'); S.lab = {}; (data || []).forEach(l => S.lab[l.player_id] = l); }
 const labelBox = pid => `<span class="lab"><input class="nick" data-p="${esc(pid)}" value="${esc(nick(pid) || '')}" placeholder="nickname" maxlength="40"><label class="chk"><input type="checkbox" class="isme" data-p="${esc(pid)}"${isMe(pid) ? ' checked' : ''}> This is me</label></span>`;
@@ -132,11 +137,16 @@ async function load() {
   try {
     S.ev = await all(byRef(SB.from('events').select('player_id,game_id,type,created_at,data').gte('created_at', R.a).lte('created_at', R.b).order('id'), R.ref));
     S.games = await all(byRef(SB.from('v_games').select('*').gte('started_at', R.a).lte('started_at', R.b), R.ref));
+    for (const k in gcfg) delete gcfg[k];
+    for (const e of S.ev) if (e.game_id && e.data && e.data.config_version != null && !gcfg[e.game_id]) gcfg[e.game_id] = `${e.data.config_profile || 'live'}:${e.data.config_version}`;
+    { const keep = $('cver').value, seen = [...new Set(Object.values(gcfg))].sort(), hasNone = S.ev.some(e => e.game_id && !gcfg[e.game_id]);
+      $('cver').innerHTML = '<option value="">All</option>' + seen.map(k => `<option value="${esc(k)}">${esc(k.replace(':', ' v'))}</option>`).join('') + (hasNone ? '<option value="none">before rules</option>' : ''); $('cver').value = [...$('cver').options].some(o => o.value === keep) ? keep : ''; }
     showStatus();
   } catch (e) { $('status').innerHTML = `<span class="err">${esc(e.message)}</span>`; return; }
   render();
 }
 $('go').onclick = async () => { await loadLabels(); load(); };
+$('cver').onchange = () => { showStatus(); render(); };
 $('tabs').onclick = e => { const t = e.target.dataset.t; if (!t) return; S.tab = t; [...$('tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); render(); };
 
 /* ---------- views ---------- */
@@ -147,6 +157,7 @@ const count = (arr, f) => arr.reduce((m, x) => { const k = f(x); m[k] = (m[k] ||
 function render() {
   const v = $('view');
   if (S.tab === 'links') return links(v);
+  if (S.tab === 'rules') return rulesTab(v);
   if (!S.ev) return;
   if (S.tab === 'overview') overview(v); else if (S.tab === 'players') players(v); else if (S.tab === 'planning') planning(v); else usage(v);
 }
@@ -165,7 +176,8 @@ function overview(v) {
 async function players(v) {
   const R = range(); v.innerHTML = '<p class="muted">Loading players...</p>';
   let P; try { P = await all(byRef(SB.from('v_players').select('*').gte('last_seen', R.a).lte('first_seen', R.b).order('last_seen', { ascending: false }), R.ref)); } catch (e) { v.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-  const hid = P.filter(p => !keep(p.player_id)).length; P = P.filter(p => keep(p.player_id));
+  const inVer = cfgKey() ? new Set(EV().map(e => e.player_id)) : null;      // with a rules version picked, only players who played under it
+  const hid = P.filter(p => !keep(p.player_id)).length; P = P.filter(p => keep(p.player_id) && (!inVer || inVer.has(p.player_id)));
   v.innerHTML = `<p class="muted">${P.length} players active in range${hid ? ` (${hid} of yours hidden by Exclude me)` : ''}. Tap a row for their games.</p>` + table(['Player', 'Label', 'Ref', 'Last seen', 'n:Sessions', 'n:Games', 'n:Finished', 'n:Plays'],
     P.map(p => tr([who(p.player_id), labelBox(p.player_id), esc(p.ref || ''), new Date(p.last_seen).toLocaleString(), p.sessions, p.games_started, p.games_finished, p.plays], `class="click" data-p="${esc(p.player_id)}"`)));
   v.querySelectorAll('tr[data-p]').forEach(r => r.onclick = () => player(v, r.dataset.p));
@@ -221,6 +233,36 @@ function usage(v) {
     + block('Defensive call', 'def_call', LISTS.def_call, 'From the defenders\' jobs: blitz = 2+ rushers, pressure = 1, deep = 2+ deep zones, man = 2+ in man, otherwise zone. Yards are what the defense allowed.')
     + block('Defender jobs', 'def_calls', LISTS.job, 'Each defender\'s job, counted per defender.', true)
     + block('QB reads', 'reads', LISTS.read, 'Each route the QB was told to read, counted per read.', true);
+}
+/* ---------- game rules: the whitelist the game reads from public.game_config (keep in step with RULES.SPEC in play/index.html) ---------- */
+const RULESPEC = [
+  ['tdsToWin', 'Touchdowns to win', 1, 7, 3], ['clockMin', 'Game clock (minutes)', 3, 20, 15], ['runoff', 'Runoff between plays (seconds)', 0, 40, 35],
+  ['startYard', 'Start yard line', 5, 30, 15], ['downs', 'Downs per set', 3, 5, 4], ['breaks', 'Bathroom breaks per team', 0, 3, 1],
+  ['twoWarn', 'Two-minute warning', 'bool', null, 1], ['win', 'Default win condition', 'win', null, 'score'],
+];
+const WINL = { score: 'First to N touchdowns', timer: 'Dinner bell (timer)', either: 'Whichever comes first' };
+async function rulesTab(v) {
+  v.innerHTML = '<p class="muted">Rules the game reads when a game starts. Players already in a game keep the rules they began with; online, the host\'s rules are used by both.</p><div id="rl"></div>';
+  const { data, error } = await SB.from('game_config').select('profile,settings,version,updated_at');
+  if (error) { $('rl').innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+  const rows = { live: null, beta: null }; (data || []).forEach(r => rows[r.profile] = r);
+  $('rl').innerHTML = ['live', 'beta'].map(pr => { const r = rows[pr]; if (!r) return `<h2>${pr}</h2><p class="muted">No row for this site.</p>`; const st = r.settings || {};
+    return `<h2>${pr === 'live' ? 'Live (main site)' : 'Beta (/beta/)'}</h2><p class="muted">Version ${r.version}, updated ${new Date(r.updated_at).toLocaleString()}</p>`
+      + table(['Rule', 'Value'], RULESPEC.map(([k, label, lo, hi, def]) => { const cur = k in st ? st[k] : def; let inp;
+        if (lo === 'bool') inp = `<input type="checkbox" data-k="${k}" data-p="${pr}" ${cur ? 'checked' : ''}>`;
+        else if (lo === 'win') inp = `<select data-k="${k}" data-p="${pr}">${Object.keys(WINL).map(w => `<option value="${w}" ${w === cur ? 'selected' : ''}>${esc(WINL[w])}</option>`).join('')}</select>`;
+        else inp = `<input type="number" class="nick" data-k="${k}" data-p="${pr}" min="${lo}" max="${hi}" step="1" value="${cur}">`;
+        const hint = lo === 'bool' ? `default ${def ? 'on' : 'off'}` : lo === 'win' ? `default ${WINL[def]}` : `default ${def}, allowed ${lo} to ${hi}`;
+        return tr([`${esc(label)}<br><span class="muted">${esc(hint)}</span>`, inp]); }))
+      + `<p><button data-save="${pr}">Save ${pr}</button> <button class="ghost" data-reset="${pr}">Reset to defaults</button> <span class="muted" id="rm-${pr}"></span></p>`; }).join('');
+  const collect = pr => { const o = {}, bad = []; for (const [k, label, lo, hi, def] of RULESPEC) { const el = document.querySelector(`[data-k="${k}"][data-p="${pr}"]`); let val;
+      if (lo === 'bool') val = el.checked ? 1 : 0; else if (lo === 'win') val = el.value; else { val = Number(el.value); if (el.value === '' || !Number.isInteger(val) || val < lo || val > hi) { bad.push(`${label}: ${lo} to ${hi}`); continue; } }
+      if (val !== (lo === 'bool' ? +!!def : def)) o[k] = lo === 'bool' ? !!val : val; }      // only what differs from the default is stored
+    return { o, bad }; };
+  const put = async (pr, settings, what) => { if (pr === 'live' && !confirm(`${what} on the LIVE site? Players will get these rules in their next game.`)) return; const m = $('rm-' + pr); m.textContent = 'Saving...';
+    const { error: e2 } = await SB.from('game_config').update({ settings }).eq('profile', pr); m.textContent = e2 ? 'Could not save: ' + e2.message : 'Saved.'; if (!e2) rulesTab(v); };
+  document.querySelectorAll('[data-save]').forEach(b => b.onclick = () => { const pr = b.dataset.save, { o, bad } = collect(pr); if (bad.length) { $('rm-' + pr).textContent = 'Out of range: ' + bad.join('; '); return; } put(pr, o, 'Save these rules'); });
+  document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => put(b.dataset.reset, {}, 'Reset every rule to its default'));
 }
 function links(v) {
   const base = new URL('../play/', location.href).href;
