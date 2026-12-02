@@ -283,9 +283,9 @@ const CONFIG = {
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
   // player stats run 0-100 with 50 = the baseline numbers above; each entry is the swing at +/-50 points
   stats: { speed: 0.08, accel: 0.12, throwAcc: 0.35, arm: 0.12, catching: 0.3, react: 0.3, blocking: 0.3, tackling: 0.5,   // how much a 50-point stat edge moves things (catching: yards of catch margin)
-           hands: 0.4, close: 0.06, reach: 0.45, grip: 0.4 },   // hands: yards less separation the QB needs to see before throwing to a good catcher; close: a cover man's speed breaking on the ball; reach: tackle radius; grip: how far off a blocker can lock on
+           hands: 0.4, close: 0.06, reach: 0.55, grip: 0.4 },   // hands: yards less separation the QB needs to see before throwing to a good catcher; close: a cover man's speed breaking on the ball; reach: tackle radius; grip: how far off a blocker can lock on
   // tournament players: six stats from 1 to 5, the same total for everyone. 3 is the neutral average (exactly a player with no stats). step: internal points per stat point
-  players: { budget: 14, min: 1, max: 5, step: 25, scale: { speed: 0.4, accel: 0.4, catching: 2.5, blocking: 2, coverage: 0.8, close: 0.8 } },      // scale: per internal stat, to tune one stat's weight without touching the others
+  players: { budget: 14, min: 1, max: 5, step: 25, scale: { speed: 0.4, accel: 0.4, arm: 0.85, throwAcc: 0.85, catching: 2.5, blocking: 2, coverage: 0.7, close: 0.7 } },      // scale: per internal stat, to tune one stat's weight without touching the others
   // the draft: teams x rounds players, a fresh pool of `teams` each round. w: what each job is worth in a team's rating; v: one player judged alone (Medium and Easy drafters)
   draft: { teams: 8, rounds: 4, mediumSlip: 0.25, needArm: 1.5,
            w: { arm: 1.0, qbRun: 0.1, target: 0.3, targetSpeed: 1.2, block: 0.25, cover: 0.3, tackle: 0.22, defSpeed: 0.2 },
