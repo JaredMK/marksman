@@ -109,3 +109,57 @@ The ladder holds at every rung. Medium now beats the hand-written coach 98% of t
 ## UI checks
 
 Route check, three random-tap soaks, the two-device and rejoin tests and the save/resume walkthrough all pass on this build.
+
+---
+
+# Addendum: timer mode, Protect / Block, Stop the clock
+
+Added after the original round 2 report. Acceptance (`8_acceptance.js --robust --ai`, first-to-3), the ladder, the adaptation test and the new timed-game test (`11_clock.js`) were all rerun. The AI was not retrained: the acceptance checks did not fail.
+
+## What changed
+
+- **Timed modes.** A win-condition setting (First to 3, Dinner bell, Whichever comes first) on the new-game screens and in Settings, saved with the other settings. A 15:00 countdown clock in game time; each play uses its simulated duration, and while the clock runs a 35-second huddle runoff is charged at the next snap (tuned so a Dinner-bell game is about as long as a first-to-3 game). The clock stops on an incompletion, out of bounds, a score, a turnover, a bathroom break and the two-minute warning. Grandma's lines (kickoff, two minutes, last minute, dinner, sudden death, bathroom break) are in the captions. A tie at zero goes to sudden death. Each side has one bathroom break, called while planning; online, both phones agree.
+- **Stop the clock.** One play-level choice in the QB step (Go for yards / Stop the clock), timed modes only. The ball carrier works to the nearer sideline, taking more yards when no defender is close.
+- **Two block jobs.** After Block, tap a teammate to Protect him or a defender to Block him; with no tap, he protects the QB. Protect: until the teammate has the ball he escorts him, taking the defender most likely to reach him first; the QB in the pocket gets a screen in front of him; once the ball is out he leads the carrier. Block: he stays between his man and whatever his man is going after, and a man in coverage is picked rather than driven off. Blockers keep their man unless another is clearly closer, so they do not flip between defenders.
+- **Interface.** Chips read "Protect #12" or "Block #24". On the field, Protect is a dotted line with a shield, Block a solid line ending in an X. A held block throws sparks. The planning camera keeps every offensive player in view, which timed games needed because their QB panel is taller.
+- **Analytics.** `game_start` and `play` events carry the win condition, clock, bathroom breaks, the after-the-catch choice and the protect/block choices.
+
+## Acceptance after the change
+
+Every round 2 criterion still holds. What moved:
+
+| | Before | After |
+| --- | --- | --- |
+| Equilibrium value (adjusted yd/play) | 5.9 | 6.1 |
+| Calls above 10% | 3 and 3 | 3 and 3 |
+| Pairings with an announceable call | 0 of 100 | 0 of 100 |
+| Mid pass vs all-out blitz, touchdown rate | 69% | 83% |
+| Handoff lead blocker: best vs worst target, median / mean / 90th pct | 0.0 / 1.7 / 5.0 | 1.0 / 1.7 / 5.0 |
+| Pass blocker: best vs worst job (new), median / mean / 90th pct | - | 4.0 / 7.5 / 24 |
+| ...best job is protect the QB / protect a teammate / block a defender | - | 55% / 27% / 18% |
+| Hard vs itself, touchdown on a drive | 29% | 32% |
+| Medium vs itself | 43% | 47% |
+| Variations (of 40) with fewer than 3 calls on a side | 6 | 9 |
+
+Block leverage: a pass blocker's job now matters (a median of 4 yd between the best and worst job, against nothing measured before), and handoff block targets moved from a median of 0 to 1. Protecting the QB is still the best job in just over half of cases, so it works as a default.
+
+All-out blitzes now cost the offense more when they are not picked up: the extra touchdowns come from mid passes against them.
+
+The ladder holds at every rung: Hard beats Medium 88% and Medium beats the hand-written coach 95%. The adaptation numbers are unchanged: a repeated offensive play costs Hard 1.8 yd by snaps 4-8 (Medium 1.7), a repeated defensive call costs Hard 9.6 yd (Medium 6.4), and mixing costs nothing.
+
+## Timed games (the AI against itself, 40 games per setting)
+
+| | First to 3 | Dinner bell | Whichever first |
+| --- | --- | --- | --- |
+| Medium, plays per game | 41.4 | 41.5 | 37.9 |
+| Hard, plays per game | 58.5 | 47.0 | 44.6 |
+| Games that go to sudden death (Medium / Hard) | - | 30% / 23% | 20% / 15% |
+
+The AI calls Stop the clock on 5-8% of plays: every time it is late and trailing, never when leading. Only 5-12% of those calls end out of bounds, because most carriers are tackled first. It uses its bathroom break in 29-46% of games, about 2:20-2:30 from the end, when trailing with the clock running.
+
+## What missed
+
+1. **Hard against itself is still under the touchdown band** (32%, band 35-50%), as in round 2. Medium is 47%.
+2. **Hard games are longer and more variable than timed ones** (58 plays, spread of 27) because first-to-3 can drag on at that level.
+3. **QB keep is still dominated as a group**, the miss accepted in round 2.
+4. **The Stop the clock run rarely reaches the sideline.** The choice is still worth making (it changes where the carrier runs), but most plays end in a tackle first.
