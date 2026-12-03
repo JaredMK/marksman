@@ -59,6 +59,7 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:
 #tip button{margin:4px 0 0;float:right}
 #tip .em{display:inline-block;background:#4a2378;padding:1px 2px;margin:0 1px;line-height:0}
 #tip.show{display:block}
+.tutorial button.need:not(.tut),.tutorial button.go.pulse:not(.tut){animation:none}      /* in the tutorial only what it asks for blinks */
 .tut{outline:3px solid var(--glow);outline-offset:2px;animation:tutp 1s steps(1) infinite}
 @keyframes tutp{50%{outline-color:transparent}}
 #pTop:empty{display:none}
@@ -2788,7 +2789,7 @@ function tutTip() {
     if (ui.step === 'routes') {
       const a = P[ui.sel].assign, o = lrOrder(P, 1), last = o[o.length - 1] === ui.sel, who = P[ui.sel].role;
       if (last && !a) return [`For ${who}, tap *Block*.`, '[data-a="preset"][data-v="block"]'];
-      if (last && blockPicking()) return ['Now tap a defender for him to block, or a teammate to protect. Or tap QB to skip: he protects the QB.', '[data-a="nextPlayer"]'];
+      if (last && blockPicking()) return ['Now tap a defender for him to block, or a teammate to protect. Or tap QB to skip: he protects the QB.', null];
       if (!a) return [`Give ${who} a route. Tap one below, or drag from him on the field to draw your own.`, null];
       return nxt(last, 'QB') || ['', null];
     }
@@ -3783,6 +3784,7 @@ function updateUI() {
     setHTML(tip, words && words + (t[2] ? btn(t[2][0], t[2][1], { cls: 'sm' }) : '')); tip.classList.toggle('show', !!words); ui.tutHi = t && t[1]; }
   setHTML($('pTop'), top); $('pTop').className = topCls; setHTML($('barL'), barL); setHTML($('barR'), barR); setHTML($('pAct'), act); $('barR').classList.toggle('wide', wide);
   $('tlWrap').classList.toggle('show', !!showTl); { const pl = ph === 'planOff' || ph === 'planDef', fl = showTl === 'float', bar = $('pBar'); $('tlWrap').classList.toggle('plan', pl); bar.classList.toggle('float', fl); bar.style.bottom = fl ? $('main').clientHeight - $('cap').offsetTop + 'px' : ''; }
+  $('panel').classList.toggle('tutorial', !!ui.tut);
   document.querySelectorAll('.tut').forEach(e => e.classList.remove('tut')); if (ui.tutHi) { const e = document.querySelector(ui.tutHi); if (e) e.classList.add('tut'); }
   $('panel').style.display = top || barL || barR || showTl === 'in' ? '' : 'none';
   $('cap').classList.toggle('steps', !!steps);
