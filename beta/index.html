@@ -136,7 +136,7 @@ button img.px{margin:2px 4px}
 #panel.compact .pan.fld>.row{display:contents}
 #panel.compact .pan.fld button[data-a="preset"]{flex:1 1 10%;padding:1px 0}
 #panel.compact .pan.fld button[data-a="preset"] img.px{zoom:.6}
-#panel.compact .pan.fld button[data-a="nextPlayer"],#panel.compact .pan.fld button[data-a="pickX"]{flex:1 1 100%}
+#panel.compact .pan.fld button[data-a="pickX"]{flex:1 1 100%}
 #panel.compact .row.reads{padding:0 2px}
 #panel.compact .row.big button img.px[style*="56px"]{display:none}
 .pan.fld{flex:1}
@@ -2781,7 +2781,7 @@ function devJump(r) {
 }
 const NUMW = { 3: 'three', 4: 'four', 5: 'five' };
 function tutTip() {
-  const ph = ui.phase, T2 = ui.tut, nxt = () => { const t = SET.autoNext ? null : nextTarget(); return t && !t.dis && !t.need ? [`Tap ${t.label}.`, '[data-a="nextPlayer"]'] : null; };
+  const ph = ui.phase, T2 = ui.tut, nxt = () => { const t = nextTarget(); return t && t.lock ? null : t && !t.dis && !t.need ? [`Tap ${t.label}.`, '[data-a="nextPlayer"]'] : null; };
   if (ph === 'formOff') return ["You're on offense. Pick one of the three formations, then tap Lock formation.", '[data-a="lockForm"]'];
   if (ph === 'formDef') return ["Now you're on defense. Pick a formation, then tap Lock formation.", '[data-a="lockForm"]'];
   if (ph === 'planOff') {
@@ -2806,8 +2806,8 @@ function tutTip() {
     if (!a) return [`Give ${who} a job. *Man* covers a receiver, *Zone* guards an area, *Blitz* goes after the QB.`, null];
     if (a.type === 'zone' && !T2.zoneSeen) return ['He guards the circle. Drag the ring in the middle to move it, and the square on its edge to make it bigger or smaller.', null, ['tutZone', 'Got it']];
     if (a.type === 'man' && !T2.manSeen) return [`${who} is covering ${ui.offPlan.players[a.target].role}. To cover someone else, tap that receiver on the field.`, null, ['tutMan', 'Got it']];
-    if (last && !T2.pvDef) return ['Want to see it first? Tap *Preview*. Tap Done when you are ready.', '[data-a="tlPlay"]'];
-    return nxt(last, 'Done') || ['', null];
+    if (last && !T2.pvDef) return ['Want to see it first? Tap *Preview*. Tap Lock in when you are ready.', '[data-a="tlPlay"]'];
+    return nxt(last, 'Done') || (missing().length ? ['', null] : ['Tap Lock in.', '[data-a="lock"]']);
   }
   if (ph === 'play') return ['Watch the play.', null];
   if (ph === 'result') {
@@ -3722,9 +3722,11 @@ function updateUI() {
   };
   const blockRow = a => '';      // who can be picked blinks on the field
   const afterRow = p => !timed() ? '' : row(btn('after', 'Go for yards', { v: 'yards', on: p.after !== 'clock', cls: 'sm' }) + btn('after', 'Stop the clock', { v: 'clock', on: p.after === 'clock', cls: 'sm' }));      // timed games: yards, or the sideline
-  const nextBtn = (list, from, a, pre) => { const t = SET.autoNext ? null : nextTarget(); if (!t) return pre ? row(pre) : ''; return row((pre || '') + btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis })); };      // the button only with auto-next off
+  const nextBtn = (list, from, a, pre) => pre ? row(pre) : '';      // the next step lives on the lock button now
+  const lockBtn = miss => { const t = nextTarget(); if (t && !t.lock) return btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis });      // until the play is ready, it shows the next step
+    return btn('lock', 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') }); };
   const planBar = miss => btn('undo', '', { cls: 'ic', dis: !ui.undo.length, raw: I('undo', { c: ui.undo.length ? PAL.w : PAL.dim }) })
-    + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + btn('lock', 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') });   // never truly disabled: tapping it early says what's missing
+    + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + lockBtn(miss);
   if (ph === 'formOff' || ph === 'formDef') {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
     steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
