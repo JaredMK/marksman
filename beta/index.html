@@ -131,6 +131,7 @@ button img.px{margin:2px 4px}
 #panel.compact #tl .tick{top:14px;height:20px}
 #panel.compact #tlThumb{top:13px;height:24px}
 #panel.compact .book button{padding:1px 4px}
+#panel.compact .book button.ab{min-width:34px;padding:1px 0}
 #panel.compact .pan.fld{flex-direction:row;flex-wrap:wrap}
 #panel.compact .pan.fld>.row{display:contents}
 #panel.compact .pan.fld button[data-a="preset"]{flex:1 1 10%;padding:1px 0}
@@ -3669,7 +3670,8 @@ function updateUI() {
   const bookRow = sd => {             // that formation's saved plays: tap to load, the dots to rename, star or delete. Nothing until a play has been run from it
     if (ui.tut) return ''; const form = sd === 'off' ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick], L = form ? BOOK.list(sd, form.name) : [], cur = ui.loaded && ui.loaded[sd];
     if (!L.length) return '';
-    return `<div class="book">${btn('pbNew', 'New play', { cls: 'pbn' })}${L.map(st => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button data-a="pbLoad" data-v="${st.id}">${SET.compact ? '' : `<img class="px" alt="" src="${bookThumb(sd, st)}" style="width:60px;height:40px"><br>`}${T((st.star ? '* ' : '') + st.name, { s: 1, c: cur && cur.id === st.id ? PAL.k : PAL.w })}</button><button class="dots" data-a="pbMenu" data-v="${st.id}" aria-label="Play options">${T(':', { c: PAL.dim })}</button></span>`).join('')}</div>`;
+    if (SET.compact) return `<div class="book">${btn('pbNew', 'New play', { cls: 'pbn' })}${L.map((st, k) => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button class="ab" data-a="pbLoad" data-v="${st.id}" aria-label="${esc(st.name)}">${T(String.fromCharCode(65 + k), { c: cur && cur.id === st.id ? PAL.k : PAL.w })}</button></span>`).join('')}</div>`;      // compact: just a letter each (rename, star and delete are in the full-size panel)
+    return `<div class="book">${btn('pbNew', 'New play', { cls: 'pbn' })}${L.map(st => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button data-a="pbLoad" data-v="${st.id}"><img class="px" alt="" src="${bookThumb(sd, st)}" style="width:60px;height:40px"><br>${T((st.star ? '* ' : '') + st.name, { s: 1, c: cur && cur.id === st.id ? PAL.k : PAL.w })}</button><button class="dots" data-a="pbMenu" data-v="${st.id}" aria-label="Play options">${T(':', { c: PAL.dim })}</button></span>`).join('')}</div>`;
   };
   const blockRow = a => '';      // who can be picked blinks on the field
   const afterRow = p => !timed() ? '' : row(btn('after', 'Go for yards', { v: 'yards', on: p.after !== 'clock', cls: 'sm' }) + btn('after', 'Stop the clock', { v: 'clock', on: p.after === 'clock', cls: 'sm' }));      // timed games: yards, or the sideline

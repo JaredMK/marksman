@@ -220,6 +220,36 @@ SCREENS.qbplay = { title: 'The QB during play', options: [
   { name: 'C. A marker over his head', h: 200, note: 'Nothing changes on the player. A small gold ball marker rides above him and a gold ring sits under his feet until the ball is thrown or handed off.', draw: (c, H) => playScene(c, H, 'ball') },
 ] };
 
+/* ---------- 6. the compact-panel toggle ---------- */
+// the planning panel, full or compact, with the toggle drawn by `tog(c, y, compact)`; the playbook row shows saved plays (thumbnails, or A B C when compact)
+const PCAP = '#0f0906', PNL = '#1c120b', GRN = '#8fd0a0';
+function chipsRow(c, y, h, cp) { [['21', 'GO'], ['80', 'SLANT'], ['34', '?']].forEach(([n, j], i) => { const x = 4 + i * 63, on = i === 0; button(c, x, y, 60, h, '', on ? 'on' : null); text(c, cp ? n + ' ' + j : n, x + 30, y + (cp ? (h - 7) / 2 : 4), on ? K : PAL.w, 1, 'center'); if (!cp) text(c, j, x + 30, y + 13, on ? K : j === '?' ? GOLD : PAL.dim, 1, 'center'); }); }
+function bookRowM(c, y, cp) { button(c, 4, y, 38, cp ? 16 : 34, 'NEW'); if (cp) ['A', 'B', 'C'].forEach((l, i) => button(c, 46 + i * 22, y, 20, 16, l, i === 1 ? 'go' : null));
+  else ['GO/SLANT', 'DIVE', 'MESH'].forEach((l, i) => { const x = 46 + i * 50; button(c, x, y, 38, 34, '', i === 1 ? 'go' : null); R(c, x + 3, y + 3, 32, 18, PAL.g2); R(c, x + 3, y + 3, 32, 4, PAL.g1); dots(c, x + 10, y + 18, x + 14, y + 6, PAL.w); text(c, l.slice(0, 5), x + 19, y + 24, i === 1 ? K : PAL.w, 1, 'center'); button(c, x + 39, y, 8, 34, ''); R(c, x + 42, y + 13, 2, 2, PAL.dim); R(c, x + 42, y + 18, 2, 2, PAL.dim); }); }
+function panelM(c, y, cp, tog) {
+  R(c, 0, y, W, 2, '#000'); R(c, 0, y + 2, W, cp ? 108 : 178, PNL); let q = y + (tog.top ? tog.top(c, y, cp) : 4);
+  bookRowM(c, q, cp); q += cp ? 19 : 37;
+  chipsRow(c, q, cp ? 14 : 24, cp); q += cp ? 17 : 27;
+  R(c, 3, q, W - 6, cp ? 36 : 66, GRN); R(c, 4, q + 1, W - 8, cp ? 34 : 64, '#12241a'); const P = ['DRAWN', 'GO', 'SLANT', 'OUT', 'POST', 'CURL', 'FLAT', 'BLOCK'];
+  if (cp) { ['DRW', 'GO', 'SLN', 'OUT', 'PST', 'CRL', 'FLT', 'BLK'].forEach((l, i) => button(c, 6 + i * 23, q + 3, 21, 13, l, i === 1 ? 'on' : null)); button(c, 6, q + 19, 183, 13, 'NEXT PLAYER', 'go'); q += 39; }
+  else { P.forEach((l, i) => button(c, 6 + (i % 4) * 46, q + 3 + Math.floor(i / 4) * 21, 43, 18, l, i === 1 ? 'on' : null)); button(c, 6, q + 45, 183, 17, 'NEXT PLAYER', 'go'); q += 69; }
+  button(c, 4, q, 44, cp ? 14 : 18, 'PREVIEW', 'go'); R(c, 54, q + (cp ? 6 : 8), 120, 3, '#5a4630'); R(c, 54, q + (cp ? 2 : 3), 5, cp ? 11 : 14, PAL.w); q += cp ? 17 : 22;
+  button(c, 4, q, 18, cp ? 14 : 18, ''); text(c, '<', 13, q + (cp ? 4 : 6), PAL.w, 1, 'center'); button(c, 26, q, 54, cp ? 14 : 18, 'CLEAR ALL'); button(c, (tog.act ? 106 : 84), q, tog.act ? 85 : 107, cp ? 14 : 18, 'LOCK IN', 'go');
+  if (tog.act) tog.act(c, 84, q, cp ? 14 : 18, cp);
+  if (tog.over) tog.over(c, y, cp);
+}
+const capBar = (c, y, s) => { R(c, 0, y, W, 16, PCAP); text(c, s, W / 2, y + 5, GOLD, 1, 'center'); };
+function compactScene(c, H, tog) { grass(c, 0, 40, 4); capBar(c, 40, 'ROUTES'); panelM(c, 56, false, tog); grass(c, 238, 22, 6); R(c, 0, 238, W, 22, 'rgba(0,0,0,.25)'); capBar(c, 260, 'ROUTES'); panelM(c, 276, true, tog); }
+const icon = (c, x, y, rows, col) => rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') R(c, x + i, y + j, 1, 1, col); });
+SCREENS.compact = { title: 'Compact panel toggle', options: [
+  { name: 'A. A drawer pull', h: 392, note: 'A tab sticks up from the top edge of the panel, like the pull on a drawer, with three grip lines. Tap it (or drag it down) to fold the panel to half; tap or drag up to open it. Top: full. Bottom: compact.',
+    draw: (c, H) => compactScene(c, H, { top: (c, y, cp) => { const x = W / 2 - 20, ty = y - 2; R(c, x - 1, ty - 1, 42, 10, '#000'); R(c, x, ty, 40, 9, '#5a4630'); R(c, x, ty, 40, 1, '#7a6040'); for (let i = 0; i < 3; i++) R(c, x + 10, ty + 2 + i * 2, 20, 1, PAL.dim); return 10; } }) },
+  { name: 'B. A button with the Lock in row', h: 392, note: 'A square button beside Clear all with a panel icon: two bars pressed together when the panel is full (tap to shrink), pulled apart when it is compact (tap to grow). Always at the same spot as the other panel controls.',
+    draw: (c, H) => compactScene(c, H, { act: (c, x, y, h, cp) => { button(c, x, y, 18, h, ''); const cx = x + 9, cy = y + (h >> 1); R(c, cx - 5, cy - 3, 11, 2, PAL.w); R(c, cx - 5, cy + 2, 11, 2, PAL.w); if (cp) { icon(c, cx - 2, cy - 7, ['.#.', '###'], GOLD); icon(c, cx - 2, cy + 5, ['###', '.#.'], GOLD); } else { icon(c, cx - 2, cy - 6, ['###', '.#.'], GOLD); icon(c, cx - 2, cy + 5, ['.#.', '###'], GOLD); } } }) },
+  { name: 'C. Big and small in the caption bar', h: 392, note: 'The bar above the panel gets a small switch at its right end: a tall and a short rectangle, the one in use lit. Reads as a view setting, like the zoom buttons on the field.',
+    draw: (c, H) => compactScene(c, H, { over: (c, y, cp) => { const by = y - 15, x = W - 30; R(c, x - 1, by - 1, 28, 14, '#000'); R(c, x, by, 26, 12, '#2e1e12'); R(c, x + (cp ? 13 : 0), by, 13, 12, PAL.w); R(c, x + 4, by + 2, 5, 8, cp ? PAL.dim : K); R(c, x + 17, by + 5, 5, 5, cp ? K : PAL.dim); } }) },
+] };
+
 /* ---------- page ---------- */
 (function () {
   const key = document.body.dataset.screen, S = SCREENS[key]; if (!S) return;
