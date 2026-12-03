@@ -426,7 +426,7 @@ const CONFIG = {
     padAhead: 9, padBehind: 6, near: 9,    // during a play it frames the ball, whoever matters and defenders this close to the ball, with this much grass upfield and behind
     zoomMax: 1.6, zoomStep: 1.25,          // manual zoom: closest allowed, and the +/- button step (farthest is always "whole yard on screen")
     wheel: 0.0025,                         // ctrl+wheel / trackpad pinch sensitivity
-    planBelow: 2.2, planAhead: 9,          // while planning: grass kept in view below the deepest offensive player and beyond the line
+    planBelow: 2.2, planAhead: 9, planOver: 3, planZoomMin: 0.62,          // while planning: grass kept in view below the deepest offensive player and beyond the line
   },
   analytics: { url: 'https://uksgncqhstamacsyynim.supabase.co/rest/v1/events', key: 'sb_publishable_jBpfVLGpxx66gsnJGEnl-g_D6AtfJ6m', flushMs: 5000, batch: 20, keep: 200 },   // anonymous gameplay events (see /privacy/); the key is the public, insert-only one
   save:    { version: 1, netMaxAgeMs: 3 * 3600e3 },   // bump version when the saved shape changes: older saves are ignored. An online room is only offered for rejoin this long.
@@ -3502,7 +3502,7 @@ cv.addEventListener('pointermove', e => {
   if (!g.moved || !g.kind) return;
   if (g.kind === 'swap') { g.at = bodyAt(toField(e.offsetX, e.offsetY)); return; }
   if (g.kind === 'pan') return camSet({ x: g.cam.x - yd(e.offsetX - g.sx), y: g.cam.y + yd(e.offsetY - g.sy) });
-  const p = toField(e.offsetX, e.offsetY), pl = curPlan().players[g.pi], Z = CONFIG.zone;
+  const p = toField(e.offsetX, e.offsetY), pl = curPlan().players[g.pi], Z = CONFIG.zone; g.cy = p.y;
   if (g.kind === 'draw') { const l = g.pts[g.pts.length - 1] || pl; if (dist(l, p) > 0.5) g.pts.push({ x: clamp(p.x, 0.8, CONFIG.field.width - 0.8), y: clamp(p.y, -6, FIELD_TOP() - 1) }); return; }
   if (!g.undo) { pushUndo(); g.undo = true; }
   if (g.kind === 'handle') {           // the point and every point after it move together, so the rest of the route keeps its shape (the last point moves alone)
@@ -4010,11 +4010,19 @@ function autoCam(ph) {
     return { x, y: (lo + hi) / 2, z: Math.min(1, vh / (hi - lo)) };
   }
   const y = ui.los + (0.5 - (ph === 'formDef' ? 0.2 : 0.3)) * vh;
-  if ((ph === 'planOff' || ph === 'planDef') && ui.offPlan) {      // planning: every offensive player stays in view, however much of the screen the panel takes (zooming out if it must)
-    const lo = Math.min(...ui.offPlan.players.map(q => q.y)) - C.planBelow, hi = ui.los + C.planAhead;
-    if (vh < hi - lo) return { x, y: (lo + hi) / 2, z: vh / (hi - lo) };
-    return { x, y: Math.min(y, lo + vh / 2), z: 1 };
+  // choosing a formation and planning: everybody on the field stays in view with grass beyond the deepest defender, however much of the screen the panel takes
+  // (zooming out if it must); so do routes and zones already drawn, and a route being dragged toward the top edge pulls the view on with it
+  // It never zooms out past planZoomMin (players would be too small to tap): past that it pans instead, up with a route being dragged, back down to your players once you let go
+  const fit = (lo, hi, top) => { hi = Math.min(hi, FIELD_TOP()); if (vh >= hi - lo) return { x, y: Math.min(y, lo + vh / 2), z: 1 }; const z = Math.max(C.planZoomMin, vh / (hi - lo)), half = vh / z / 2; return { x, y: z > vh / (hi - lo) ? (top ? hi - half : lo + half) : (lo + hi) / 2, z }; };
+  if ((ph === 'planOff' || ph === 'planDef') && ui.offPlan && ui.defPlan) {
+    const O = ui.offPlan.players, D = ui.defPlan.players, g = ui.ptr; let hi = Math.max(ui.los + C.planAhead, ...D.map(q => q.y + C.planOver));
+    if (ph === 'planOff') for (const q of O) { if (q.assign && q.assign.type === 'route') for (const pt of q.assign.pts) hi = Math.max(hi, pt.y + C.planOver); }
+    else for (const q of D) { const a = q.assign; if (a && a.type === 'zone') hi = Math.max(hi, a.y + a.r + 1); }
+    const drag = !!(g && g.moved && g.cy != null && (g.kind === 'draw' || g.kind === 'handle' || g.kind === 'zoneMove' || g.kind === 'newZone')); if (drag) hi = Math.max(hi, g.cy + C.planOver);
+    return fit(Math.min(...O.map(q => q.y)) - C.planBelow, hi, drag);
   }
+  if (ph === 'formOff' && ui.offForms) return fit(Math.min(...ui.offForms[ui.offPick].pts.map(q => q.y)) - C.planBelow, ui.los + C.planAhead);
+  if (ph === 'formDef' && ui.defForms) return fit(ui.los - C.planBelow, Math.max(...ui.defForms[ui.defPick].pts.map(q => q.y)) + C.planOver);
   return { x, y, z: 1 };
 }
 function camStep(dt) {
