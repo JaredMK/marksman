@@ -25,6 +25,9 @@ img.px{image-rendering:pixelated;image-rendering:crisp-edges;display:inline-bloc
 #main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 #stage{flex:1;position:relative;min-height:0;overflow:hidden;background:#000}
 canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;display:block}
+#live{position:absolute;left:0;right:0;bottom:8px;height:58px;z-index:6;pointer-events:none}
+#live button{position:absolute;bottom:0;width:58px;min-height:0;height:58px;pointer-events:auto;padding:0;border-color:var(--w);box-shadow:3px 3px 0 #000}
+#live button img.px{margin:0}
 #warn{position:absolute;display:none;z-index:5;width:190px;padding:5px 4px;background:#2a0d0a;border:2px solid var(--red);box-shadow:2px 2px 0 #000;text-align:left;line-height:1}
 #warn.show{display:block}
 /* view controls: zoom, and Fit field once the view has been moved by hand */
@@ -111,8 +114,8 @@ button img.px{margin:2px 4px}
 .pan.dfn{--c:#9fc0ff;background:#131c2e}
 .row.big{flex:1}
 #pTop.off{min-height:172px}
-#pHandle{flex:none;align-self:center;min-height:0;height:14px;width:64px;margin:-5px 0 -3px;padding:0;border:0;background:none;box-shadow:none;line-height:0}
-#pHandle img.px{margin:0}
+#pHandle{flex:none;align-self:center;position:relative;z-index:2;min-height:0;height:14px;width:56px;margin:-13px 0 0;padding:0;border:2px solid #000;border-bottom:0;background:#5a4630 linear-gradient(#5a4630 3px,#cfc09a 3px 4px,#5a4630 4px 6px,#cfc09a 6px 7px,#5a4630 7px 9px,#cfc09a 9px 10px,#5a4630 10px) 50% 0/26px 100% no-repeat;box-shadow:none;touch-action:none}
+#pHandle:active{transform:none}
 #panel.compact{gap:3px;padding-top:3px}
 #panel.compact #pTop{gap:3px}
 #panel.compact #pTop.off{min-height:0}
@@ -292,7 +295,7 @@ button img.px{margin:2px 4px}
     <span id="brk"></span><button id="pauseBtn" data-a="pause" aria-label="Pause"></button>
   </div>
   <div id="main">
-    <div id="stage"><canvas id="cv"></canvas><div id="warn" data-a="warnX"></div>
+    <div id="stage"><canvas id="cv"></canvas><div id="warn" data-a="warnX"></div><div id="live"></div>
       <div id="vc"><div class="row"><button data-a="zoom" data-v="-1" aria-label="Zoom out"></button><button data-a="zoom" data-v="1" aria-label="Zoom in"></button></div><button id="vcFit" data-a="fit" aria-label="Fit field"></button></div></div>
     <div id="cap" aria-live="polite"></div>
     <div id="panel">
@@ -692,7 +695,8 @@ function createSim(off, def, los, opts = {}) {
     return e;
   });
   const qb = s.qb = s.off[0], tgt = off.ballTo > 0 ? s.off[off.ballTo] : null;
-  const reads = (off.reads || []).map(i => s.off[i]).filter(e => e && e.i > 0 && e.path);
+  s.live = off.live && off.playType === 'pass' ? { cmd: off.live.cmd || null } : null;      // live throw: the player picks the moment and the man (see liveQB)
+  const reads = s.live ? s.off.filter(e => e.i > 0 && e.path) : (off.reads || []).map(i => s.off[i]).filter(e => e && e.i > 0 && e.path);
   let pt = pv === 'def' ? 'none' : off.playType;
   if (pt === 'pass' && !reads.length) pt = 'drop';
   if (pt === 'handoff' && !tgt) pt = 'none';
@@ -1033,7 +1037,7 @@ function updateBall(s) {
   const C = CONFIG, P = C.pass, b = s.ball, dt = C.sim.dt;
   if (b.state === 'held') {
     b.x = b.holder.x; b.y = b.holder.y; b.h = 1;
-    if (s.playType === 'pass' && !s.thrown && !s.scramble && b.holder === s.qb) qbReads(s);
+    if (s.playType === 'pass' && !s.thrown && !s.scramble && b.holder === s.qb) (s.live ? liveQB : qbReads)(s);
     else if (s.playType === 'handoff' && !s.pitched) {
       const d = dist(s.qb, s.recipient);
       if (s.t >= C.handoff.time && d <= C.handoff.range && s.t <= C.handoff.window) { s.pitched = true; b.state = 'pitch'; b.holder = null; }
@@ -1093,6 +1097,18 @@ const blitzOn = s => s.def.some(d => d.assign.type === 'blitz' && d.stun <= 0 &&
 function bestWindow(s) { let best = null; for (const r of s.reads) { const w = throwWindow(s, r); if (!best || w.x > best.w.x) best = { r, w }; } return best; }
 function tuck(s, pressure) { const q = s.qb; s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = scrambleLane(s, q); q.ps = 0; q.pathDone = false; ev(s, 'scramble', { pressure }); }
 const hands = r => (statOf(r, 'hands') - 50) / 50 * CONFIG.stats.hands;
+// live throw: no reads. A tap is a command at a sim step: throw to that receiver (led as always; short if a rusher is on him, as a hurried throw is now), or tuck it and run.
+// No tap: he holds the ball (a rusher can still get him); at giveUp he throws it away. The command is part of the plan, so the same plans and tap replay exactly
+function liveQB(s) {
+  const Q = CONFIG.qb, q = s.qb, c = s.live.cmd;
+  if (c && s.step >= c.step) {
+    if (c.to === 'run') return tuck(s, false);
+    const r = s.off[c.to]; if (r && r.path) { let near = 99; for (const d of s.def) if (d.stun <= 0 && !d.eng) near = Math.min(near, dist(d, q));
+      const g = near <= Q.pressureRadius ? clamp((Q.pressureRadius - near) / (Q.pressureRadius - CONFIG.tackle.radius), 0, 1) : 0; s.readIdx = 0;
+      return throwBall(s, r, throwWindow(s, r), CONFIG.pass.pressureShort * g * (2 - statMul(q.pl, 'throwAcc'))); }
+  }
+  if (s.t >= Q.giveUp) { ev(s, 'throwaway', {}); return endPlay(s, { type: 'incomplete', why: 'thrown away' }); }
+}
 function qbReads(s) {                 // one look at each read for a clean window; then the best tight one; then run. A free rusher in his face forces the ball out early and short.
   const Q = CONFIG.qb, q = s.qb;
   if (s.t < s.hold) return;           // not looking yet: a rusher who gets home now has a sack
@@ -2134,7 +2150,8 @@ const RULES = (() => {
     breaks: [0, 3, 1, v => { CONFIG.rules.breaks = v; }],
     twoWarn: [0, 1, 1, v => { CONFIG.clock.twoMin = v ? 120 : -1; }],
     // the Turkey Bowl: read once when a tournament starts and kept for all its games (tourWin is checked with the win conditions below)
-    devTools: [0, 1, 0, () => {}],      // the hidden dev panel can be opened in the app (7 taps on the title's SP corner)
+    devTools: [0, 1, 0, () => {}],
+    liveThrow: [0, 1, 0, () => {}], liveThrowPct: [50, 100, 75, () => {}],      // experimental live throw (vs the computer and on one phone; online ignores it), and how fast those pass plays run, in %      // the hidden dev panel can be opened in the app (7 taps on the title's SP corner)
     tourLegs: [0, 5, 3, () => {}], tourShutout: [0, 3, 1, () => {}],
   }, WINS = ['score', 'timer', 'either'], WIN = { score: 'tds', timer: 'clock', either: 'either' };
   const clean = o => {        // whitelisted keys only, in range; the rest of the row is dropped
@@ -2214,6 +2231,7 @@ const TRACK = (() => {
         reads: (off.reads || []).map(i => { const x = P[i] && P[i].assign; return x && x.type === 'route' ? x.preset || 'drawn' : 'none'; }), def_calls: def.players.map(d => d.assign ? d.assign.type : 'none'),
         yards: a.int ? 0 : a.gain, result: a.td ? 'td' : a.int ? 'turnover' : r.type === 'sack' ? 'sack' : r.type === 'incomplete' ? 'incomplete' : 'gain',
         off_call: AI.classifyOff(off, run, pre.los), def_call: AI.classifyDef(def, pre.los), downs: !!a.downs, me_off: pre.offense === me(), play_no: ui.downs,
+        live_throw: !!off.live, throw_time: off.live && off.live.cmd ? Math.round(off.live.cmd.step * CONFIG.sim.dt * 100) / 100 : null, target: off.live && off.live.cmd ? (off.live.cmd.to === 'run' ? 'run' : off.players[off.live.cmd.to].role) : null,
         after: off.after === 'clock' ? 'clock' : 'yards', protect: P.map(q => q.assign && q.assign.type === 'block' && q.assign.target == null ? (q.assign.protect ? 'teammate' : 'QB') : null).filter(Boolean), block: P.filter(q => q.assign && q.assign.type === 'block' && q.assign.target != null).length,
         config_version: game.cfg ? game.cfg.version : 0, config_profile: game.cfg ? game.cfg.profile : RULES.profile, win_condition: game.win || 'tds', clock_left: pre.timed ? Math.round(pre.clock) : null, clock_running: pre.timed ? pre.pend : null, break_called: pre.timed ? !!pre.brk : null,
         breaks_left: pre.timed ? [game.breaks[me()], game.breaks[1 - me()]] : null, out_of_bounds: r.type === 'oob', ...(pre.timing || {}), ...tourTag() });
@@ -2855,7 +2873,7 @@ function setPhase(ph) {
 function snap() {
   if (ui.resultAt) ui.toSnap = Math.round(performance.now() - ui.resultAt);
   const pre = netGame();
-  ui.run = runPlay(ui.offPlan, ui.defPlan, ui.los, simOpts({ seed: (Math.random() * 2 ** 31) | 0 }));
+  liveSync(); ui.runOpts = simOpts({ seed: (Math.random() * 2 ** 31) | 0 }); ui.run = runPlay(ui.offPlan, ui.defPlan, ui.los, ui.runOpts); ui.run.live = !!ui.offPlan.live;
   if (isHost()) NET.send({ t: 'play', game: pre, run: packRun(ui.run), off: ui.offPlan, def: ui.defPlan });
   showRun();
 }
@@ -2869,7 +2887,8 @@ function showRun() {                   // both sides: present a play that has al
   ui.pb = { t: 0, o: 0, playing: true, live: true, hold: 0, didHold: true };
   setPhase('play'); SFX.play('snap');
 }
-function skipPlay() {                // tap during the play: straight to the result
+function skipPlay() {                // tap during the play: straight to the result (not while a live throw is waiting for you)
+  if (liveActive()) return false;
   const pb = ui.pb, run = ui.run; if (ui.phase !== 'play' || !pb || !run) return false;
   pb.t = run.dur; pb.hold = 0; pb.didHold = true; pb.o = ui.outro.dur + CONFIG.fx.endPause; pb.playing = true; ui.skipped = true; return true;
 }
@@ -2936,7 +2955,7 @@ function planChanged(rebuild = true) {
   const sig = JSON.stringify([ui.phase, ui.offPlan, ui.defPlan]);      // any change to routes, reads, jobs or throw timing: back to the snap, paused. The preview only plays when asked
   if (sig !== ui.planSig) { ui.planSig = sig; ui.scrub = 0; ui.pvPlay = false; }
   if (ui.phase === 'planOff') {
-    const p = ui.offPlan;
+    const p = ui.offPlan; liveSync(); if (p.live) p.reads = [];
     p.reads = p.reads.filter(i => hasRoute(p.players[i]));           // only someone running a route can be a read
     ui.preview = runPlay(p, null, ui.los, simOpts({ preview: 'off', ghosts: ui.defPlan.players.map(d => ({ x: d.x, y: d.y })) }));
     const bad = handoffCheck(p, ui.preview);          // a popup the first time a handoff goes bad (or the carrier changes); cleared the moment it's fixed
@@ -2965,7 +2984,8 @@ function missing() {
   if (p.playType === 'keep') { if (!P[0].assign) add('Draw the QB run', 0); }
   else if (!runners.length) { if (!out.length) add(`${p.playType === 'pass' ? 'Pass' : 'Handoff'}: someone has to run a route`, 1, 2, 3); }
   else if (p.playType === 'pass') {
-    if (!p.reads.length) add('Pick at least a 1st read', ...runners);
+    if (p.live) {}      // live throw: you pick the receiver during the play
+    else if (!p.reads.length) add('Pick at least a 1st read', ...runners);
     else if (pv && !pv.events.some(e => e.type === 'catch')) add(`The pass can't reach ${P[p.reads[0]].role}`, p.reads[0]);
   } else if (!t) add('Pick who gets the handoff', ...runners);
   else if (!hasRoute(t)) add(`Handoff: ${t.role} needs a run path`, p.ballTo);
@@ -2977,7 +2997,7 @@ const routesDone = p => p.players.slice(1).every(q => q.assign);
 function stepState(p, pv) {            // which step still needs something (the plan is ready when neither does)
   const P = p.players, t = P[p.ballTo], ho = p.playType === 'handoff', nobody = p.playType !== 'keep' && !P.slice(1).some(hasRoute);   // a pass or handoff with only blockers
   return { routes: !routesDone(p) || nobody || (ho && !!t && (!hasRoute(t) || !!handoffCheck(p, pv))),
-           qb: p.playType === 'keep' ? !P[0].assign : ho ? !t : !p.reads.length || !!(pv && !pv.events.some(e => e.type === 'catch')) };
+           qb: p.playType === 'keep' ? !P[0].assign : ho ? !t : p.live ? false : !p.reads.length || !!(pv && !pv.events.some(e => e.type === 'catch')) };
 }
 function setStep(s) {
   clearTimeout(ui.stepT); ui.arm = false;
@@ -3012,7 +3032,7 @@ function nextTarget() {
     const pt = plan.playType, t = P[plan.ballTo], pv = ui.preview;
     if (pt === 'keep') return P[0].assign ? null : { label: 'Draw QB run', need: true };
     if (!P.slice(1).some(hasRoute)) return { label: 'Next player', go: () => { setStep('routes'); ui.sel = o[0]; } };      // a pass or handoff needs a route runner
-    if (pt === 'pass') return !plan.reads.length ? { label: 'Pick 1st read', need: true } : pv && !pv.events.some(e => e.type === 'catch') ? { label: 'Change 1st read', need: true } : null;
+    if (pt === 'pass') return plan.live ? null : !plan.reads.length ? { label: 'Pick 1st read', need: true } : pv && !pv.events.some(e => e.type === 'catch') ? { label: 'Change 1st read', need: true } : null;
     return !t ? { label: 'Pick ball carrier', need: true } : !hasRoute(t) || handoffCheck(plan, pv) ? { label: 'Fix the handoff', need: true } : null;
   }
   const at = o.indexOf(ui.sel), ring = o.slice(at + 1).concat(o.slice(0, at + 1)), nxt = ring.find(i => i !== ui.sel && !P[i].assign);
@@ -3069,7 +3089,7 @@ const actions = {
   saveNew() { SAVE.clear(SAVE.K.game); ui.save = null; },
   slowmo() { SET.slowmo = !SET.slowmo; saveSet(); },
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
-  compact() { SET.compact = !SET.compact; saveSet(); },
+  compact() { if (performance.now() - (ui.pullAt || 0) < 150) return; SET.compact = !SET.compact; saveSet(); },      // the drawer pull: tap it, or drag it down (smaller) or up (bigger)
   brkAsk() { if (brkNow()) ui.paused = 'brk'; },
   brkYes() { ui.paused = null; if (brkNow()) callBreak(brkSide()); },
   nextPlayer() { nextPlayer(); },
@@ -3221,7 +3241,7 @@ const actions = {
     else if (was === 'keep') qb.assign = null;
   },
   read(v) {                        // tap receivers in the order the QB should look; tap again to take one out
-    const p = ui.offPlan, k = p.reads.indexOf(v); pushUndo();
+    const p = ui.offPlan, k = p.reads.indexOf(v); if (p.live) return; pushUndo();
     if (k >= 0) p.reads.splice(k, 1); else p.reads.push(v);
   },
   holdReset() { pushUndo(); ui.offPlan.hold = null; },
@@ -3386,6 +3406,8 @@ document.addEventListener('pointerdown', e => {      // the draft stage: tap a p
 document.addEventListener('pointermove', e => { const h = ui.hold; if (h && hyp(e.clientX - h.x, e.clientY - h.y) > 9) holdEnd(); });
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => holdEnd(), true);
 document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('#app')) e.preventDefault(); });      // a long press is ours
+$('pHandle').addEventListener('pointerdown', e => { const y0 = e.clientY, up = ev => { removeEventListener('pointerup', up); const dy = ev.clientY - y0; if (Math.abs(dy) > 12) { ui.pullAt = performance.now(); SET.compact = dy > 0; saveSet(); updateUI(); } }; addEventListener('pointerup', up); });
+document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('[data-live]'); if (!b) return; e.preventDefault(); const v = b.dataset.live; liveTap(v === 'run' ? 'run' : +v); }, true);      // live throw: act on the press, not the release
 document.addEventListener('input', e => { if (e.target.id === 'tname') { ui.tName = e.target.value; const el = $('tnameShow'); if (el) el.innerHTML = nameShow(); } });
 document.addEventListener('click', e => {
   if (ui.holdAt && performance.now() - ui.holdAt < 600) return;      // the finger coming up after a hold opened a card
@@ -3544,7 +3566,29 @@ function tlSet(e) {
   updateTimeline();
 }
 // the throw marker is its own handle: it sits above the track, the playhead on it
-const canHold = () => ui.phase === 'planOff' && ui.step === 'qb' && ui.offPlan.playType === 'pass';
+const canHold = () => ui.phase === 'planOff' && ui.step === 'qb' && ui.offPlan.playType === 'pass' && !ui.offPlan.live;
+// live throw (admin rule, the game's own rules): a person on offense, a pass. Not online, not the tutorial
+const liveRule = k => { const S = game.cfg && game.cfg.settings; return S && S[k] != null ? S[k] : RULES.SPEC[k][2]; };
+const liveFor = p => !!p && p.playType === 'pass' && !!liveRule('liveThrow') && !ui.tut && (game.mode === 'pvp' || (game.mode === 'cpu' && game.offense !== game.cpu.side));
+const liveSync = () => { const p = ui.offPlan; if (!p) return; if (liveFor(p)) p.live = { cmd: null }; else delete p.live; };
+const liveActive = () => ui.phase === 'play' && !ui.paused && !!ui.run && !!ui.run.live && !!ui.offPlan && !!ui.offPlan.live && !ui.offPlan.live.cmd && !!ui.pb && ui.pb.t < ui.run.dur - 1e-6;
+function liveTap(to) {               // the player chose: the play is simulated again from the snap with the command at the next step (identical up to now), and playback carries on
+  if (!liveActive()) return; const p = ui.offPlan; p.live.cmd = { step: Math.floor(ui.pb.t / CONFIG.sim.dt) + 1, to };
+  ui.run = runPlay(p, ui.defPlan, ui.los, ui.runOpts); ui.run.live = true;
+  ui.an = analyze(ui.run); ui.outro = buildOutro(ui.run); ui.lines = commentary(ui.run); ui.credit = credit(ui.run); ui.pb.didHold = true;
+  setHTML($('live'), ''); updateUI();
+}
+// the buttons: one under each receiver running a route (his number), and RUN under the quarterback. They slide along with their man, never overlapping or leaving the screen
+function liveButtons() {
+  const el = $('live'); if (!liveActive()) { if (el._h) setHTML(el, ''); return; }
+  const P = ui.offPlan.players, roster = teamPlayers(offId(), 'off'), ids = [0].concat([1, 2, 3].filter(i => hasRoute(P[i])));
+  setHTML(el, ids.map(i => `<button data-live="${i ? i : 'run'}" class="${i ? '' : 'go'}">${i ? T(String(roster[i].num), { s: 3, c: PAL.w }) : T('Run', { s: 2, c: PAL.k })}</button>`).join(''));
+  const f = frameAt(ui.run, ui.pb.t), Wd = $('stage').clientWidth, BW = 58, G = 6, items = ids.map(i => ({ i, x: toScreen({ x: f.o[i][0], y: f.o[i][1] }).x })).sort((a, b) => a.x - b.x);
+  let prev = -1e9; for (const it of items) { it.l = Math.max(it.x - BW / 2, prev + G, 4); prev = it.l + BW; }
+  for (let k = items.length - 1; k >= 0; k--) items[k].l = Math.min(items[k].l, k === items.length - 1 ? Wd - 4 - BW : items[k + 1].l - G - BW);
+  const B = el.children; items.forEach(it => { const b = B[ids.indexOf(it.i)]; if (b) b.style.left = Math.max(4, Math.round(it.l)) + 'px'; });
+}
+
 function holdSet(e) {
   const r = tl.getBoundingClientRect(), Q = CONFIG.qb;
   ui.offPlan.hold = Math.round(clamp(clamp((e.clientX - r.left) / r.width, 0, 1) * tlMax(), Q.holdMin, Q.holdMax) * 10) / 10;
@@ -3704,7 +3748,7 @@ function updateUI() {
         const arrow = k => `<span class="chev" style="${hop(k + 0.5)}">${I('arrow', { c: k < n ? PAL.glow : PAL.dim })}</span>`;
         r2 = [0, 1, 2].map(k => (k < n ? `<button data-a="read" data-v="${p.reads[k]}" class="slot" style="${hop(k)}">${ring(k, roster[p.reads[k]])}</button>`
           : `<button disabled class="slot${k === n && k < elig ? ' next' : ''}" style="${hop(k)}">${ring(k)}</button>`) + arrow(k)).join('') + `<span class="slot" style="${hop(3)}">${ring(3)}</span>`;
-        top = pan('qb', row(big, 'big') + row(r2, 'reads' + (ui.demo ? ' demo' : '')) + afterRow(p) + nextBtn(P, 1, a));
+        top = pan('qb', row(big, 'big') + (p.live ? '' : row(r2, 'reads' + (ui.demo ? ' demo' : ''))) + afterRow(p) + nextBtn(P, 1, a));      // live throw: no read order
       }
       else if (pt === 'handoff') r2 = [1, 2, 3].map(i => btn('ballTo', num(i), { v: i, on: p.ballTo === i, dis: !can(i), cls: p.ballTo < 1 && can(i) ? 'need' : '' })).join('');
       else r2 = drawn + pb('dive') + pb('sweepL', '<Sweep') + pb('sweepR', 'Sweep>');
@@ -3731,7 +3775,7 @@ function updateUI() {
   setHTML($('pTop'), top); $('pTop').className = topCls; setHTML($('barL'), barL); setHTML($('barR'), barR); setHTML($('pAct'), act); $('barR').classList.toggle('wide', wide);
   $('tlWrap').classList.toggle('show', showTl);
   document.querySelectorAll('.tut').forEach(e => e.classList.remove('tut')); if (ui.tutHi) { const e = document.querySelector(ui.tutHi); if (e) e.classList.add('tut'); }
-  { const on = ['formOff', 'formDef', 'planOff', 'planDef'].includes(ph) && !ui.tut, hb = $('pHandle'); hb.style.display = on ? '' : 'none'; $('panel').classList.toggle('compact', on && !!SET.compact); if (on) setHTML(hb, I('chev2', { c: PAL.dim, s: 2 }).replace('<img', `<img style="transform:rotate(${SET.compact ? 180 : 0}deg)"`)); }      // the handle: shrink the panel to half height, or back
+  { const on = ['formOff', 'formDef', 'planOff', 'planDef'].includes(ph) && !ui.tut, hb = $('pHandle'); hb.style.display = on ? '' : 'none'; $('panel').classList.toggle('compact', on && !!SET.compact); }      // the handle: shrink the panel to half height, or back
   $('panel').style.display = top || barL || barR ? '' : 'none';
   $('cap').classList.toggle('steps', !!steps);
   setHTML($('cap'), ph === 'g2' && ui.g2 ? `<div>${T('Grandma:', { c: PAL.red })}${T(ui.g2.line, { c: PAL.glow })}</div>` : ui.say && !ui.paused ? `<div>${T(ui.say.who || 'Grandma:', { c: PAL.red })}${T(ui.say.lines[ui.say.i], { c: PAL.glow })}</div>` : steps || capHTML());
@@ -4297,7 +4341,7 @@ function timeScale(run, t) {
   return t > run.dur - 0.3 ? F.slowmo : 1;
 }
 function tickPlayback(dtR) {
-  const pb = ui.pb, run = ui.run; if (!pb || !run || !pb.playing) return; if (ui.dev) dtR *= ui.devSpeed || 1;
+  const pb = ui.pb, run = ui.run; if (!pb || !run || !pb.playing) return; if (ui.dev) dtR *= ui.devSpeed || 1; if (run.live && ui.phase === 'play') dtR *= liveRule('liveThrowPct') / 100;      // live throw: the play runs slower, to react
   if (pb.hold > 0) pb.hold -= dtR;
   else if (pb.t < run.dur) {
     const t0 = pb.t; let t1 = t0 + dtR * timeScale(run, t0);
@@ -4342,6 +4386,7 @@ function loop(now) {
   if (ui.autoAt && ui.phase === 'result' && !ui.paused && !ui.pbMenu && now >= ui.autoAt) { actions.next(); updateUI(); }
   if (ui.phase === 'walk' && ui.walk && now - ui.walk.t0 >= CONFIG.ui.walkMs) walkDone();
   if (ui.phase === 'tDraft') { if (ui.tRev) drawReveal(now); else drawStage(now); }
+  liveButtons();
   if (ui.phase === 'tFeast') drawFeast(now);
   if (ui.phase === 'tQB' || ui.paused === 'qb') drawQB(now);
   if (ui.card && ui.card.team != null) drawTeamStage(now);
