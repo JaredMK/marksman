@@ -179,7 +179,16 @@ button img.px{margin:2px 4px}
 .br .t.me{box-shadow:inset 0 0 0 2px var(--glow)}
 .br .t.out{opacity:.4}
 .br .m.next{border:2px dashed var(--glow)}
+.br .m.live{animation:blink .5s steps(1) infinite;border-color:var(--glow)}
+.br .t.slide{animation:tslide .45s ease-out}
+.br .t .drop{display:inline-block;animation:tdrop .35s ease-out}
+@keyframes tslide{from{transform:translateX(-70%);opacity:0}}
+@keyframes tdrop{from{transform:translateY(-16px);opacity:0}}
 .note{border:2px solid #7a52b8;background:#1e1430;padding:6px}
+.legs{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-template-columns:1fr 1fr;gap:3px;margin-top:3px}
+.legs>div{display:flex;align-items:center;justify-content:space-between;min-height:34px;padding:0 6px;border:2px solid #5a4630;background:#2a1c10;line-height:0;cursor:pointer}
+.legs>div.off{border-color:#2a1c10;background:none;cursor:default}
+.legs>div.hot{border-color:var(--glow);background:#3a2a0c}
 .mantel{background:linear-gradient(#5a3a22,#5a3a22 76%,#3a2414 76%);border:2px solid #000;padding:4px 4px 8px;display:flex;justify-content:space-around;align-items:flex-end}
 .mantel div{text-align:center;line-height:0}
 .mantel img.px{margin:0 auto 2px;display:block}
@@ -326,6 +335,7 @@ const CONFIG = {
              demoMs: 300,        // the one-time 1 > 2 > 3 > Run cue on the QB step: time per hop
              pulseMs: 420, dim: 0.5,   // blink rate of tap targets; opacity of players who aren't part of the current step
              throwGrab: 40,
+             simMs: 900,         // the other games of a round: each score drops into the bracket this long after the last (Skip: at once)
              draftMs: 650,       // the computer's pause before each draft pick (Skip ahead: none)
              revealMs: 3200,     // the draft order drawn from the hat, start to finish (a tap skips it)
              creditYds: 2,       // tournament recaps name a player only if his stat, put back to 3, costs his side at least this many yards (or turns the result)
@@ -1175,15 +1185,15 @@ function analyze(run) {
   };
   const c = last('catch'), th = last('throw'), sc = last('scramble'), gain = r.y != null ? Math.round(r.y - run.los) : 0;
   const cov = [...new Set(E.filter(e => e.type === 'covered').map(e => O(e.who)))], covTxt = cov.length ? `${cov.join(' and ')} ${cov.length > 1 ? 'were' : 'was'} covered` : '';
-  const pres = th && th.pressure ? ` ${O(0)} was hurried: the ball came out ${th.short.toFixed(1)} yds short.` : th && th.tight ? ' No clean look, so he took the tightest window.' : '';
+  const pres = th && th.pressure ? ` ${O(0)} was hurried: the ball came out ${th.short.toFixed(1)} yds short.` : th && th.tight ? he(' No clean look, so he took the tightest window.', ' No clean look, so the throw went to the tightest window.') : '';
   const by = m => Math.abs(m).toFixed(1) + ' yds';
   // how the defender beat a throw the QB thought was there
-  const bait = r => `${O(0)} saw ${O(th.to)} open by ${Math.max(0, th.sep).toFixed(1)} yds, but ${D(r.byI)} ${r.how === 'zone' ? 'was reading him from his zone, broke on the throw' : r.how === 'close' ? 'closed on his man while the ball was in the air' : r.how === 'jump' ? 'jumped the route' : 'came off his own man'}`;
+  const bait = r => `${O(0)} saw ${O(th.to)} open by ${Math.max(0, th.sep).toFixed(1)} yds, but ${D(r.byI)} ${r.how === 'zone' ? he('was reading him from his zone, broke on the throw', 'was reading the throw from a zone, broke on it') : r.how === 'close' ? he('closed on his man while the ball was in the air', 'closed in while the ball was in the air') : r.how === 'jump' ? 'jumped the route' : he('came off his own man', 'came off another receiver')}`;
   const rd = th && th.read > 0 ? ` (${ordinal(th.read + 1)} read${covTxt ? '; ' + covTxt : ''})` : '';
   if (r.type === 'sack') {
-    if (sc) return { t: sc.t, text: `Nobody got open: ${covTxt}. ${O(0)} ran and ${D(r.byI)} got him`, focus: [['o', 0], ['d', r.byI]] };
+    if (sc) return { t: sc.t, text: `Nobody got open: ${covTxt}. ${O(0)} ran and ${D(r.byI)} ${he('got him', 'made the tackle')}`, focus: [['o', 0], ['d', r.byI]] };
     const w = whyFree(r.byI) || { t: r.t, text: `${D(r.byI)} came free — nobody blocked the rush`, focus: [['d', r.byI]] };
-    if (r.early) w.text += `. He got home at ${r.t.toFixed(1)}s; ${O(0)} wasn't going to look until ${r.early.toFixed(1)}s`;
+    if (r.early) w.text += `. ${he('He', D(r.byI))} got home at ${r.t.toFixed(1)}s; ${O(0)} wasn't going to look until ${r.early.toFixed(1)}s`;
     if (cov.length) w.text += `; ${covTxt}`;
     return w;
   }
@@ -1193,13 +1203,13 @@ function analyze(run) {
     if (r.why === 'tipped') return { t: r.t, text: `${D(r.byI)} tipped it in the throwing lane`, focus: [['d', r.byI]] };
     if (r.why === 'breakup') return { t: r.t, text: (r.fifty ? `50/50 ball: ${D(r.byI)} and ${O(th.to)} got there together, and ${D(r.byI)} knocked it away.` : `${bait(r)} and ${O(th.to)} lost the ball by ${by(r.edge)}: broken up.`) + pres + rd, focus: [['d', r.byI], ['o', th.to]] };
     if (r.why === 'nobody') return { t: r.t, text: `Off target — ${O(th.to)} was ${r.missBy.toFixed(1)} yds from the ball.${pres}`, focus: [['o', th.to]] };
-    if (r.why === 'thrown away') return { t: r.t, text: `Nobody got open${covTxt ? ': ' + covTxt : ''}. With the rush on him ${O(0)} threw it away`, focus: [['o', 0]] };
+    if (r.why === 'thrown away') return { t: r.t, text: `Nobody got open${covTxt ? ': ' + covTxt : ''}. ${he('With the rush on him', 'Under the rush,')} ${O(0)} threw it away`, focus: [['o', 0]] };
     return { t: r.t, text: th ? `Thrown ${r.why}.${pres}` : 'Play broke down', focus: th ? [['o', th.to]] : [] };
   }
   if (c) {
     const f = [['o', c.who]]; if (c.nearI >= 0) f.push(['d', c.nearI]);
     const text = c.fifty ? `50/50 ball: ${O(c.who)} and ${D(c.defI)} got there together, and ${O(c.who)} came down with it`
-      : c.tight ? `Tight window: ${O(c.who)} won the ball from ${D(c.defI)} by only ${by(c.edge)}, so he was down right there`
+      : c.tight ? `Tight window: ${O(c.who)} won the ball from ${D(c.defI)} by only ${by(c.edge)}, so ${he('he', O(c.who))} was down right there`
       : c.contested ? `${O(c.who)} won the ball from ${D(c.defI)} by ${by(c.edge)} and kept running`
       : c.sep >= 3.5 ? `${O(c.who)} was wide open — nearest defender ${c.sep.toFixed(1)} yds away`
       : `${O(c.who)} got open by ${c.sep.toFixed(1)} yds`;
@@ -1239,6 +1249,9 @@ const TEAMS = {
 // game.squads: drafted teams (tournament); otherwise the two Quick Play teams. role 'off' / 'def': who stands in which spot, after any swaps (game.order, tournament only)
 const teamPlayers = (id, role) => { const base = game.squads && game.squads[id] ? game.squads[id] : TEAMS[id].lineup.map(k => ROSTER[k]), o = role && game.order && game.order[id] && game.order[id][role]; return o ? o.map(i => base[i]) : base; };
 const teamNames = (id, role) => teamPlayers(id, role).map(p => p.name);
+// Turkey Bowl players go by their first names ("Danny"), everyone else by number ("#12"). he(): a caption that says "he" for a number says it without for a name
+const he = (m, n) => game.squads ? n : m;
+const jerseyOf = name => { if (name[0] === '#') return name.slice(1); for (const id of game.teams || []) for (const p of teamPlayers(id)) if (p.name === name) return String(p.num); return name; };
 
 /* =====================================================================
    The neighbourhood: 32 players a tournament drafts from. Data only.
@@ -1289,13 +1302,16 @@ const SQUADS = [['pie', 'PIE', '#f0a040', '#e8742a', '#e0a82e'], ['gravy', 'GRAV
   ['cranberry', 'CRANBERRY', '#ff7a8a', '#b0263a', '#efe2bf'], ['rolls', 'ROLLS', '#f6d060', '#b9861e', '#2a1810'], ['beans', 'GREEN BEANS', '#8fd0a0', '#2f6e4a', '#efe2bf'], ['corn', 'CORN', '#fff2c0', '#e0a82e', '#2f6e4a']]
   .map(([id, name, color, beanie, brim]) => ({ id, name, color, beanie, brim }));
 // a drafted player wears his team's shirt: their colour, their hat colour as the trim (his own skin, hair, hat style and build stay)
-const shirt = (look, sq) => { const S = SQUADS[sq], dk = S.color.replace(/[0-9a-f]{2}/gi, h => Math.round(parseInt(h, 16) * 0.78).toString(16).padStart(2, '0')); return Object.assign({}, look, { sw: S.color, swD: dk, trim: S.beanie, num: '#2a1810' }); };
+const shirt = (look, sq, away) => { const S = SQUADS[sq], col = away || S.color, dk = col.replace(/[0-9a-f]{2}/gi, h => Math.round(parseInt(h, 16) * 0.78).toString(16).padStart(2, '0')); return Object.assign({}, look, { sw: col, swD: dk, trim: S.beanie, num: '#2a1810' }); };
+// two teams in close colours (the two oranges, the two creams...): for that game the other team wears an away shirt, cream, or lilac against a pale team. Its hat and trim stay its own
+const AWAY = ['#fff6d8', '#b890f0'], hexD = (a, b) => Math.hypot(...[1, 3, 5].map(i => parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)));
+const awayKit = (mySq, sq) => hexD(SQUADS[mySq].color, SQUADS[sq].color) >= 75 ? null : AWAY.find(c => hexD(c, SQUADS[mySq].color) >= 100) || AWAY[1];
 // a drafted player as the sim sees him: his six stats (plus any turkey legs, +1 each, never past max) spread onto the sim's own numbers. 3 lands on 50, the neutral average
 const statPts = (v, k) => 50 + (v - 3) * CONFIG.players.step * (CONFIG.players.scale[k] != null ? CONFIG.players.scale[k] : 1);
 const SIMSTAT = { speed: ['speed', 'accel'], throwing: ['arm', 'throwAcc'], catching: ['catching', 'hands'], blocking: ['blocking', 'grip', 'power'], coverage: ['coverage', 'close'], tackling: ['tackling', 'reach'] };
 function simPlayer(p, legs) {
   const s = {}, stats = {}; for (const k of STATS) { s[k] = clamp(p.stats[k] + ((legs && legs[k]) | 0), CONFIG.players.min, CONFIG.players.max); for (const q of SIMSTAT[k]) stats[q] = statPts(s[k], q); }
-  return { id: p.id, num: p.num, name: '#' + p.num, full: p.name, s, stats, look: p.look, portrait: null, quirks: [] };
+  return { id: p.id, num: p.num, name: p.name.split(' ').pop(), full: p.name, s, stats, look: p.look, portrait: null, quirks: [] };
 }
 // a squad: four player ids in lineup order (the first plays quarterback) and the turkey legs each has been fed: { id: { stat: n } }
 const squad = (ids, legs) => ids.map(id => simPlayer(PLAYER[id], legs && legs[id]));
@@ -1377,7 +1393,7 @@ const TOUR = (() => {
   }
   const aiChoice = t => { const i = onClock(t); return DRAFT.pick(t.level, pool(t), t.teams[i].ids, rngMake(t.seed * 7 + t.pick + 1)); };
   const lineup = tm => { const L = DRAFT.lineup(tm.ids, tm.legs); return tm.qb && L.includes(tm.qb) ? [tm.qb].concat(L.filter(id => id !== tm.qb)) : L; };      // tm.qb: the quarterback the team chose (default: the best arm)
-  const squadOf = tm => squad(lineup(tm), tm.legs).map(p => Object.assign(p, { look: shirt(p.look, tm.sq) }));
+  const squadOf = (tm, away) => squad(lineup(tm), tm.legs).map(p => Object.assign(p, { look: shirt(p.look, tm.sq, away) }));
   function seed(t) {          // 1 v 8, 4 v 5 in one half; 2 v 7, 3 v 6 in the other
     const o = t.teams.map((_, i) => i).sort((a, b) => DRAFT.rating(t.teams[b].ids, t.teams[b].legs) - DRAFT.rating(t.teams[a].ids, t.teams[a].legs) || a - b);
     t.teams.forEach((tm, i) => { tm.seed = o.indexOf(i) + 1; });
@@ -1396,10 +1412,12 @@ const TOUR = (() => {
   }
   function diffLegs(a, b) { const out = []; for (const id in b) for (const k in b[id]) for (let n = ((a[id] || {})[k] | 0); n < b[id][k]; n++) out.push([id, k]); return out; }
   const winOf = t => WIN[t.rules.win] || 'either';
-  function useRules(t) { CONFIG.rules.tdsToWin = t.rules.tds; CONFIG.clock.length = t.rules.clockMin * 60; return winOf(t); }      // over whatever else the live rules set
+  // a round's length: the quarterfinals and semifinals are shorter, the final is full length (a tournament saved before that keeps its one length)
+  const lenOf = (t, r) => r < rounds() - 1 && t.rules.earlyTds ? { tds: t.rules.earlyTds, min: t.rules.earlyClock || t.rules.clockMin } : { tds: t.rules.tds, min: t.rules.clockMin };
+  function useRules(t, r) { const L = lenOf(t, r); CONFIG.rules.tdsToWin = L.tds; CONFIG.clock.length = L.min * 60; return winOf(t); }      // over whatever else the live rules set
   function playAI(t, r, m) {            // one computer-vs-computer game, start to finish (uses the global game: only between matches)
     const [a, b] = matches(t, r)[m], rng = rngMake(t.seed * 101 + r * 10 + m), mem = [AI.newMemory(), AI.newMemory()], T = [squadOf(t.teams[a]), squadOf(t.teams[b])], L = 'easy', nm = x => x.map(p => p.name);
-    newGame({ teams: [tid(a), tid(b)], squads: { [tid(a)]: T[0], [tid(b)]: T[1] }, win: useRules(t), offense: (t.seed + r + m) % 2 });
+    newGame({ teams: [tid(a), tid(b)], squads: { [tid(a)]: T[0], [tid(b)]: T[1] }, win: useRules(t, r), offense: (t.seed + r + m) % 2 });
     for (let n = 0; game.winner == null && n < 900; n++) {
       const o = game.offense, d = 1 - o, los = game.los, down = game.down, ck = s => timed() ? { left: huddle(true), diff: game.score[s] - game.score[1 - s], running: game.pend, breaks: game.breaks[s] } : null;
       const oF = genForms(OFF_FORMS, los, rng), dF = genForms(DEF_FORMS, los, rng), of = oF[AI.pickFormation('off', L, los, down, oF, rng)], df = dF[AI.pickFormation('def', L, los, down, dF, rng)], base = { level: L, los, down, rng, offTeam: T[o], defTeam: T[d] };
@@ -1412,7 +1430,7 @@ const TOUR = (() => {
   }
   // how far a team got, as a finish: 1 champion, 2 runner-up, 3 semifinal, 5 quarterfinal
   const finish = (t, i) => t.br[3][0] === i ? 1 : t.br[2].includes(i) ? 2 : t.br[1].includes(i) ? 3 : 5;
-  return { create, register, onClock, pool, pick, aiChoice, lineup, squadOf, matches, human, myMatch, legsFor, record, playAI, useRules, winOf, finish, rounds, tid, total, diffLegs };
+  return { create, register, onClock, pool, pick, aiChoice, lineup, squadOf, matches, human, myMatch, legsFor, record, playAI, useRules, lenOf, winOf, finish, rounds, tid, total, diffLegs };
 })();
 
 /* =====================================================================
@@ -1696,7 +1714,8 @@ BB.ui = ui; BB.tourDbg = { credit: r => credit(r), edge: i => edge(i), needs: id
 const F5 = {A:'.###./#...#/#...#/#####/#...#/#...#/#...#',B:'####./#...#/#...#/####./#...#/#...#/####.',C:'.###./#...#/#..../#..../#..../#...#/.###.',D:'####./#...#/#...#/#...#/#...#/#...#/####.',E:'#####/#..../#..../####./#..../#..../#####',F:'#####/#..../#..../####./#..../#..../#....',G:'.###./#...#/#..../#.###/#...#/#...#/.###.',H:'#...#/#...#/#...#/#####/#...#/#...#/#...#',I:'#####/..#../..#../..#../..#../..#../#####',J:'..###/...#./...#./...#./...#./#..#./.##..',K:'#...#/#..#./#.#../##.../#.#../#..#./#...#',L:'#..../#..../#..../#..../#..../#..../#####',M:'#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#',N:'#...#/##..#/#.#.#/#..##/#...#/#...#/#...#',O:'.###./#...#/#...#/#...#/#...#/#...#/.###.',P:'####./#...#/#...#/####./#..../#..../#....',Q:'.###./#...#/#...#/#...#/#.#.#/#..#./.##.#',R:'####./#...#/#...#/####./#.#../#..#./#...#',S:'.####/#..../#..../.###./....#/....#/####.',T:'#####/..#../..#../..#../..#../..#../..#..',U:'#...#/#...#/#...#/#...#/#...#/#...#/.###.',V:'#...#/#...#/#...#/#...#/#...#/.#.#./..#..',W:'#...#/#...#/#...#/#.#.#/#.#.#/##.##/#...#',X:'#...#/#...#/.#.#./..#../.#.#./#...#/#...#',Y:'#...#/#...#/.#.#./..#../..#../..#../..#..',Z:'#####/....#/...#./..#../.#.../#..../#####',
 '0':'.###./#...#/#..##/#.#.#/##..#/#...#/.###.','1':'..#../.##../..#../..#../..#../..#../.###.','2':'.###./#...#/....#/...#./..#../.#.../#####','3':'####./....#/....#/.###./....#/....#/####.','4':'...#./..##./.#.#./#..#./#####/...#./...#.','5':'#####/#..../####./....#/....#/#...#/.###.','6':'.###./#..../#..../####./#...#/#...#/.###.','7':'#####/....#/...#./..#../..#../..#../..#..','8':'.###./#...#/#...#/.###./#...#/#...#/.###.','9':'.###./#...#/#...#/.####/....#/....#/.###.',
 '.':'...../...../...../...../...../.##../.##..',',':'...../...../...../...../.##../.##../.#...','!':'..#../..#../..#../..#../..#../...../..#..','?':'.###./#...#/....#/...#./..#../...../..#..',':':'...../.##../.##../...../.##../.##../.....','-':'...../...../...../.###./...../...../.....',"'":'..#../..#../.#.../...../...../...../.....','&':'.##../#..#./#.#../.#.../#.#.#/#..#./.##.#','/':'....#/....#/...#./..#../.#.../#..../#....','>':'#..../##.../###../####./###../##.../#....','<':'....#/...##/..###/.####/..###/...##/....#','+':'...../..#../..#../#####/..#../..#../.....','(':'...#./..#../.#.../.#.../.#.../..#../...#.',')':'.#.../..#../...#./...#./...#./..#../.#...','~':'...../...../.##../.##../...../...../.....','@':'.###./#####/#####/#####/#####/#####/.###.','=':'...../...../#####/...../#####/...../.....','"':'.#.#./.#.#./...../...../...../...../.....','#':'.#.#./.#.#./#####/.#.#./#####/.#.#./.#.#.','%':'##..#/##..#/...#./..#../.#.../#..##/#..##','|':'.##../.##../.##../.##../.##../.##../.##..'};
-const F3 = {'0':'###/#.#/#.#/#.#/###','1':'.#./##./.#./.#./###','2':'###/..#/###/#../###','3':'###/..#/###/..#/###','4':'#.#/#.#/###/..#/..#','5':'###/#../###/..#/###','6':'###/#../###/#.#/###','7':'###/..#/..#/..#/..#','8':'###/#.#/###/#.#/###','9':'###/#.#/###/..#/###'};
+const F3 = {'0':'###/#.#/#.#/#.#/###','1':'.#./##./.#./.#./###','2':'###/..#/###/#../###','3':'###/..#/###/..#/###','4':'#.#/#.#/###/..#/..#','5':'###/#../###/..#/###','6':'###/#../###/#.#/###','7':'###/..#/..#/..#/..#','8':'###/#.#/###/#.#/###','9':'###/#.#/###/..#/###',
+  S:'###/#../###/..#/###',P:'###/#.#/###/#../#..',D:'##./#.#/#.#/#.#/##.',T:'###/.#./.#./.#./.#.',H:'#.#/#.#/###/#.#/#.#',R:'##./#.#/##./#.#/#.#',C:'###/#../#../#../###',A:'###/#.#/###/#.#/#.#',K:'#.#/#.#/##./#.#/#.#',L:'#../#../#../#../###',O:'###/#.#/#.#/#.#/###',V:'#.#/#.#/#.#/#.#/.#.'};      // digits, and the letters of the stat labels
 for (const k in F5) F5[k] = F5[k].split('/'); for (const k in F3) F3[k] = F3[k].split('/');
 const norm = s => String(s).toUpperCase().replace(/[—–]/g, '-').replace(/[’‘]/g, "'").replace(/…/g, '...').replace(/[▶→]/g, '>').replace(/[◀←]/g, '<').replace(/·/g, '~');
 const tw = (s, sc = 1) => String(s).length * 6 * sc - sc;
@@ -1980,12 +1999,12 @@ const BOOK = (() => {
       else if (a.k === 'route') pl.assign = { type: 'route', preset: 'custom', smooth: a.smooth, pts: abs(a.pts, pl, m) };
       else if (a.k === 'protect') pl.assign = { type: 'block', protect: a.who };
       else if (a.k === 'hit') { const at = abs([a.at], pl, m)[0]; let bi = -1, bd = CONFIG.book.reach; (other || []).forEach((d, k) => { const dd = dist(d, at); if (dd < bd) { bd = dd; bi = k; } });
-        pl.assign = bi >= 0 ? { type: 'block', target: bi } : { type: 'block', protect: 0 }; if (bi < 0) { flag.push(i); why.push(`${pl.role}: nobody where his man was, so he protects the QB`); } }
+        pl.assign = bi >= 0 ? { type: 'block', target: bi } : { type: 'block', protect: 0 }; if (bi < 0) { flag.push(i); why.push(he(`${pl.role}: nobody where his man was, so he protects the QB`, `${pl.role}: nobody there to block, so protecting the QB`)); } }
       else if (a.k === 'zone') pl.assign = { type: 'zone', x: clamp(W() / 2 + a.x * m, 1, W() - 1), y: Math.min(ui.los + a.y, FIELD_TOP() - 1), r: a.r };
       else if (a.k === 'blitz') pl.assign = { type: 'blitz', smooth: a.smooth, pts: abs(a.pts, pl, m) };
       else if (a.k === 'spy') pl.assign = { type: 'man', target: 0 };
       else if (a.k === 'man') { const t = order(other, m)[a.rank]; pl.assign = { type: 'man', target: t != null ? t : 1 };
-        if (t == null || dist(pl, other[pl.assign.target]) > CONFIG.book.far) { flag.push(i); why.push(`${pl.role}: check his man`); } } });
+        if (t == null || dist(pl, other[pl.assign.target]) > CONFIG.book.far) { flag.push(i); why.push(`${pl.role}: ${he('check his man', 'check the matchup')}`); } } });
     if (st.side === 'off') { plan.playType = st.playType; plan.reads = st.reads.filter(i => P[i] && P[i].assign && P[i].assign.type === 'route'); plan.ballTo = st.ballTo; plan.hold = st.hold; plan.after = st.after || 'yards';
       if (st.playType === 'handoff' && !(P[st.ballTo] && P[st.ballTo].assign && P[st.ballTo].assign.type === 'route')) { plan.ballTo = -1; flag.push(0); why.push('Pick who gets the handoff'); } }
     return { plan, flag, why };
@@ -2032,7 +2051,8 @@ const RULES = (() => {
     twoWarn: [0, 1, 1, v => { CONFIG.clock.twoMin = v ? 120 : -1; }],
     // the Turkey Bowl: read once when a tournament starts and kept for all its games (tourWin is checked with the win conditions below)
     devTools: [0, 1, 0, () => {}],      // the hidden dev panel can be opened in the app (7 taps on the title's SP corner)
-    tourTds: [1, 7, 3, () => {}], tourClock: [3, 20, 15, () => {}], tourLegs: [0, 5, 3, () => {}], tourShutout: [0, 3, 1, () => {}],
+    tourTds: [1, 7, 3, () => {}], tourClock: [3, 20, 15, () => {}], tourEarlyTds: [1, 7, 2, () => {}], tourEarlyClock: [3, 20, 8, () => {}],      // the final / the two rounds before it
+    tourLegs: [0, 5, 3, () => {}], tourShutout: [0, 3, 1, () => {}],
   }, WINS = ['score', 'timer', 'either'], WIN = { score: 'tds', timer: 'clock', either: 'either' };
   const clean = o => {        // whitelisted keys only, in range; the rest of the row is dropped
     const out = {}; if (!o || typeof o !== 'object') return out;
@@ -2058,7 +2078,7 @@ const RULES = (() => {
     cur: { profile, version: 0, settings: {} },
     win: () => WIN[((pending || api.cur).settings.win)] || null,    // the config's default win condition, in the game's own words (the next game's)
     next: k => { const set = pending ? pending.settings : {}; return k in set ? set[k] : SPEC[k][2]; },      // a rule as the next game will have it
-    tour: () => ({ win: (pending && pending.settings.tourWin) || 'either', tds: api.next('tourTds'), clockMin: api.next('tourClock'), legs: api.next('tourLegs'), shutout: api.next('tourShutout') }),      // a new tournament's rules
+    tour: () => ({ win: (pending && pending.settings.tourWin) || 'either', tds: api.next('tourTds'), clockMin: api.next('tourClock'), earlyTds: api.next('tourEarlyTds'), earlyClock: api.next('tourEarlyClock'), legs: api.next('tourLegs'), shutout: api.next('tourShutout') }),      // a new tournament's rules
   };
   if (typeof document !== 'undefined') setTimeout(fetchCfg, 0);
   return api;
@@ -2186,7 +2206,7 @@ const TSAVE = {
   clear() { try { localStorage.removeItem(TSAVE.K); } catch (e) {} },
 };
 const tsave = () => { if (ui.tour) TSAVE.write(ui.tour); };
-const TPH = ['tSetup', 'tDraft', 'tBracket', 'tLineup', 'tLegs', 'tEnd'], ROUNDN = ['Quarterfinal', 'Semifinal', 'Final'];
+const TPH = ['tSetup', 'tDraft', 'tBracket', 'tLegs', 'tEnd'], ROUNDN = ['Quarterfinal', 'Semifinal', 'Final'];
 const STAB = { speed: 'SPD', throwing: 'THR', catching: 'CAT', blocking: 'STR', coverage: 'COV', tackling: 'TKL' };
 const NEUTRAL = { id: 'nt', beanie: '#8a7a5c', brim: '#cfc09a' };
 const tEv = (type, data) => TRACK.tour(type, Object.assign({ tournament_id: ui.tour.id }, data));
@@ -2205,6 +2225,17 @@ function statsImg(s, legs, cols = 2) {              // six stats as pips, 1 to 5
       for (let n = 0; n < 5; n++) R(x, X + 20 + n * 5, Y + 1, 4, 7, n < s[k] ? (n >= s[k] - b ? PAL.glow : PAL.w) : '#3a2a18'); });
     u = c.toDataURL(); PICO.set(key, u); }
   return `<img class="px" alt="stats" src="${u}" style="width:${94 * cols}px;height:${rows * 18}px">`;
+}
+function statRow(k, v, b) {                        // one stat as a row to tap (turkey legs): label and five pips, points from turkey legs in gold
+  const key = 'sr' + k + v + '.' + b; let u = PICO.get(key);
+  if (!u) { const c = mkCanvas(45, 7), x = c.getContext('2d'); ptext(x, STAB[k], 0, 0, PAL.w); for (let n = 0; n < 5; n++) R(x, 20 + n * 5, 0, 4, 7, n < v ? (n >= v - b ? PAL.glow : PAL.w) : '#3a2a18'); u = c.toDataURL(); PICO.set(key, u); }
+  return `<img class="px" alt="${STAB[k]} ${v}" src="${u}" style="width:90px;height:14px">`;
+}
+function drumImg(on) {                             // a turkey leg: still to hand out, or (dim) handed out
+  const key = 'drum' + (on ? 1 : 0); let u = PICO.get(key);
+  if (!u) { const c = mkCanvas(14, 12), x = c.getContext('2d'), m = on ? '#b9651e' : '#4a3520', hi = on ? '#e8a050' : '#5a4630', bn = on ? '#fff6d8' : '#6a5a40';
+    R(x, 2, 1, 5, 8, m); R(x, 1, 2, 7, 6, m); R(x, 3, 0, 3, 1, m); R(x, 7, 5, 2, 3, m); R(x, 3, 2, 2, 3, hi); R(x, 8, 7, 3, 2, bn); R(x, 10, 8, 2, 2, bn); R(x, 11, 7, 2, 1, bn); R(x, 10, 10, 1, 1, bn); u = c.toDataURL(); PICO.set(key, u); }
+  return `<img class="px" alt="${on ? 'turkey leg' : 'handed out'}" src="${u}" style="width:28px;height:24px;margin:0 3px">`;
 }
 function keyPips(pl, keys) {                        // two stats on a planning chip: label and five small pips each
   const key = 'kp' + keys.map(k => pl.s[k]).join() + keys.join(); let u = PICO.get(key);
@@ -2261,6 +2292,7 @@ function pcard(id, o = {}) {
   return `<div class="pc${o.fit && o.fit.length ? ' fit' : ''}${o.mine ? ' mine' : ''}"><span data-a="card" data-v="${id}.${ti}">${sprImg(pic, o.team || NEUTRAL, 2, o.pose || 0)}</span><div class="who">${T(p.name, { s: 1 })} ${T(`#${p.num}`, { s: 1, c: PAL.glow })}${o.qb ? tagH('QB') : ''}${o.bump ? tagH(o.bump, 'fill') : ''}${(o.fit || []).map(x => tagH('Fills: ' + FILL[x[0]], 'fill')).join('')}<br>${statsImg(sp, legs)}${o.extra || ''}</div>${o.btn || ''}</div>`;
 }
 const tAlive = t => { const me = TOUR.human(t); return !t.res.some((R2, r) => R2.some((x, m) => x && x.w !== me && (t.br[r][2 * m] === me || t.br[r][2 * m + 1] === me))); };      // not knocked out (yet)
+const roundLen = (t, r) => { const L = TOUR.lenOf(t, r), w = TOUR.winOf(t), td = `${L.tds} touchdown${L.tds > 1 ? 's' : ''}`; return w === 'tds' ? `First to ${td}.` : w === 'clock' ? `Most touchdowns at ${L.min}:00.` : `First to ${td}, or ahead at ${L.min}:00.`; };      // how long this round's games are
 const FILL = { arm: 'QB arm', speed: 'speed', hands: 'hands', cover: 'coverage', tackle: 'tackling', block: 'strength' };
 const legsText = L => { const by = {}; for (const [id, k] of L) (by[id] = by[id] || {})[k] = ((by[id][k]) | 0) + 1; return Object.keys(by).map(id => `${PLAYER[id].name} ${Object.keys(by[id]).map(k => `+${by[id][k]} ${STAB[k]}`).join(' ')}`).join(', '); };      // "Cousin Danny +2 SPD +1 CAT, Little Mo +1 THR"
 const nameShow = () => T(nameOk(ui.tName == null ? 'YOUR CREW' : ui.tName) || ' ', { s: 3, c: '#8fe0ff' }) + '<span class="cur"></span>';      // the team name in the game's own font, with a blinking cursor
@@ -2268,7 +2300,9 @@ const SCOL = { speed: '#8fe0ff', throwing: '#ffb060', catching: '#8fd0a0', block
 const SDESC = { speed: 'How fast they run. Gets receivers open and runners to the edge.', throwing: 'Arm strength and accuracy. Deep balls get there; hurried throws stay on target.',
   catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Blocks hard and breaks tackles. Opens lanes and runs through arm tackles.',
   coverage: 'Sticking with receivers. Breaks up passes and picks them off.', tackling: 'Bringing them down. Fewer broken tackles, fewer yards after contact.' };
-const shirtOf = (id, i) => Object.assign({}, PLAYER[id], { look: shirt(PLAYER[id].look, ui.tour.teams[i].sq) });
+const shirtOf = (id, i) => Object.assign({}, PLAYER[id], { look: shirt(PLAYER[id].look, ui.tour.teams[i].sq, ui.tKit && ui.tKit.i === i ? ui.tKit.c : null) });
+// your game against a team in a colour close to yours: they play it in the away shirt (and are named in its colour); null when the colours are far apart
+function tourKit(t, me, opp) { TOUR.register(t); const c = awayKit(t.teams[me].sq, t.teams[opp].sq); ui.tKit = c ? { i: opp, c } : null; if (c) TEAMS[TOUR.tid(opp)].color = c; return c; }
 const bySort = ids => { const S = ui.tSort; return S ? ids.slice().sort((a, b) => PLAYER[b].stats[S] - PLAYER[a].stats[S] || DRAFT.worth(PLAYER[b]) - DRAFT.worth(PLAYER[a])) : ids; };
 const draftOrder = t => bySort(TOUR.onClock(t) < 0 ? [] : TOUR.pool(t));
 // Remaining: the players of the rounds still to come, a row for each round
@@ -2276,7 +2310,8 @@ const laterRounds = t => { const r = Math.floor(t.pick / CONFIG.draft.teams); re
 // the draft as a living room: this round's players stand in a row on the rug with their stats beneath them. They walk to new spots when you sort,
 // walk in from the hall at the start of a round, and a drafted player pulls on his team's shirt and heads off to them.
 // With Remaining on, the later rounds line up behind them on the carpet
-const STG = { H: 116, feet: 84, row: 72 }, dsBgs = new Map();
+const STG = { H: 128, feet: 84, row: 86, g: 15 }, dsBgs = new Map();      // g: the gutter at the left of the draft stage, where the six stat rows are labelled
+const ptext3 = (c, s, x, y, col) => { for (let n = 0; n < s.length; n++) { const gl = F3[s[n]]; if (gl) for (let r = 0; r < 5; r++) for (let q = 0; q < 3; q++) if (gl[r][q] === '#') R(c, x + n * 4 + q, y + r, 1, 1, col); } };
 function stageBg(W, H) {
   const key = W + 'x' + H; let bg = dsBgs.get(key); if (bg) return bg;
   if (dsBgs.size > 12) dsBgs.clear();
@@ -2293,22 +2328,23 @@ function drawStage(now) {
   const cv2 = $('dstage'), t = ui.tour; if (!cv2 || !t) return;
   const later = laterRounds(t), cut = later.length ? 40 : 0, k = Math.max(2, Math.round(cv2.clientWidth / 195)), W = Math.floor(cv2.clientWidth / k), top = STG.H - cut, H = top + later.length * STG.row, feet0 = STG.feet - cut; if (!W) return;      // with more rows to show, less of the wall
   if (cv2.width !== W || cv2.height !== H) { cv2.width = W; cv2.height = H; cv2.style.height = H * k + 'px'; }
-  const c = cv2.getContext('2d'), D = ui.ds = ui.ds || { x: {}, leave: [] }, dt = Math.min(0.1, (now - (D.at || now)) / 1000), order = draftOrder(t), colW = W / 8, me = TOUR.human(t), mine = t.teams[me], myTurn = TOUR.onClock(t) === me;
+  const c = cv2.getContext('2d'), D = ui.ds = ui.ds || { x: {}, leave: [] }, dt = Math.min(0.1, (now - (D.at || now)) / 1000), order = draftOrder(t), g = STG.g, colW = (W - g) / 8, me = TOUR.human(t), mine = t.teams[me], myTurn = TOUR.onClock(t) === me;
   D.at = now; D.k = k; D.colW = colW; D.order = order; D.later = later; D.top = top;
   c.drawImage(stageBg(W, H + cut), 0, -cut);
   const step = Math.floor(now / 130) % 2, team = NEUTRAL;
   const stand = (id, i, feet, cur) => {
-    const tx = (i + 0.5) * colW; if (D.x[id] == null) D.x[id] = cur ? W + 6 + i * 6 : tx;      // new to the room: they come in from the hall, on the right (later rounds are already lined up)
+    const tx = g + (i + 0.5) * colW; if (D.x[id] == null) D.x[id] = cur ? W + 6 + i * 6 : tx;      // new to the room: they come in from the hall, on the right (later rounds are already lined up)
     const dx = tx - D.x[id], mv = Math.abs(dx) > 0.5; D.x[id] += Math.sign(dx) * Math.min(Math.abs(dx), 160 * dt);
     const X = Math.round(D.x[id]), pl = PLAYER[id];
     shadowOf(c, X + 2, feet - 6, 12); c.drawImage(sprite(pl, team, true, mv && step, 0, mv && dx < 0), X - 9, feet - 30);
     if (cur && ui.tSel === id) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = X + sx * 11, y = feet - 15 + sy * 17; R(c, x - (sx > 0 ? 2 : 0), y, 3, 1, PAL.glow); R(c, x, y - (sy > 0 ? 2 : 0), 1, 3, PAL.glow); }
-    if (cur && myTurn && fills(mine.ids, id).length && Math.floor(now / 400) % 2) ptext(c, '+', X - 2, feet - 40, '#8fd0a0', 1, { outline: PAL.k });
+    if (cur && myTurn && mine.ids.length && fills(mine.ids, id).length && Math.floor(now / 400) % 2) ptext(c, '+', X - 2, feet - 40, '#8fd0a0', 1, { outline: PAL.k });      // fills one of your needs (the needs line says so)
     STATS.forEach((st, r2) => { const v = pl.stats[st], on = !ui.tSort || ui.tSort === st, pw = Math.max(2, Math.floor((colW - 3) / 5) - 1);
-      for (let n = 0; n < 5; n++) R(c, Math.round(X - (5 * (pw + 1)) / 2) + n * (pw + 1), feet + 5 + r2 * 4, pw, 3, n < v ? (on ? SCOL[st] : '#8a7a5c') : '#3a2a18'); });
+      for (let n = 0; n < 5; n++) R(c, Math.round(X - (5 * (pw + 1)) / 2) + n * (pw + 1), feet + 5 + r2 * 6, pw, 4, n < v ? (on ? SCOL[st] : '#8a7a5c') : '#3a2a18'); });
   };
-  order.forEach((id, i) => stand(id, i, feet0, true));
-  later.forEach((L, j) => { const y0 = top + j * STG.row; R(c, 0, y0, W, 10, '#3a2a18'); ptext(c, 'ROUND ' + L.n, 3, y0 + 2, PAL.cream); L.ids.forEach((id, i) => stand(id, i, y0 + 43, false)); });
+  const labels = feet => { R(c, 0, feet + 3, g - 1, 39, '#1c120b'); STATS.forEach((st, r2) => ptext3(c, STAB[st], 2, feet + 5 + r2 * 6, !ui.tSort || ui.tSort === st ? SCOL[st] : '#8a7a5c')); };      // what each row of pips is
+  order.forEach((id, i) => stand(id, i, feet0, true)); if (order.length) labels(feet0);
+  later.forEach((L, j) => { const y0 = top + j * STG.row; R(c, 0, y0, W, 10, '#3a2a18'); ptext(c, 'ROUND ' + L.n, 3, y0 + 2, PAL.cream); L.ids.forEach((id, i) => stand(id, i, y0 + 43, false)); labels(y0 + 43); });
   const shown = new Set(order.concat(...later.map(L => L.ids)));
   for (const id in D.x) if (!shown.has(id) && !D.leave.some(L => L.id === id)) delete D.x[id];
   D.leave = D.leave.filter(L => now - L.t0 < 1100);
@@ -2379,7 +2415,7 @@ const tName = (i, s = 1) => T(ui.tour.teams[i].full, { s, c: tTeam(i).color });
 function tourNew() {
   const lv = LEVELS[Math.min(LEVELS.indexOf(ui.tLevel || 'easy'), (SET.tourUnlocked || 1) - 1)] || 'easy';
   const t = TOUR.create({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), level: lv, name: nameOk(ui.tName) || 'YOUR CREW', seed: (Math.random() * 2 ** 31) | 0, rules: RULES.tour() });
-  ui.tour = t; ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.ds = null; ui.tSel = null; ui.tRem = false; ui.card = null; tsave();
+  ui.tour = t; ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.ds = null; ui.tSel = null; ui.tRem = false; ui.card = null; ui.tKit = null; ui.tBusy = ui.tNew = ui.tSim = null; ui.tSimSkip = false; tsave();
   tEv('tournament_start', { difficulty: lv, slot: t.slot + 1, rules: t.rules });
   ui.phase = 'tDraft'; ui.tRev = { t0: performance.now(), n: 0 };      // first, the order comes out of the hat (drawReveal starts the picks)
 }
@@ -2396,26 +2432,29 @@ function draftTick() {               // the computer picks with a short pause (S
 }
 function tourPlay() {                // your game this round: an ordinary game against the computer at the tournament's level
   const t = ui.tour, r = t.round, me = TOUR.human(t), [a, b] = TOUR.matches(t, r)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
-  RULES.begin(); const win = TOUR.useRules(t);
-  newGame({ mode: 'cpu', cpu: { side: 1, level: t.level }, teams: [id(me), id(opp)], squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp]) }, win, cfg: RULES.cur, tour: t.id, tround: r, final: r === 2, order: { [id(me)]: { off: [0, 1, 2, 3], def: [0, 1, 2, 3] } } });
+  RULES.begin(); const win = TOUR.useRules(t, r), away = tourKit(t, me, opp);
+  newGame({ mode: 'cpu', cpu: { side: 1, level: t.level }, teams: [id(me), id(opp)], squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, win, cfg: RULES.cur, tour: t.id, tround: r, final: r === 2, order: { [id(me)]: { off: [0, 1, 2, 3], def: [0, 1, 2, 3] } } });
   ui.qbPend = false; ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.dinLine = null; ui.run = ui.pb = null;
   t.stage = 'game'; t.cur = null; tsave(); TRACK.start(); startDown();
 }
 function tourAfterGame() {           // your game is over: record it, play the rest of the round (all of it, if you are out), then turkey legs or the end
-  const t = ui.tour, r = t.round, m = TOUR.myMatch(t); if (m < 0 || t.res[r][m]) return tourSim();
+  const t = ui.tour, r = t.round, m = TOUR.myMatch(t); if (ui.tKit) { ui.tKit = null; TOUR.register(t); }
+  if (m < 0 || t.res[r][m]) return tourSim();
   const me = TOUR.human(t), [a, b] = TOUR.matches(t, r)[m], opp = a === me ? b : a, my = game.score[0], op = game.score[1];
   const o = TOUR.record(t, r, m, a === me ? [my, op] : [op, my]); t.cur = null; t.legsWon = o.w === me ? o.legs : 0;
   tEv('tournament_game', { round: r + 1, opponent: t.teams[opp].full, opponent_seed: t.teams[opp].seed, score_me: my, score_opp: op, won: o.w === me });
-  t.stage = 'sim'; tsave(); tourSim();
+  t.stage = 'sim'; ui.tNew = { r, m }; tsave(); tourSim();
 }
-function tourSim() {                 // one computer game at a time, so the screen can say what is happening
-  const t = ui.tour, out = !tAlive(t);
+function tourSim() {                 // the round's other games, one at a time: a match lights up, its score drops in and the winner slides across. Knocked out: the rest of the bracket, the same way
+  const t = ui.tour, out = !tAlive(t), fast = () => ui.tSimSkip || (ui.dev && ui.devAuto), S = ui.tSim = ui.tSim || { n: 0 };
+  clearTimeout(ui.tT);
   for (let r = t.round; r < 3 && (r === t.round || out); r++) for (let m = 0; m < (4 >> r); m++) {
     const p = [t.br[r][2 * m], t.br[r][2 * m + 1]]; if (t.res[r][m] || p[0] == null || p[1] == null) continue;
-    ui.phase = 'tBracket'; ui.tBusy = `Playing ${t.teams[p[0]].full} v ${t.teams[p[1]].full}...`; updateUI();
-    clearTimeout(ui.tT); ui.tT = setTimeout(() => { RULES.begin(); TOUR.playAI(t, r, m); tsave(); tourSim(); }, 60); return;
+    ui.phase = 'tBracket'; ui.tBusy = { r, m, text: `${t.teams[p[0]].full} v ${t.teams[p[1]].full}` }; updateUI();
+    ui.tT = setTimeout(() => { if (ui.tour !== t || t.res[r][m]) return; RULES.begin(); TOUR.playAI(t, r, m); tsave(); S.n++; ui.tNew = { r, m }; if (!fast()) SFX.play('tick'); tourSim(); }, fast() ? 30 : CONFIG.ui.simMs); return;
   }
-  ui.tBusy = null;
+  if (S.n && !S.held && !fast()) { S.held = true; ui.phase = 'tBracket'; ui.tBusy = { r: -1, m: -1, text: '' }; updateUI(); ui.tT = setTimeout(() => { if (ui.tour === t) tourSim(); }, CONFIG.ui.simMs * 1.4); return; }      // the last score, for a moment
+  ui.tBusy = ui.tNew = ui.tSim = null; ui.tSimSkip = false;
   if (!out && t.round < 2 && t.legsWon) { t.due = t.legsWon; t.given = []; t.stage = 'legs'; ui.phase = 'tLegs'; ui.tBump = null; }
   else if (!out && t.round < 2) { t.round++; t.stage = 'bracket'; ui.phase = 'tBracket'; }
   else tourEnd();
@@ -2435,12 +2474,12 @@ function legGive(id, k) {
 function legUndo() { const t = ui.tour, tm = t.teams[TOUR.human(t)], g = t.given.pop(); if (!g) return; tm.legs[g[0]][g[1]]--; if (!tm.legs[g[0]][g[1]]) delete tm.legs[g[0]][g[1]]; t.due++; ui.tBump = null; tsave(); }
 function legsDone() { const t = ui.tour; for (const [player, stat] of t.given) tEv('turkey_leg', { round: t.round + 1, player, stat }); t.given = []; t.legsWon = 0; t.round++; t.stage = 'bracket'; ui.phase = 'tBracket'; tsave(); }
 function tourResume() {
-  const t = TSAVE.read(); if (!t) return; ui.tour = t; TOUR.register(t); ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.tBusy = null; ui.tRev = null; ui.tRem = false; ui.card = null;
+  const t = TSAVE.read(); if (!t) return; ui.tour = t; TOUR.register(t); ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.tBusy = ui.tNew = ui.tSim = null; ui.tSimSkip = false; ui.tRev = null; ui.tRem = false; ui.card = null; ui.tKit = null;
   if (t.stage === 'draft') { ui.phase = 'tDraft'; return draftTick(); }
   if (t.stage === 'game' && t.cur) {
     const c = t.cur, me = TOUR.human(t), [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
-    RULES.apply(c.game.cfg || null); TOUR.useRules(t);
-    newGame(Object.assign({ mode: 'cpu', squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp]) }, tour: t.id, tround: t.round, final: t.round === 2 }, c.game)); game.say = [];
+    RULES.apply(c.game.cfg || null); TOUR.useRules(t, t.round); const away = tourKit(t, me, opp);
+    newGame(Object.assign({ mode: 'cpu', squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, tour: t.id, tround: t.round, final: t.round === 2 }, c.game)); game.say = [];
     ui.mem = c.mem && c.mem.off && c.mem.def ? c.mem : AI.newMemory(); ui.downs = c.downs | 0; ui.paused = null; ui.run = ui.pb = null;
     if (game.winner != null) { ui.phase = 'over'; return; }
     TRACK.start(c.gid || null); if (!c.gid) TRACK.start(); return startDown();
@@ -2456,7 +2495,7 @@ function credit(run) {
   const last = ty => { for (let i = E.length - 1; i >= 0; i--) if (E[i].type === ty) return E[i]; return null; };
   const val = x => x.type === 'td' ? 40 : x.type === 'int' ? -25 : x.type === 'incomplete' ? 0 : Math.round(x.y - los);
   const v0 = val(r), c = last('catch'), th = last('throw'), kb = E.filter(e => e.type === 'engage').sort((a, b) => b.q - a.q)[0], cands = [];
-  const add = (side, i, k, text) => { const pl = (side === 'o' ? oT : dT)[i]; if (pl && pl.s && pl.s[k] >= 4) cands.push({ side, i, k, text: text.replace('{N}', pl.full) }); };
+  const add = (side, i, k, text) => { const pl = (side === 'o' ? oT : dT)[i]; if (pl && pl.s && pl.s[k] >= 4) cands.push({ side, i, k, text: text.replace('{N}', pl.name) }); };
   if (r.type === 'int' && r.byI >= 0) { add('d', r.byI, 'coverage', '{N} picked it off'); add('d', r.byI, 'speed', '{N} closed in a flash'); }
   if (r.type === 'incomplete' && r.why === 'breakup' && r.byI >= 0) { add('d', r.byI, 'coverage', '{N} jumped the route'); add('d', r.byI, 'speed', '{N} closed in a flash'); }
   if ((r.type === 'tackle' || r.type === 'oob') && r.byI >= 0 && v0 <= 3) { add('d', r.byI, 'tackling', `{N} wrapped up ${O(r.who)}`); add('d', r.byI, 'speed', `{N} ran down ${O(r.who)}`); }
@@ -2496,7 +2535,8 @@ function tourHTML() {
     return `<div class="hd">${done ? T('Draft complete', { s: 2, c: PAL.glow }) : myTurn ? T('Your pick!', { s: 3, c: PAL.glow }) : T('On the clock: ', { c: PAL.dim }) + tName(on, 2)}</div>`
       + (done ? '' : `<div class="hd">${sm(`Round ${r} of ${CONFIG.draft.rounds}, pick ${t.pick + 1} of ${TOUR.total()}. ` + (ui.tLast || `You pick ${ordinal(t.slot + 1)}.`), PAL.w)}</div>`
         + `<canvas id="dstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas>`)
-      + (mine.ids.length && !done ? `<div class="hd">${sm('Your needs: ')}${nd.length ? nd.map(x => tagH(x[1], 'need')).join('') : sm('none', '#8fd0a0')}</div>` : '')
+      + (done ? '' : mine.ids.length ? `<div class="hd">${sm('Your needs: ')}${nd.length ? nd.map(x => tagH(x[1], 'need')).join('') + (myTurn && pool.some(id => fills(mine.ids, id).length) ? ' ' + T('+', { s: 1, c: '#8fd0a0' }) + sm(' fills one', '#8fd0a0') : '') : sm('none', '#8fd0a0')}</div>`
+        : `<div class="hd">${sm('Eight new players each round. Every team takes one.', PAL.w)}</div>`)
       + (done ? '' : row(STATS.map(k => btn('tSort', STAB[k], { v: k, on: S === k, raw: `<span style="display:block;height:3px;margin:0 6px 3px;background:${SCOL[k]}"></span>` })).join(''), 'sorts')
         + `<div class="hd">${S ? T(STAB[S] + ': ', { s: 1, c: SCOL[S] }) + sm(SDESC[S], PAL.w) : sm('Tap a stat to sort. Tap a player to see him.')}</div>`
         + (ui.tSel ? pcard(ui.tSel, { fit: fills(mine.ids, ui.tSel), btn: myTurn ? btn('tPick', 'Draft', { v: ui.tSel, cls: 'go' }) : '' }) : ''))
@@ -2505,12 +2545,14 @@ function tourHTML() {
   }
   if (ph === 'tBracket' || ph === 'tEnd') {
     const pos = t.br[0].indexOf(me), alive = tAlive(t);
-    const trow = (i, sc, won, played) => i == null ? `<div class="t">${sm('-')}</div>` : `<div data-a="team" data-v="${i}" class="t${i === me ? ' me' : ''}${played && !won ? ' out' : ''}"><span>${T(t.teams[i].short, { s: 1, c: tTeam(i).color })}</span>${sc != null ? T(String(sc), { s: 1, c: won ? PAL.w : PAL.dim }) : ''}</div>`;
+    const B = ui.tBusy, N = ui.tNew;      // while the other games play: the match being played, and the one whose score just came in
+    const trow = (i, sc, won, played, drop, slide) => i == null ? `<div class="t">${sm('-')}</div>` : `<div data-a="team" data-v="${i}" class="t${i === me ? ' me' : ''}${played && !won ? ' out' : ''}${slide ? ' slide' : ''}"><span>${T(t.teams[i].short, { s: 1, c: tTeam(i).color })}</span>${sc != null ? `<span${drop ? ' class="drop"' : ''}>${T(String(sc), { s: 1, c: won ? PAL.w : PAL.dim })}</span>` : ''}</div>`;
     const hdr = `<div class="br">${[0, 1, 2].map(r => `<div class="col">${sm(r === 2 ? 'Final' : ROUNDN[r] + 's')}</div>`).join('')}</div>`, cols = [0, 1, 2].map(r => `<div class="col">${Array.from({ length: 4 >> r }, (_, m) => {
       const a = t.br[r][2 * m], b = t.br[r][2 * m + 1], x = t.res[r][m], path = alive && (pos >> (r + 1)) === m && !(a === me || b === me) && !x;
-      return `<div class="m${path ? ' next' : ''}">${trow(a, x && x.score[0], x && x.w === a, !!x)}${trow(b, x && x.score[1], x && x.w === b, !!x)}</div>`; }).join('')}</div>`).join('');
+      const live = B && B.r === r && B.m === m, drop = N && N.r === r && N.m === m, sl = k => !!N && N.r === r - 1 && N.m === 2 * m + k;
+      return `<div class="m${live ? ' live' : path ? ' next' : ''}">${trow(a, x && x.score[0], x && x.w === a, !!x, drop, sl(0))}${trow(b, x && x.score[1], x && x.w === b, !!x, drop, sl(1))}</div>`; }).join('')}</div>`).join('');
     const champ = t.br[3][0];
-    let body = big(ph === 'tEnd' ? (champ === me ? 'Champions!' : 'Turkey Bowl over') : ui.tBusy ? 'Other games' : `The ${ROUNDN[t.round].toLowerCase()}`) + par(`${t.level} Turkey Bowl`, PAL.dim);
+    let body = big(ph === 'tEnd' ? (champ === me ? 'Champions!' : 'Turkey Bowl over') : ui.tBusy ? (alive ? 'Other games' : 'Knocked out') : `The ${ROUNDN[t.round].toLowerCase()}`) + par(`${t.level} Turkey Bowl`, PAL.dim);
     if (ph === 'tEnd') {
       const place = TOUR.finish(t, me);
       body = champ === me ? big('Champions!') + `<div class="hd">${bigTrophy(t.level)}</div><div class="hd">${TOUR.lineup(mine).map(id => sprImg(shirtOf(id, me), tTeam(me), 2, 2)).join('')}</div>`
@@ -2518,27 +2560,23 @@ function tourHTML() {
         : big({ 2: 'Runner-up', 3: 'Out in the semifinal', 5: 'Out in the quarterfinal' }[place], PAL.w) + par(`${t.teams[champ].full} win the Turkey Bowl.`, tTeam(champ).color);
     }
     body += hdr + `<div class="br">${cols}</div>` + (champ != null && ph !== 'tEnd' ? par(`Champion: ${t.teams[champ].full}`, PAL.glow) : '');
-    if (ui.tBusy) return body + par(ui.tBusy, PAL.glow);
+    if (B) return body + par(B.text || (champ != null ? ' ' : 'All the scores are in.'), PAL.glow) + `<div class="bar">${btn('menu', 'Menu', { cls: 'nar' })}${btn('tSimSkip', 'Skip', { cls: 'go' })}</div>`;
     if (ph === 'tBracket' && t.stage === 'bracket' && alive) {
-      const [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, om = t.teams[opp], fed = t.log.find(x => x.r === t.round - 1 && x.team === opp);      // what they fed their players after the last round
-      body += `<div class="note" data-a="team" data-v="${opp}" style="cursor:pointer"><div>${T('Next: ', { c: '#e2d0ff' })}${tName(opp, 2)} ${sm(`(seed ${om.seed})`)}</div><div>${T(edge(opp), { s: 1, c: PAL.w })}</div>${fed ? `<div>${sm('Turkey legs: ' + legsText(fed.legs), PAL.w)}</div>` : ''}<div class="hd">${TOUR.lineup(om).map(id => `<span data-a="card" data-v="${id}.${opp}" style="display:inline-block;text-align:center;line-height:0">${sprImg(shirtOf(id, opp), tTeam(opp), 1)}<br>${T('#' + PLAYER[id].num, { s: 1 })}</span>`).join('')}</div></div>`
-        + `<div class="hd">${sm('Your team. ' + edge(me), PAL.w)}</div>` + TOUR.lineup(mine).map((id, k) => pcard(id, { legs: mine.legs[id], team: tTeam(me), mine: true, qb: k === 0 })).join('')
+      const [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, om = t.teams[opp], best = DRAFT.lineup(mine.ids, mine.legs)[0], fed = t.log.find(x => x.r === t.round - 1 && x.team === opp);      // what they fed their players after the last round
+      body += `<div class="note" data-a="team" data-v="${opp}" style="cursor:pointer"><div>${T('Next: ', { c: '#e2d0ff' })}${tName(opp, 2)} ${sm(`(seed ${om.seed})`)}</div><div>${T(edge(opp), { s: 1, c: PAL.w })}</div><div>${sm(roundLen(t, t.round), PAL.w)}</div>${fed ? `<div>${sm('Turkey legs: ' + legsText(fed.legs), PAL.w)}</div>` : ''}<div class="hd">${TOUR.lineup(om).map(id => `<span data-a="card" data-v="${id}.${opp}" style="display:inline-block;text-align:center;line-height:0">${sprImg(shirtOf(id, opp), tTeam(opp), 1)}<br>${T('#' + PLAYER[id].num, { s: 1 })}</span>`).join('')}</div></div>`
+        + `<div class="hd">${sm('Your team. ' + edge(me), PAL.w)}</div>` + TOUR.lineup(mine).map((id, k) => pcard(id, { legs: mine.legs[id], team: tTeam(me), mine: true, qb: k === 0, bump: id === best ? 'Best arm' : '', btn: k === 0 ? '' : btn('tQB', 'Make QB', { v: id }) })).join('')
         + `<div class="bar">${btn('menu', 'Menu')}${btn('tPlay', `Play the ${ROUNDN[t.round].toLowerCase()}`, { cls: 'go' })}</div>`;
     } else if (ph === 'tEnd') body += `<div class="bar">${btn('tDone', 'Menu')}${btn('tAgain', 'Play again', { cls: 'go' })}</div>`;
     return body;
   }
-  if (ph === 'tLineup') {
-    const L = TOUR.lineup(mine), best = DRAFT.lineup(mine.ids, mine.legs)[0], [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, oqb = PLAYER[TOUR.lineup(t.teams[opp])[0]];
-    return big('Your lineup') + par('Pick your quarterback. All four play defense.', PAL.dim)
-      + L.map((id, k) => pcard(id, { legs: mine.legs[id], team: tTeam(me), mine: true, qb: k === 0, bump: id === best ? 'Best arm' : '', btn: k === 0 ? btn('tQB', 'QB', { v: id, cls: 'go', dis: true }) : btn('tQB', 'Make QB', { v: id }) })).join('')
-      + `<div class="hd">${sm(`Their QB: ${oqb.name} #${oqb.num}`, tTeam(opp).color)}</div>`
-      + `<div class="bar">${btn('tSee', 'Bracket')}${btn('tKick', 'Kick off', { cls: 'go' })}</div>`;
-  }
-  if (ph === 'tLegs') {
-    const B = ui.tBump;
-    return big('Turkey legs!') + par(`You won ${t.legsWon} turkey leg${t.legsWon > 1 ? 's' : ''}. Each one is +1 to a stat (5 at most).`, PAL.dim) + par(t.due ? `${t.due} left to hand out` : 'All handed out', t.due ? PAL.glow : '#8fd0a0')
-      + TOUR.lineup(mine).map((id, k) => { const lg = mine.legs[id] || {}, s = simPlayer(PLAYER[id], lg).s;
-        return pcard(id, { legs: lg, team: tTeam(me), mine: true, qb: k === 0, bump: B && B.id === id ? `+1 ${STAB[B.k]}!` : '', extra: '<br>' + STATS.map(st => btn('tLeg', '+' + STAB[st], { v: id + '.' + st, cls: 'sm', dis: !t.due || s[st] >= CONFIG.players.max })).join('') }); }).join('')
+  if (ph === 'tLegs') {              // tap a stat row to give it a turkey leg
+    const B = ui.tBump, bonus = t.legsWon - t.rules.legs, given = t.legsWon - t.due, why = [t.rules.legs ? `${t.rules.legs} for the win` : '', bonus > 0 ? `${bonus} for the shutout` : ''].filter(Boolean).join(', ');
+    return big('Turkey legs!') + (why ? par(why + '.', PAL.dim) : '') + `<div class="hd" style="line-height:0">${Array.from({ length: t.legsWon }, (_, n) => drumImg(n >= given)).join('')}</div>`
+      + par(t.due ? 'Tap a stat to add 1.' : 'All handed out.', t.due ? PAL.glow : '#8fd0a0')
+      + TOUR.lineup(mine).map((id, k) => { const lg = mine.legs[id] || {}, s = simPlayer(PLAYER[id], lg).s, p = PLAYER[id];
+        return `<div class="pc mine"><span data-a="card" data-v="${id}.${me}">${sprImg(shirtOf(id, me), tTeam(me), 2)}</span><div class="who">${T(p.name, { s: 1 })} ${T(`#${p.num}`, { s: 1, c: PAL.glow })}${k === 0 ? tagH('QB') : ''}<div class="legs">`
+          + STATS.map(st => { const full = s[st] >= CONFIG.players.max, can = t.due > 0 && !full, hot = B && B.id === id && B.k === st;
+            return `<div data-a="tLeg" data-v="${id}.${st}" class="${hot ? 'hot' : can ? '' : 'off'}">${statRow(st, s[st], lg[st] | 0)}${can ? T('+', { c: PAL.glow }) : full ? T('max', { s: 1, c: PAL.dim }) : ''}</div>`; }).join('') + '</div></div></div>'; }).join('')
       + `<div class="bar">${btn('tLegUndo', 'Undo', { dis: !t.given.length })}${btn('tLegsDone', 'Done', { cls: t.due ? 'off' : 'go', dis: !!t.due })}</div>`;
   }
   return '';
@@ -2575,7 +2613,6 @@ function devTick(now) {
   if (ph === 'tDraft' && ui.tRev) return revDone();
   if (ph === 'tDraft' && ui.tour) { const t = ui.tour, on = TOUR.onClock(t); if (on >= 0 && t.teams[on].human) A.tPick(DRAFT.pick(lv, TOUR.pool(t), t.teams[on].ids)); else if (on < 0) A.tSee(); return updateUI(); }
   if (ph === 'tBracket' && ui.tour && ui.tour.stage === 'bracket' && tAlive(ui.tour)) return A.tPlay(), updateUI();
-  if (ph === 'tLineup') return A.tKick(), updateUI();
   if (ph === 'tLegs' && ui.tour) { const t = ui.tour, tm = t.teams[TOUR.human(t)], L = DRAFT.feed(lv, tm.ids, tm.legs, t.due); for (const [id, k] of TOUR.diffLegs(tm.legs, L)) legGive(id, k); legsDone(); return updateUI(); }
 }
 // finish the game in a blink: both sides on the quick planner, then the normal end of game
@@ -2750,7 +2787,7 @@ function commentary(run) {
     covered: e => `${O(e.who)} is covered${e.pressure ? ' and the rush is here!' : e.sep >= 0 && e.sep < 20 ? `: ${e.sep.toFixed(1)} yd of room.` : '.'}`,
     hot: e => `Blitz! ${O(0)} sees ${O(e.who)} left alone.`,
     rush: e => `${D(e.by)} is coming after the QB!`,
-    throw: e => e.pressure ? `${O(0)} is hurried. He gets it away to ${O(e.to)}!` : e.tight ? `Nothing clean. He fits it in to ${O(e.to)}!` : `${O(e.to)} looks open by ${Math.max(0, e.sep).toFixed(1)} yd. Ball's away!`,
+    throw: e => e.pressure ? he(`${O(0)} is hurried. He gets it away to ${O(e.to)}!`, `${O(0)} is hurried, but gets it away to ${O(e.to)}!`) : e.tight ? `Nothing clean. ${he('He', O(0))} fits it in to ${O(e.to)}!` : `${O(e.to)} looks open by ${Math.max(0, e.sep).toFixed(1)} yd. Ball's away!`,
     catch: e => e.fifty ? `50/50 ball... ${O(e.who)} comes down with it!` : e.contested ? `${e.tight ? 'Tight window' : 'In traffic'}: ${O(e.who)} won it by ${e.edge.toFixed(1)} yd!` : `Caught by ${O(e.who)}!`,
     handoff: e => `${O(e.who)} takes the handoff.`,
     handoffFail: e => `No handoff! ${O(0)} keeps it.`,
@@ -2761,7 +2798,7 @@ function commentary(run) {
     scramble: () => `Nobody open. ${O(0)} runs for it!`,
     throwaway: () => `Nobody open and the rush is here. ${O(0)} throws it away.`,
     tip: e => `Tipped by ${D(e.by)}!`, breakup: e => e.fifty ? `50/50 ball... knocked away by ${D(e.by)}!` : `Broken up by ${D(e.by)}: lost by ${(-e.edge).toFixed(1)} yd.`, int: e => `Picked off by ${D(e.by)}${e.edge != null ? `: lost by ${(-e.edge).toFixed(1)} yd` : ''}!`,
-    tackle: e => e.tight ? `${D(e.by)} drops him right there.` : `${D(e.by)} brings down ${O(e.who)}.`, sack: e => `${D(e.by)} sacks ${O(e.who)}!`, td: e => `Touchdown, ${O(e.who)}!`,
+    tackle: e => e.tight ? `${D(e.by)} ${he('drops him', 'makes the tackle')} right there.` : `${D(e.by)} brings down ${O(e.who)}.`, sack: e => `${D(e.by)} sacks ${O(e.who)}!`, td: e => `Touchdown, ${O(e.who)}!`,
   };
   const out = [{ t: 0, text: 'Hut!' }];                 // things that happen at the same instant share a line, so neither is skipped
   for (const e of run.events) if (say[e.type]) { const l = out[out.length - 1], text = say[e.type](e); if (l.t === e.t && l.t > 0) l.text += ' ' + text; else out.push({ t: e.t, text }); }
@@ -2885,7 +2922,7 @@ function bookThumb(sd, st) {
   u = c.toDataURL(); THUMB.set(key, u); return u;
 }
 const blockPicking = () => { if (ui.phase !== 'planOff' || ui.step !== 'routes' || ui.blockPick !== ui.sel) return false; const a = ui.offPlan.players[ui.sel].assign; return !!a && a.type === 'block'; };
-const blockLabel = (P, a) => a.target != null && ui.defPlan ? 'Block ' + ui.defPlan.players[a.target].role : 'Protect ' + P[a.protect || 0].role;
+const blockLabel = (P, a) => a.target != null && ui.defPlan ? 'Block #' + jerseyOf(ui.defPlan.players[a.target].role) : 'Protect #' + jerseyOf(P[a.protect || 0].role);      // chips and buttons stay with jersey numbers: short, and what the field shows
 const actions = {
   warnX() { ui.warn = ui.miss = null; },
   // menus, pause, settings
@@ -2896,7 +2933,7 @@ const actions = {
     if (!ui.wipeArm) { ui.wipeArm = true; ui.wipeT = setTimeout(() => { ui.wipeArm = false; updateUI(); }, CONFIG.ui.confirmMs); return; }
     ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); TSAVE.clear(); SET.unlocked = 1; SET.level = ui.level = 'easy'; SET.tourUnlocked = 1; SET.trophies = {}; saveSet(); ui.save = ui.rejoin = ui.tour = null;      // progress goes too: back to Easy only
   },
-  levels() { ui.phase = SET.tutDone ? 'levels' : 'tutAsk'; },      // the first Quick Play offers the tutorial before the difficulty
+  levels() { ui.tutTo = 'levels'; ui.phase = SET.tutDone ? 'levels' : 'tutAsk'; },      // the first Quick Play offers the tutorial before the difficulty
   zoom(v) { const S = CONFIG.cam.zoomStep; camSet({ z: ui.cam.z * (v > 0 ? S : 1 / S) }); },
   fit() { ui.camMan = false; },
   saveGo() {                         // Continue: pick the saved game up at the start of its next down
@@ -2915,13 +2952,13 @@ const actions = {
   sound() { SET.sound = !SET.sound; saveSet(); },
   quick(v) { if (LEVELS.indexOf(v) >= (SET.unlocked || 1)) return; ui.level = SET.level = v; saveSet(); startMatch('cpu'); },      // a locked level does nothing
   tutGo() { startTut(); },
-  tutSkip() { SET.tutDone = true; saveSet(); ui.phase = 'levels'; },
+  tutSkip() { SET.tutDone = true; saveSet(); if (ui.tutTo === 'tour') return actions.tour(); ui.phase = 'levels'; },
   tutStep() { ui.tut.r++; },
   tutMan() { ui.tut.manSeen = true; },
   tutZone() { ui.tut.zoneSeen = true; },
   pvp() { ui.net = null; startMatch('pvp'); },
   how() { ui.phase = 'how'; },
-  menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; probeSaved(); },
+  menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; probeSaved(); },
   again() { startMatch(game.mode); },
   pause() { if (ui.paused !== 'lost') ui.paused = isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
@@ -2969,7 +3006,8 @@ const actions = {
   },
   coverGo() { ui.cover.next(); },
   // the Turkey Bowl
-  tour() { ui.phase = 'tSetup'; ui.tLevel = LEVELS[Math.min(2, (SET.tourUnlocked || 1) - 1)]; },
+  tour() { if (!SET.tutDone) { ui.tutTo = 'tour'; ui.phase = 'tutAsk'; return; }      // a first Turkey Bowl offers the tutorial too
+    ui.tutTo = null; ui.phase = 'tSetup'; ui.tLevel = LEVELS[Math.min(2, (SET.tourUnlocked || 1) - 1)]; },
   tLevel(v) { if (LEVELS.indexOf(v) < (SET.tourUnlocked || 1)) ui.tLevel = v; },
   tStart() { const el = $('tname'); if (el) ui.tName = el.value; tourNew(); },
   tPick(v) { const t = ui.tour, on = TOUR.onClock(t); if (on < 0 || !t.teams[on].human) return; ui.card = null; tourPickId(v, true); SFX.play('lock'); draftTick(); },
@@ -2979,14 +3017,14 @@ const actions = {
   tSort(v) { ui.tSort = ui.tSort === v ? null : v; },
   tSkipPicks() { ui.tSkip = true; draftTick(); },
   tSee() { ui.phase = 'tBracket'; },
-  tPlay() { ui.phase = 'tLineup'; },
-  tKick() { tourPlay(); },
+  tPlay() { tourPlay(); },
   tQB(v) { const t = ui.tour, tm = t.teams[TOUR.human(t)]; if (tm.ids.includes(v)) { tm.qb = v; tsave(); } },
   card(v) { const [id, ti] = String(v).split('.'); if (PLAYER[id]) openCard({ id, ti: ti == null ? -1 : +ti }); },
   cardX() { if (performance.now() - (ui.cardAt || 0) < 350) return; const C = ui.card; ui.card = C && C.back != null ? { team: C.back } : null; },      // (not the tap that opened it.) A player opened from a team card goes back to the team
   qbMenu() { ui.paused = 'qb'; },
   qbSet(v) { const t = ui.tour, tm = t.teams[TOUR.human(t)]; if (!tm.ids.includes(v)) return; tm.qb = v; tsave(); ui.qbPend = true; ui.paused = 'menu'; },
   tNext() { tourAfterGame(); },
+  tSimSkip() { ui.tSimSkip = true; clearTimeout(ui.tT); tourSim(); },
   tLeg(v) { const [id, k] = String(v).split('.'); legGive(id, k); },
   tLegUndo() { legUndo(); },
   tLegsDone() { if (!ui.tour.due) legsDone(); },
@@ -3442,7 +3480,7 @@ function slotImg(n, pl) {
 }
 // the caption bar: the stepper while planning, the announcer while the play runs
 // recap text: a jersey number takes its team's colour (the same as on the field); a sentence gets one full stop, never two
-const numCol = w => { const m = /#\d+/.exec(w); if (!m || !game.teams) return null; const t = game.teams.findIndex(id => teamNames(id).includes(m[0])); return t < 0 ? null : tcol(t); };
+const numCol = w => { if (!game.teams) return null; const m = /#\d+/.exec(w), k = m ? m[0] : game.squads ? w.replace(/'s$/, '').replace(/[^A-Za-z]/g, '') : ''; if (!k) return null; const t = game.teams.findIndex(id => teamPlayers(id).some(p => p.name === k || (m && game.squads && '#' + p.num === k))); return t < 0 ? null : tcol(t); };      // a player's number or (Turkey Bowl) first name, in his team's colour
 const TN = (str, c) => String(str).split(/\s+/).filter(Boolean).map(w => T(w, { c: numCol(w) || c })).join('');
 const stop = s => /[.!?]$/.test(s) ? s : s + '.';
 function capHTML() {
@@ -3492,7 +3530,7 @@ function updateUI() {
   const pill = (label, st, v) => `<button class="st ${st}"${v ? ` data-a="step" data-v="${v}"` : ' disabled'}>${st === 'done' ? I('check', { c: SC.done }) : ''}<span class="lbl">${T(label, { c: SC[st] })}</span></button>`;
   const stepper = pills => pills.join(`<span class="chev">${I('chev', { c: PAL.dim })}</span>`);
   // one chip per player: his number, and under it what he's doing right now
-  const chip = (i, n, job, on, need, pl, keys) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}<br>${T(job, { c: on ? PAL.k : need ? PAL.glow : PAL.dim })}${pl && pl.s ? '<br>' + keyPips(pl, keys) : ''}</button>`;      // Turkey Bowl: two key stats under the job
+  const chip = (i, n, job, on, need, pl, keys) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}${pl && pl.s ? ' ' + T(pl.name, { s: 1, c: on ? PAL.k : PAL.w }) : ''}<br>${T(job, { c: on ? PAL.k : need ? PAL.glow : PAL.dim })}${pl && pl.s ? '<br>' + keyPips(pl, keys) : ''}</button>`;      // Turkey Bowl: two key stats under the job
   const bookRow = sd => {             // that formation's saved plays: tap to load, the dots to rename, star or delete. Nothing until a play has been run from it
     if (ui.tut) return ''; const form = sd === 'off' ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick], L = form ? BOOK.list(sd, form.name) : [], cur = ui.loaded && ui.loaded[sd];
     if (!L.length) return '';
@@ -3508,10 +3546,10 @@ function updateUI() {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
     steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
     top = row(opts.map((f, i) => btn('form', f.name, { v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''))
-      + (game.tour ? `<div class="cap2 pick">${T(ui.swapSel != null ? 'Now tap who he swaps with' : isOff ? 'Tap two players to swap spots (QB stays). Hold one for his card.' : 'Tap two players to swap spots. Hold one for his card.', { s: 1, c: ui.swapSel != null ? PAL.glow : PAL.dim })}</div>` : '');
+      + (game.tour ? `<div class="cap2 pick">${T(ui.swapSel != null ? 'Now tap who to swap with' : isOff ? 'Tap two players to swap spots (QB stays). Hold one for a card.' : 'Tap two players to swap spots. Hold one for a card.', { s: 1, c: ui.swapSel != null ? PAL.glow : PAL.dim })}</div>` : '');
     barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
   } else if (ph === 'planOff') {
-    const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = missing().length, need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => P[i].role.replace('#', '');
+    const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = missing().length, need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => jerseyOf(P[i].role);
     const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n) });
     const drawn = btn('preset', 'Drawn', { v: 'custom', on: isOn('custom'), cls: ui.arm ? 'need' : '' });
     steps = btn('step', '<', { v: 'routes', dis: !qb, cls: 'ic' }) + stepper([pill('Formation', 'done'),
@@ -3540,7 +3578,7 @@ function updateUI() {
     }
     topCls = 'off'; showTl = true; act = planBar(miss);
   } else if (ph === 'planDef') {
-    const p = ui.defPlan, a = p.players[ui.sel].assign, n = q => q.role.replace('#', '');
+    const p = ui.defPlan, a = p.players[ui.sel].assign, n = q => jerseyOf(q.role);
     const job = q => !q.assign ? '?' : q.assign.type === 'man' ? 'Man ' + n(ui.offPlan.players[q.assign.target]) : q.assign.type;
     steps = stepper([pill('Formation', 'done'), pill('Assignments', 'cur')]);
     top = bookRow('def') + row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign, teamPlayers(defId(), 'def')[i], ['speed', 'coverage'])).join(''), 'chips')
@@ -3599,7 +3637,7 @@ function updateUI() {
     '8. Against the clock, it stops on an incompletion, out of bounds, a score or a turnover. Pick Stop the clock in the QB step to send the ball carrier out of bounds, and each side has one bathroom break (the roll button) to save the time between plays.',
     '9. Turkey Bowl: eight teams draft four players each, then play single elimination. Every player has six stats from 1 to 5; tap Stats while planning to see both teams. Winners get turkey legs: +1 to a stat.'].map(s => `<div>${T(s)}</div>`).join('')}</div>` + btn('tutGo', 'Tutorial') + btn('menu', 'Back', { cls: 'go' }));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
-  else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + btn('menu', 'Main menu', { cls: 'go' }));
+  else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + (ui.tutTo === 'tour' ? btn('tour', 'On to the Turkey Bowl', { cls: 'go' }) + btn('menu', 'Main menu') : btn('menu', 'Main menu', { cls: 'go' })));
   $('devBtn').classList.toggle('show', !!ui.dev); $('devp').classList.toggle('show', !!(ui.dev && ui.devOpen)); if (ui.dev && ui.devOpen) setHTML($('devp'), devHTML());
   $('pop').classList.toggle('show', !!ui.card); if (ui.card) setHTML($('pcard'), cardHTML(ui.card));
   { const tv = (TPH.includes(ph) || (!!ui.rost && !!game.tour && !ui.paused)) && !ui.settings; $('tour').classList.toggle('show', tv); if (tv) setHTML($('tour'), tourHTML()); }

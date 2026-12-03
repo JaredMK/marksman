@@ -1,6 +1,6 @@
 # Turkey Bowl tournament: UX review
 
-Proposals only. Nothing here is built.
+All eight of the top changes below are now built (see the note at the end). The Flags section is still proposals only.
 
 **How I played it.** One Easy tournament at phone size (375 x 812) as a first-time player: setup, the draft by hand, bracket, lineup, turkey legs, the end screens for a loss in the final and for a win. I planned and ran a few downs by hand; the rest of each game was finished with the dev tools' "Skip to end". So the notes on the screens between games come from playing them, and the note on game length comes from the rules (first to 3 touchdowns or 15:00), not from a stopwatch.
 
@@ -38,3 +38,16 @@ Proposals only. Nothing here is built.
 ## Fixed while checking (not a proposal)
 
 At 375 px wide, in a timed tournament game, the Stats button squeezed "Lock in" down to 21 px once the bathroom-break button appeared. Stats is now allowed to shrink; Lock in is 63 px. Quick Play has no Stats button and is unchanged.
+
+## Built since the review
+
+All eight, in play/index.html:
+
+1. First names in tournament games: on the planning chips (beside the jersey number), in captions, play-by-play and warnings. Job labels on chips keep jersey numbers ("Man 20", "Protect #6").
+2. Quarterfinals and semifinals are first to 2 touchdowns or 8:00; the final stays first to 3 or 15:00. Two new rules (tourEarlyTds, tourEarlyClock) in the admin page. The bracket says how long the next game is.
+3. A first Turkey Bowl offers the tutorial, and the tutorial's last screen leads on to the Turkey Bowl.
+4. When your colour and the other team's are close, they wear an away shirt for that game (cream, or lilac against a pale team) and are named in that colour.
+5. Turkey legs: tap a stat row to add a point; drumsticks show what is left; the screen says why you got them.
+6. The other games' scores drop into the bracket one at a time (0.9 s each, Skip to jump). Knocked out: the rest of the bracket plays out the same way before the end screen.
+7. The draft stage labels its six stat rows, the needs line explains the "+", and before your first pick a line says how a round works.
+8. The lineup screen is gone: "Make QB" is on the bracket's "Your team" rows, and Play kicks off.
