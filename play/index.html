@@ -3371,7 +3371,8 @@ const actions = {
   wipe() {                           // Reset saved data: tap twice. Clears the saved game, the saved room, the playbook and the unlocked levels; settings stay (they only start fresh on a new install)
     clearTimeout(ui.wipeT);
     if (!ui.wipeArm) { ui.wipeArm = true; ui.wipeT = setTimeout(() => { ui.wipeArm = false; updateUI(); }, CONFIG.ui.confirmMs); return; }
-    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); TSAVE.clear(); SET.unlocked = 1; SET.level = ui.level = 'easy'; SET.tourUnlocked = 1; SET.trophies = {}; saveSet(); ui.save = ui.rejoin = ui.tour = null;      // progress goes too: back to Easy only
+    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); TSAVE.clear(); SET.unlocked = 1; SET.level = ui.level = 'easy'; SET.tourUnlocked = 1; SET.trophies = {}; saveSet(); const hadTour = ui.tour || game.tour || (TPH.includes(ui.phase) && ui.phase !== 'tSetup'); ui.save = ui.rejoin = ui.tour = null;      // progress goes too: back to Easy only
+    if (hadTour) actions.menu();      // the Turkey Bowl that was on screen is gone: back to the title (settings stays open on top)
   },
   levels() { ui.tutTo = 'levels'; ui.phase = SET.tutDone ? 'levels' : 'tutAsk'; },      // the first Quick Play offers the tutorial before the difficulty
   zoom(v) { const S = CONFIG.cam.zoomStep; camSet({ z: ui.cam.z * (v > 0 ? S : 1 / S) }); },
@@ -3398,7 +3399,7 @@ const actions = {
   tutZone() { ui.tut.zoneSeen = true; },
   pvp() { ui.net = null; startMatch('pvp'); },
   how() { startTut(); },
-  menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; probeSaved(); },
+  menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; ui.card = null; probeSaved(); },
   again() { startMatch(game.mode); },
   pause() { if (ui.paused !== 'lost') ui.paused = isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
@@ -4228,6 +4229,7 @@ function drawMid() {
   setHTML($('mid'), h);
 }
 function updateUI() {
+  if (!ui.tour) { if (ui.card && ui.card.team != null) ui.card = null; if (TPH.includes(ui.phase) && ui.phase !== 'tSetup') actions.menu(); }      // no Turkey Bowl in hand: nothing of one may be drawn
   const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
   if (game.teams) {
     const nm = i => T(tn(i), { c: tcol(i), s: tn(i).length > 6 ? 1 : 2 });      // a long Turkey Bowl team name goes small
