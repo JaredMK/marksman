@@ -2787,7 +2787,7 @@ function tutTip() {
     if (ui.step === 'routes') {
       const a = P[ui.sel].assign, o = lrOrder(P, 1), last = o[o.length - 1] === ui.sel, who = P[ui.sel].role;
       if (last && !a) return [`For ${who}, tap *Block*.`, '[data-a="preset"][data-v="block"]'];
-      if (last && blockPicking()) return ['Or skip it, and he protects the QB.', '[data-a="nextPlayer"]'];
+      if (last && blockPicking()) return ['Now tap a defender for him to block, or a teammate to protect. Or tap QB to skip: he protects the QB.', '[data-a="nextPlayer"]'];
       if (!a) return [`Give ${who} a route. Tap one below, or drag from him on the field to draw your own.`, null];
       return nxt(last, 'QB') || ['', null];
     }
