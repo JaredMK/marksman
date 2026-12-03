@@ -13,7 +13,8 @@ button.on{background:var(--w);border-color:var(--w)}button.go{background:var(--g
 .row{display:flex;gap:4px;align-items:stretch}
 #bar{position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--panel);border-top:2px solid #000;padding:4px 5px calc(5px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
 .lab{line-height:0;margin:5px 0 2px 1px}
-.steps .pill{min-height:26px;box-shadow:none}
+.steps{align-items:center;gap:1px}.steps .pill{min-height:26px;box-shadow:none}.chev{line-height:0;flex:none}
+#warn{display:none;position:absolute;left:8px;right:8px;z-index:6;background:#8a1f14;border:2px solid var(--w);box-shadow:3px 3px 0 #000;padding:6px;text-align:center;line-height:0}
 .card{padding:3px}.card img.th{display:block;width:100%;image-rendering:pixelated;margin-bottom:3px}
 .chip{min-height:30px;display:flex;align-items:center;justify-content:center;gap:3px}
 .routes{gap:3px}.rt{min-height:40px;padding:1px 0;display:flex;flex-direction:column;align-items:center;justify-content:center}.rt img.ic{margin:0}
@@ -24,6 +25,6 @@ button.on{background:var(--w);border-color:var(--w)}button.go{background:var(--g
 .nx.pulse{animation:pu 1s steps(2) infinite}@keyframes pu{50%{background:var(--w);border-color:var(--w)}}
 .timing{align-items:center;margin-bottom:4px}.timing input{flex:1;accent-color:#ffd76a;height:20px}
 </style></head>
-<body><div id="top"><div id="nav"></div></div><div id="stage"><canvas id="cv"></canvas><div id="bar"></div></div>
+<body><div id="top"><div id="nav"></div></div><div id="stage"><canvas id="cv"></canvas><div id="warn"></div><div id="bar"></div></div>
 <script src="../turkey-bowl/kit.js"></script><script src="standard.js"></script>
 </body></html>

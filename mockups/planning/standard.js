@@ -18,11 +18,14 @@
   const ROUTES = ['go', 'slant', 'out', 'post', 'curl', 'flat'], SAVED = [['go', 'slant', 'out'], ['post', 'curl', 'flat'], ['slant', 'go', 'curl']];
   const SHAPE = { drawn: [[3, 11], [6, 7], [4, 4], [10, 1]], go: [[7, 11], [7, 1]], slant: [[4, 11], [4, 7], [11, 1]], out: [[4, 11], [4, 4], [12, 4]], post: [[5, 11], [5, 5], [10, 1]], curl: [[5, 11], [5, 2], [9, 2], [9, 6]], flat: [[4, 11], [4, 8], [12, 8]], block: [[7, 11], [7, 4], [3, 4], [11, 4]] };
   const icon = (n, col) => { const c = mkCanvas(15, 13), x = c.getContext('2d'), p = SHAPE[n]; for (let i = 1; i < p.length; i++) pline(x, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1], col, n === 'drawn' ? 2 : 0, n === 'drawn' ? 1 : 0, 1); return `<img class="px ic" src="${c.toDataURL()}" style="width:30px;height:26px">`; };
-  const st = { step: 'form', fi: 0, sel: 1, asg: {}, pt: 'pass', reads: [], ballTo: 0, after: 'yards', saved: -1, pv: false, blockPick: false, pan: 0, undo: [] };
-  const snap = () => { st.undo.push(JSON.stringify([st.asg, st.reads, st.saved, st.pt, st.ballTo])); if (st.undo.length > 30) st.undo.shift(); };
-  const off = () => forms[st.fi].pts, routePts = i => { const a = st.asg[i], p = off()[i]; if (!a || a.block) return null; return [p].concat(a.pts || B.presetRoute(a.name, p, los, false).pts); };
+  const UNDO = '..#....../.##....../#######../.##....#./..#.....#/........#/.......#./..#####..'.split('/'), undoIcon = col => { const c = mkCanvas(9, 8), x = c.getContext('2d'); UNDO.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') R(x, i, j, 1, 1, col); })); return `<img class="px" src="${c.toDataURL()}" style="width:18px;height:16px">`; };
+  const st = { step: 'form', fi: 0, sel: 1, asg: {}, pt: 'pass', reads: [], ballTo: 0, keep: null, after: 'yards', saved: -1, pv: false, blockPick: false, pan: 0, undo: [] };
+  const snap = () => { st.undo.push(JSON.stringify([st.asg, st.reads, st.saved, st.pt, st.ballTo, st.keep])); if (st.undo.length > 30) st.undo.shift(); };
+  const off = () => forms[st.fi].pts, routePts = i => { const a = st.asg[i], p = off()[i]; if (!a || a.block) return null; return [p].concat(a.pts || B.presetRoute(a.name, p, los, !!a.flip).pts); };
   const job = i => { const a = st.asg[i]; return !a ? '?' : a.block ? (a.target != null ? 'BLOCK' : 'PROTECT') : a.pts ? 'DRAWN' : a.name.toUpperCase(); };
   const runner = i => st.asg[i] && !st.asg[i].block;
+  const KEEP = ['dive', 'sweepL', 'sweepR'], qbRun = () => st.keep == null ? null : [off()[0]].concat(st.keep.pts || B.presetRoute(KEEP[st.keep], off()[0], los, false).pts);
+  const farCarrier = () => { const q = off()[0], pts = routePts(st.ballTo) || []; return !pts.some(p => Math.hypot(p.x - q.x, p.y - q.y) < 3); };      // stand-in for the game's handoff check
   // what the one big button says: the next step, and "Lock in" only when the play is ready (as in the game now)
   const next = () => { const open = [1, 2, 3].filter(i => !st.asg[i]);
     if (st.step === 'form') return { label: 'Lock formation', go: () => { st.step = 'routes'; } };
@@ -30,6 +33,8 @@
     if (open.length) return { label: 'Next player', go: () => { st.step = 'routes'; st.sel = open[0]; } };
     if (st.pt === 'pass' && !st.reads.length) return { label: 'Pick 1st read', need: true };
     if (st.pt === 'handoff' && !runner(st.ballTo)) return { label: 'Pick ball carrier', need: true };
+    if (st.pt === 'handoff' && farCarrier()) return { label: 'Fix the handoff', need: true, warn: `Too far for a handoff! Move ${oR[st.ballTo].num}'s route closer to the QB.` };
+    if (st.pt === 'keep' && st.keep == null) return { label: 'Draw QB run', need: true };
     return { label: 'Lock in', lock: true }; };
   const thumb = f => { const c = mkCanvas(56, 24), x = c.getContext('2d'); R(x, 0, 0, 56, 24, PAL.g2); R(x, 0, 0, 56, 12, PAL.g1); pline(x, 0, 5, 55, 5, PAL.blue, 3, 2); for (const p of f.pts) { const px = Math.round(p.x / 26 * 50) + 1, py = Math.round(6 + (los - p.y) * 3.4); R(x, px - 1, py - 1, 5, 5, PAL.k); R(x, px, py, 3, 3, oT.color); } return c.toDataURL(); };
   function ui() {
@@ -42,27 +47,29 @@
     else rows = lrow('Play', ['pass', 'handoff', 'keep'].map(k => btn('pt', k, { v: k, on: st.pt === k })).join(''))
       + (st.pt === 'pass' ? lrow('Reads', [0, 1, 2].map(k => `<span class="slot ${st.reads[k] ? 'set' : ''}">${T(st.reads[k] ? String(oR[st.reads[k]].num) : String(k + 1), st.reads[k] ? PAL.k : PAL.dim)}</span>${T('>', PAL.dim)}`).join('') + `<span class="slot run">${T('RUN', PAL.glow, 1)}</span>` + `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`, 'reads')
         : st.pt === 'handoff' ? lrow('Ball to', [1, 2, 3].map(i => btn('ballTo', String(oR[i].num), { v: i, on: st.ballTo === i, dis: !runner(i) })).join('') + `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`)
-        : lrow('QB run', ['Dive', '<Sweep', 'Sweep>'].map((l, i) => btn('keep', l, { v: i, on: st.keep === i, sc: NARROW ? 1 : 2 })).join('') + `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`));
+        : lrow('QB run', btn('keepDrawn', 'Drawn', { on: !!(st.keep && st.keep.pts), sc: 1 }) + ['Dive', '<Sweep', 'Sweep>'].map((l, i) => btn('keep', l, { v: i, on: st.keep === i, sc: 1 })).join('') + `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`));
+    $('warn').innerHTML = st.warn ? T(st.warn.t, PAL.w) : ''; $('warn').style.display = st.warn ? 'block' : 'none'; $('warn').style.bottom = $('bar').offsetHeight + 6 + 'px';
     $('bar').innerHTML = (st.pv && st.step !== 'form' ? `<div class="row timing">${T('0.0S', PAL.dim, 1)}<input type="range" min="0" max="4" step="0.1" value="0">${T('4.0S', PAL.dim, 1)}</div>` : '')
-      + `<div class="row steps">${pill('form', NARROW ? 'Form' : 'Formation')}${pill('routes', 'Routes')}${pill('qb', 'QB')}</div>` + rows
-      + `<div class="row act">${st.step === 'form' ? '' : `<button data-a="undo" class="sq"${st.undo.length ? '' : ' disabled'}>${T('<', st.undo.length ? PAL.w : '#7a6a50')}</button><button data-a="clear" class="sq">${T('Clear', PAL.w, 1)}</button>${btn('pv', 'Preview', { on: st.pv, cls: 'pvb' })}`}`
+      + `<div class="row steps">${pill('form', NARROW ? 'Form' : 'Formation')}<span class="chev">${T('>', PAL.dim)}</span>${pill('routes', 'Routes')}<span class="chev">${T('>', PAL.dim)}</span>${pill('qb', 'QB')}</div>` + rows
+      + `<div class="row act">${st.step === 'form' ? '' : `<button data-a="undo" class="sq"${st.undo.length ? '' : ' disabled'}>${undoIcon(st.undo.length ? PAL.w : '#7a6a50')}</button><button data-a="clear" class="sq">${T('Clear', PAL.w, 1)}</button>${btn('pv', 'Preview', { on: st.pv, cls: 'pvb' })}`}`
       + `<button data-a="next" class="nx ${n.need ? 'need' : 'go'} ${n.lock ? 'pulse' : ''}"${n.dis ? ' disabled' : ''}>${T(n.label, n.need ? PAL.glow : PAL.k)}</button></div>`;
   }
   stage.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-    if (a === 'undo') { const s = st.undo.pop(); if (s) [st.asg, st.reads, st.saved, st.pt, st.ballTo] = JSON.parse(s); return ui(); }
+    if (a === 'undo') { const s = st.undo.pop(); if (s) [st.asg, st.reads, st.saved, st.pt, st.ballTo, st.keep] = JSON.parse(s); return ui(); }
     if (a !== 'step' && a !== 'sel' && a !== 'pv' && a !== 'next') snap();
     if (a === 'step') { st.step = v; st.blockPick = false; }
     if (a === 'form') { st.fi = +v; st.asg = {}; st.reads = []; st.saved = -1; }
     if (a === 'sel') { st.sel = +v; st.blockPick = false; }
     if (a === 'route') { const c = st.asg[st.sel], on = !!c && (v === 'drawn' ? !!c.pts : v === 'block' ? !!c.block : c.name === v); st.blockPick = false; st.saved = -1;
-      if (on) delete st.asg[st.sel];      // tap the selected route again: cleared
+      if (on && c.name && !c.flip) c.flip = true;      // tap the selected route again: flipped, as in the game now
+      else if (on) delete st.asg[st.sel];      // and once more: cleared
       else if (v === 'block') { st.asg[st.sel] = { block: true, target: null }; st.blockPick = true; } else if (v === 'drawn') { delete st.asg[st.sel]; st.hint = performance.now(); } else st.asg[st.sel] = { name: v };
       st.reads = st.reads.filter(runner); }
     if (a === 'saved') { if (st.saved === +v) { st.saved = -1; st.asg = {}; st.reads = []; st.sel = 1; }      // tap the selected one again: cleared
       else { st.saved = +v; st.asg = {}; SAVED[+v].forEach((r, k) => { st.asg[k + 1] = { name: r }; }); st.reads = []; } }
     if (a === 'clear') { st.asg = {}; st.reads = []; st.saved = -1; st.sel = 1; st.ballTo = 0; }
-    if (a === 'pt') st.pt = v; if (a === 'after') st.after = st.after === 'yards' ? 'clock' : 'yards'; if (a === 'ballTo') st.ballTo = +v; if (a === 'keep') st.keep = +v; if (a === 'pv') st.pv = !st.pv;
-    if (a === 'next') { const n = next(); st.blockPick = false; if (n.go) n.go(); else if (n.lock) st.flash = performance.now(); else if (n.need) st.needAt = performance.now(); }
+    if (a === 'pt') st.pt = v; if (a === 'after') st.after = st.after === 'yards' ? 'clock' : 'yards'; if (a === 'ballTo') st.ballTo = +v; if (a === 'keep') st.keep = st.keep === +v ? null : +v; if (a === 'keepDrawn') { st.keep = null; st.hint = performance.now(); } if (a === 'pv') st.pv = !st.pv;
+    if (a === 'next') { const n = next(); st.blockPick = false; if (n.go) n.go(); else if (n.lock) st.flash = performance.now(); else if (n.need) st.needAt = performance.now(); st.warn = n.warn ? { t: n.warn, at: performance.now() } : null; } else st.warn = null;
     ui(); });
   // ---------- field ----------
   // The game draws the yard at half the screen's CSS size and lets the browser double it. Zoomed out, it draws full-size off screen and shrinks that into the half-size canvas with smoothing: that is the blur.
@@ -80,11 +87,13 @@
   cv.addEventListener('pointerdown', e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); const [px, py] = P(e), i = nearest(off(), px, py, 20), d = nearest(def, px, py, 20);
     if (st.step === 'form') return;
     if (st.blockPick && d >= 0) { snap(); st.asg[st.sel] = { block: true, target: d }; st.blockPick = false; return ui(); }
+    if (st.step === 'qb' && st.pt === 'keep' && i === 0) { drag = { i: 0, pts: [], moved: false, x: px, y: py }; return; }
     if (st.step === 'qb') { if (i > 0 && runner(i)) { snap(); if (st.pt === 'pass') { const k = st.reads.indexOf(i); if (k >= 0) st.reads.splice(k, 1); else if (st.reads.length < 3) st.reads.push(i); } else if (st.pt === 'handoff') st.ballTo = i; ui(); } return; }
     if (i > 0) { st.sel = i; st.blockPick = false; drag = { i, pts: [], moved: false, x: px, y: py }; ui(); } });
   cv.addEventListener('pointermove', e => { if (!drag) return; const [px, py] = P(e); drag.px = px; drag.py = py; if (!drag.moved && Math.hypot(px - drag.x, py - drag.y) > 5) drag.moved = true;
     if (drag.moved) { const q = { x: Math.max(0.8, Math.min(25.2, FX(px))), y: FY(py) }, l = drag.pts[drag.pts.length - 1] || off()[drag.i]; if (Math.hypot(q.x - l.x, q.y - l.y) > 0.6) drag.pts.push(q); } });
-  const up = () => { if (drag && drag.moved && drag.pts.length) { snap(); st.saved = -1; st.asg[drag.i] = { pts: drag.pts.filter((_, k) => k % 3 === 2 || k === drag.pts.length - 1) }; } drag = null; ui(); };
+  const up = () => { if (drag && drag.moved && drag.pts.length && drag.i === 0) { snap(); st.keep = { pts: drag.pts.filter((_, k) => k % 3 === 2 || k === drag.pts.length - 1) }; }
+    else if (drag && drag.moved && drag.pts.length) { snap(); st.saved = -1; st.asg[drag.i] = { pts: drag.pts.filter((_, k) => k % 3 === 2 || k === drag.pts.length - 1) }; } drag = null; ui(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   const poly = (pts, col, w, dash) => { for (let i = 1; i < pts.length; i++) { pline(c, X(pts[i - 1].x), Y(pts[i - 1].y) + 1, X(pts[i].x), Y(pts[i].y) + 1, PAL.k, dash ? 3 : 0, dash ? 2 : 0, w); pline(c, X(pts[i - 1].x), Y(pts[i - 1].y), X(pts[i].x), Y(pts[i].y), col, dash ? 3 : 0, dash ? 2 : 0, w); } const a = pts[pts.length - 2], b = pts[pts.length - 1]; if (a) { const an = Math.atan2(Y(b.y) - Y(a.y), X(b.x) - X(a.x)); for (const d of [-0.55, 0.55]) pline(c, X(b.x), Y(b.y), X(b.x) - Math.cos(an + d) * 5, Y(b.y) - Math.sin(an + d) * 5, col, 0, 0, 2); } };
   function frame(now) {
@@ -106,6 +115,7 @@
     const needQB = st.needAt && now - st.needAt < 1500 && Math.floor(now / 200) % 2;
     O.slice().sort((a, b) => b.y - a.y).forEach(q => { const i = O.indexOf(q), r = st.reads.indexOf(i); draw(q, oR[i], oT, false, { qb: i === 0, sel: (st.step === 'routes' && st.sel === i) || (needQB && i > 0 && runner(i)), dim: st.step === 'routes' && i !== st.sel && !drag, tag: st.step === 'qb' && st.pt === 'pass' && r >= 0 ? String(r + 1) : st.step === 'qb' && st.pt === 'handoff' && st.ballTo === i ? '*' : null, need: st.step === 'routes' && i > 0 && !st.asg[i] }); });
     if (st.step !== 'form') for (const i of [1, 2, 3]) { const pts = routePts(i), a = st.asg[i]; if (pts) poly(pts, st.sel === i && st.step === 'routes' ? PAL.glow : PAL.w, 2, !(st.sel === i)); else if (a && a.block) { const t = a.target != null ? def[a.target] : O[0]; poly([O[i], t], PAL.w, 1, a.target == null); } }
+    if (st.step === 'qb' && st.pt === 'keep') { const r = qbRun(); if (r) poly(r, PAL.glow, 2); else if (!drag) { const q = O[0], k = Math.floor(now / 210) % 4; poly([{ x: q.x, y: q.y + 1.4 }, { x: q.x, y: q.y + 2.8 + k * 1.1 }], PAL.glow, 2); } }
     if (drag && drag.moved && drag.pts.length) poly([O[drag.i]].concat(drag.pts), PAL.glow, 2);
     if (st.step === 'routes' && !st.asg[st.sel] && !drag) { const q = O[st.sel], k = Math.floor(now / 210) % 4; poly([{ x: q.x, y: q.y + 1.4 }, { x: q.x, y: q.y + 2.8 + k * 1.1 }], PAL.glow, 2); }      // drag from here
     if (st.flash && now - st.flash < 500) { c.globalAlpha = 0.5; R(c, 0, 0, sw, sh, PAL.glow); c.globalAlpha = 1; }
@@ -115,6 +125,7 @@
     ptext(mc, `${SHARP ? 'SHARP' : 'BLURRY'} ${Math.round(cam.z * 100)}%`, 3, 26, PAL.w, 1, { outline: PAL.k });
     requestAnimationFrame(frame);
   }
+  new ResizeObserver(() => { $('warn').style.bottom = $('bar').offsetHeight + 6 + 'px'; }).observe($('bar'));
   window.MOCK = { st, cam, free, CH, ui };
   ui(); requestAnimationFrame(frame);
 })().catch(e => { document.title = 'Error: ' + e.message; console.error(e); });
