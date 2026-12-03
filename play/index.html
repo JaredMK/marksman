@@ -2339,7 +2339,8 @@ function drawStage(now) {
   D.at = now; D.k = k; D.colW = colW; D.order = order; D.later = later; D.top = top;
   c.drawImage(stageBg(W, H), 0, 0);
   // on the wall: which round this is. In the doorway to the hall: the relatives waiting for the later rounds (tap it to see them all lined up; tap again to send them back)
-  { const dx = W - 36, bx = Math.round((50 + dx) / 2) - 37; R(c, bx, 13, 74, 13, K); R(c, bx + 1, 14, 72, 11, PAL.cream); ptext(c, `ROUND ${rnd} OF ${CONFIG.draft.rounds}`, bx + 37, 16, K, 1, { align: 'center' }); R(c, bx + 6, 9, 1, 4, K); R(c, bx + 67, 9, 1, 4, K);
+  { const dx = W - 36, room = dx - 4 - 50, label = room >= 76 ? `ROUND ${rnd} OF ${CONFIG.draft.rounds}` : `ROUND ${rnd}/${CONFIG.draft.rounds}`, bw = tw(label) + 4, bx = Math.round((50 + dx - 4) / 2 - bw / 2);      // (a narrow phone gets the short form)
+    R(c, bx, 13, bw, 13, K); R(c, bx + 1, 14, bw - 2, 11, PAL.cream); ptext(c, label, bx + (bw >> 1), 16, K, 1, { align: 'center' }); R(c, bx + 6, 9, 1, 4, K); R(c, bx + bw - 7, 9, 1, 4, K);
     R(c, dx - 3, 9, 32, 51, K); R(c, dx - 2, 10, 30, 50, PAL.wood2); R(c, dx, 12, 26, 48, wait.length ? (ui.tRem ? '#f8cc84' : '#3a2414') : PAL.wood);
     if (wait.length) { c.save(); c.beginPath(); c.rect(dx, 12, 26, 48); c.clip(); if (!ui.tRem) R(c, dx, 12, 26, 30, '#4e3420');
       wait.slice(0, 3).forEach((id, i) => { const bob = Math.floor(now / 500 + i * 0.7) % 3 === 0 ? 1 : 0; c.drawImage(sprite(PLAYER[id], NEUTRAL, true, false, 0), dx - 3 + i * 9, 31 + (i % 2) * 3 - bob); }); c.restore(); }
@@ -3292,7 +3293,7 @@ for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, (
 document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('#app')) e.preventDefault(); });      // a long press is ours
 document.addEventListener('input', e => { if (e.target.id === 'tname') { ui.tName = e.target.value; const el = $('tnameShow'); if (el) el.innerHTML = nameShow(); } });
 document.addEventListener('click', e => {
-  if (performance.now() - (ui.holdAt || 0) < 600) return;      // the finger coming up after a hold opened a card
+  if (ui.holdAt && performance.now() - ui.holdAt < 600) return;      // the finger coming up after a hold opened a card
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const a = b.dataset.a, v = b.dataset.v;
   if (a !== 'lock' && a !== 'lockForm') SFX.play('tap');
