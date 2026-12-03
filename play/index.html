@@ -3086,6 +3086,7 @@ const actions = {
   },
   saveNew() { SAVE.clear(SAVE.K.game); ui.save = null; },
   slowmo() { SET.slowmo = !SET.slowmo; saveSet(); },
+  live() { SET.live = !liveOn(); saveSet(); },      // (a player's choice stays; "Reset saved data" doesn't clear it)
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
   compact() { if (performance.now() - (ui.pullAt || 0) < 150) return; SET.compact = !SET.compact; saveSet(); },      // the drawer pull: tap it, or drag it down (smaller) or up (bigger)
   brkAsk() { if (brkNow()) ui.paused = 'brk'; },
@@ -3566,7 +3567,8 @@ function tlSet(e) {
 const canHold = () => ui.phase === 'planOff' && ui.step === 'qb' && ui.offPlan.playType === 'pass' && !ui.offPlan.live;
 // live throw (admin rule, the game's own rules): a person on offense, a pass. Not online, not the tutorial
 const liveRule = k => { const S = game.cfg && game.cfg.settings; return S && S[k] != null ? S[k] : RULES.SPEC[k][2]; };
-const liveFor = p => !!p && p.playType === 'pass' && !!liveRule('liveThrow') && !ui.tut && (game.mode === 'pvp' || (game.mode === 'cpu' && game.offense !== game.cpu.side));
+const liveOn = () => SET.live != null ? !!SET.live : !!liveRule('liveThrow');      // the player's choice; until they make one, the admin's switch is the default
+const liveFor = p => !!p && p.playType === 'pass' && liveOn() && !ui.tut && (game.mode === 'pvp' || (game.mode === 'cpu' && game.offense !== game.cpu.side));
 const liveSync = () => { const p = ui.offPlan; if (!p) return; if (liveFor(p)) p.live = { cmd: null }; else delete p.live; };
 const liveActive = () => ui.phase === 'play' && !ui.paused && !!ui.run && !!ui.run.live && !!ui.offPlan && !!ui.offPlan.live && !ui.offPlan.live.cmd && !!ui.pb && ui.pb.t < ui.run.dur - 1e-6;
 function liveTap(to) {               // the player chose: the play is simulated again from the snap with the command at the next step (identical up to now), and playback carries on
@@ -3786,7 +3788,7 @@ function updateUI() {
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
   if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
     setHTML(cvr, st ? big(st.name) + par(`${f} ${sd === 'off' ? 'offense' : 'defense'}`, PAL.dim) + btn('pbRename', 'Rename') + btn('pbStar', st.star ? 'Unstar' : 'Star (keeps it first)') + btn('pbDel', ui.pbArm === ui.pbMenu ? 'Sure? Tap to delete' : 'Delete', { cls: ui.pbArm === ui.pbMenu ? 'warn' : '' }) + btn('pbX', 'Done', { cls: 'go' }) : btn('pbX', 'Done', { cls: 'go' })); }
-  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
+  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('live', `Live throw: ${liveOn() ? 'on' : 'off'}`, { on: liveOn() }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
   else if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
   else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));
