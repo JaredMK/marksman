@@ -14,8 +14,11 @@ img.px{image-rendering:pixelated;image-rendering:crisp-edges;display:inline-bloc
 #hud .tm{display:flex;align-items:center;flex:none}
 #hud img.px{margin:2px 3px}
 #mid{flex:1;text-align:center}
-.brkb{flex:none;display:inline-flex;align-items:center;min-height:22px;margin:0 0 2px 6px;padding:0 2px;vertical-align:middle;box-shadow:1px 1px 0 #000}
-.brkb img.px{margin:0 2px}
+#brk{flex:none;display:flex}
+@media (max-width:360px){#hud img.px{zoom:.8}#hud{gap:2px;padding:4px 3px}.brkb{width:32px}}
+#brk:empty{display:none}
+.brkb{flex:none;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;min-height:34px;width:38px;padding:0;box-shadow:2px 2px 0 #000}
+.brkb img.px{margin:0}
 .clk{display:inline-block;margin-left:8px;white-space:nowrap}
 #pauseBtn{flex:none;width:38px;min-height:34px;padding:0}
 #main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
@@ -284,7 +287,7 @@ button img.px{margin:2px 4px}
 <div id="app">
   <div id="hud">
     <div class="tm" id="t0"></div><div id="mid"></div><div class="tm" id="t1"></div>
-    <button id="pauseBtn" data-a="pause" aria-label="Pause"></button>
+    <span id="brk"></span><button id="pauseBtn" data-a="pause" aria-label="Pause"></button>
   </div>
   <div id="main">
     <div id="stage"><canvas id="cv"></canvas><div id="warn" data-a="warnX"></div>
@@ -3418,13 +3421,13 @@ const canEdit = pi => ui.phase !== 'planOff' || (ui.step === 'qb' ? pi === 0 : p
 function playerAt(p) {
   const ph = ui.phase, sets = ph === 'formOff' ? [[ui.offForms[ui.offPick].pts, offId(), 'off']] : ph === 'formDef' ? [[ui.defForms[ui.defPick].pts, defId(), 'def']]
     : ph === 'planOff' || ph === 'planDef' ? [[ui.offPlan.players, offId(), 'off'], [ui.defPlan.players, defId(), 'def']] : [];
-  for (const [pts, id, role] of sets) { const i = nearest(pts, p, CONFIG.ui.hit); if (i >= 0) { const pl = teamPlayers(id, role)[i]; return pl && PLAYER[pl.id] ? { id: pl.id, ti: +id.slice(1) } : null; } }
+  for (const [pts, id, role] of sets) { const i = nearestP(pts, p, CONFIG.ui.hit); if (i >= 0) { const pl = teamPlayers(id, role)[i]; return pl && PLAYER[pl.id] ? { id: pl.id, ti: +id.slice(1) } : null; } }
   return null;
 }
 // which of your own players (never the quarterback on offense) is within r of p while you pick the formation; -1 when it isn't your lineup on screen
 function swapAt(p, not, r = CONFIG.ui.hit) {
   const off = ui.phase === 'formOff', id = off ? offId() : defId(); if (id !== game.teams[0] || !game.order || !game.order[id]) return -1;
-  let b = -1, bd = r; (off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).pts.forEach((q, i) => { if (i === not || (off && i === 0)) return; const d = dist(q, p); if (d < bd) { bd = d; b = i; } }); return b;
+  let b = -1, bd = r; (off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).pts.forEach((q, i) => { if (i === not || (off && i === 0)) return; const d = Math.min(dist(q, p), dist(q, bodyAt(p))); if (d < bd) { bd = d; b = i; } }); return b;
 }
 function hitHandle(plan, p) {
   const H = CONFIG.ui.handle, order = plan.players.map((_, i) => i).filter(canEdit).sort((a, b) => (b === ui.sel) - (a === ui.sel));
@@ -3456,12 +3459,12 @@ cv.addEventListener('pointerdown', e => {
   if (touches.size > 2) return;
   const g = { id: e.pointerId, sx: e.offsetX, sy: e.offsetY, moved: false, undo: false, pts: [], kind: 'pan', cam: Object.assign({}, ui.cam) };
   ui.ptr = g; ui.clearArm = false; ui.miss = null; ui.demo = false;
-  if (game.tour) { const q = bodyAt(toField(e.offsetX, e.offsetY)), hit = playerAt(q); if (hit) holdStart(e, hit, () => { if (ui.ptr === g) ui.ptr = null; });      // Turkey Bowl: hold a player for his card
+  if (game.tour) { const q = toField(e.offsetX, e.offsetY), hit = playerAt(q); if (hit) holdStart(e, hit, () => { if (ui.ptr === g) ui.ptr = null; });      // Turkey Bowl: hold a player for his card
     if (ui.phase === 'formOff' || ui.phase === 'formDef') { const i = swapAt(q, -1); if (i >= 0) { g.kind = 'swap'; g.pi = i; g.at = null; ui.swapHint = null; } } }      // ...or drag him onto a teammate to swap spots
   if (ui.phase !== 'planOff' && ui.phase !== 'planDef') return;
   const p = g.p0 = toField(e.offsetX, e.offsetY), off = ui.phase === 'planOff', plan = curPlan();
-  const pb = bodyAt(p); g.own = nearest(plan.players, pb, CONFIG.ui.hit);
-  g.opp = nearest((off ? ui.defPlan : ui.offPlan).players, pb, CONFIG.ui.hit);
+  g.own = nearestP(plan.players, p, CONFIG.ui.hit);
+  g.opp = nearestP((off ? ui.defPlan : ui.offPlan).players, p, CONFIG.ui.hit);
   const h = hitHandle(plan, p);
   if (h) Object.assign(g, h);
   else if (g.own >= 0) { g.kind = null; if (canEdit(g.own)) { g.kind = 'draw'; g.pi = g.own; } }
@@ -3632,7 +3635,7 @@ function capHTML() {
 function drawMid() {
   if (!game.teams) return;
   const ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
-  let h = T(`${ordinal(game.down)} & ${goal ? 'goal' : ltg - game.los}`, { c: PAL.glow }) + '%BRK%<br>' + T(timed() ? `On ${game.los}` : `Ball on ${game.los}`, { c: PAL.dim });      // timed: the clock shares the second line
+  let bk = '', h = T(`${ordinal(game.down)} & ${goal ? 'goal' : ltg - game.los}`, { c: PAL.glow }) + '%BRK%<br>' + T(timed() ? `On ${game.los}` : `Ball on ${game.los}`, { c: PAL.dim });      // timed: the clock shares the second line
   if (timed()) {
     const now = performance.now(), live = ui.phase === 'play' && ui.run && ui.pb, snap = huddle(true), tgt = live ? Math.max(0, snap - Math.min(ui.pb.t, ui.run.dur)) : snap;
     if (ui.clk == null || live || tgt > ui.clk) ui.clk = tgt;      // a play in progress, a new game, or time handed back by a bathroom break
@@ -3641,10 +3644,10 @@ function drawMid() {
     const moving = live || ui.clk > tgt + 1e-6, stopped = !moving && !game.pend && game.winner == null && game.clock > 0;
     if (stopped && !ui.clkStopped) ui.clkStopAt = now; ui.clkStopped = stopped;
     const flash = stopped && now - ui.clkStopAt < CONFIG.ui.stopFlashMs && Math.floor((now - ui.clkStopAt) / 250) % 2 === 1;
-    const bs = brkSide(); if (bs != null && !ui.tut) h = h.replace('%BRK%', `<button class="brkb" data-a="brkAsk"${brkNow() ? '' : ' disabled'}>${I('loo', { c: game.breaks[bs] > 0 ? PAL.w : '#5a4a3a' })}${T(String(game.breaks[bs] | 0), { c: game.breaks[bs] > 0 ? PAL.w : '#5a4a3a' })}</button>`);
+    const bs = brkSide(); if (bs != null && !ui.tut) bk = (`<button class="brkb" data-a="brkAsk"${brkNow() ? '' : ' disabled'}>${I('loo', { c: game.breaks[bs] > 0 ? PAL.w : '#5a4a3a' })}${T(String(game.breaks[bs] | 0), { c: game.breaks[bs] > 0 ? PAL.w : '#5a4a3a' })}</button>`);      // the bathroom break, in its own slot by the clock (left of pause)
     h += `<span class="clk">` + (game.sudden ? T('Sudden death', { c: '#ff9a8a' }) : (stopped ? T('||', { c: flash ? PAL.w : '#ff7a6a' }) : '') + T(clockLabel(ui.clk), { c: stopped ? (flash ? PAL.w : '#ff7a6a') : moving ? '#9fe0a0' : PAL.w })) + '</span>';
   }
-  setHTML($('mid'), h.replace('%BRK%', ''));
+  setHTML($('mid'), h.replace('%BRK%', '')); setHTML($('brk'), bk);
 }
 function updateUI() {
   const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
@@ -4007,6 +4010,7 @@ function brackets(X, Y, col, g = 0) { for (const [sx, sy] of [[-1, -1], [1, -1],
 function slotBadge(X, Y, n, L, ring) { circ(ctx, X, Y, 6, ring || PAL.k); circ(ctx, X, Y, 5, L.sw); ptext(ctx, String(n), X - 2, Y - 3, L.num); }
 const FOOT = 11;      // a player sprite's feet are this many pixels below its middle: the sim's point is where he stands, so the sprite is drawn this much higher
 const bodyAt = p => ({ x: p.x, y: p.y - 13 / view.s });      // a tap on a player's body, as the point he stands on (for picking players)
+const nearestP = (list, p, r) => { const q = bodyAt(p); let b = -1, bd = r; list.forEach((o, i) => { const d = Math.min(dist(o, p), dist(o, q)); if (d < bd) { bd = d; b = i; } }); return b; };      // a player under the finger: his body or where he stands
 function drawP(pl, team, x, y, o = {}) {      // o: face, step, pose, flip, rot (lying down), lift, dx/dy (pixels), ghost, stun, dim, sel, need, ball, slot (read number badge), slotRing, tgt (blinking: tap me), arm (drag from here)
   const X = fx(x) + (o.dx || 0), Y = fy(y) - FOOT + (o.dy || 0), img = sprite(pl, team, o.face, o.step, o.pose, o.flip);
   if (!o.ghost) shadowOf(ctx, X + 2, Y + 10, o.rot ? 8 : 14);
