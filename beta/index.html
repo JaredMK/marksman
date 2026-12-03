@@ -3259,7 +3259,7 @@ const actions = {
     if (v === 0) {                  // man: nearest attacker nobody else is on
       const taken = new Set(p.players.filter(q => q !== d && q.assign && q.assign.type === 'man').map(q => q.assign.target));
       let best = -1, bd = 1e9; ui.offPlan.players.forEach((o, i) => { if (!i) return; const dd = dist(o, d) + (taken.has(i) ? 100 : 0); if (dd < bd) { bd = dd; best = i; } });
-      d.assign = { type: 'man', target: best };
+      d.assign = { type: 'man', target: best }; ui.manPick = ui.sel;
     } else if (v === 1) d.assign = { type: 'zone', x: d.x, y: d.y, r: CONFIG.zone.def };
     else d.assign = { type: 'blitz', pts: [], smooth: true };
     advanceSel(p.players, 0, was);
@@ -3545,7 +3545,7 @@ function pointerEnd(e) {
     } else if (g.own >= 0) { if (off && g.own === 0) setStep('qb'); else { ui.sel = g.own; ui.arm = false; ui.blockPick = -1; } SFX.play('tap'); }
     else if (g.opp >= 0) {                                    // offense: block that defender. Defense: cover that attacker
       const pl = plan.players[ui.sel], was = pl.assign, wasDone = off && routesDone(plan);
-      pushUndo(); pl.assign = off ? { type: 'block', target: g.opp } : { type: 'man', target: g.opp }; ui.blockPick = -1; SFX.play('tap');
+      pushUndo(); pl.assign = off ? { type: 'block', target: g.opp } : { type: 'man', target: g.opp }; ui.blockPick = -1; ui.manPick = -1; SFX.play('tap');
       if (off) jobSet(wasDone, false); else advanceSel(plan.players, 0, was);
     }
   }
@@ -4293,7 +4293,7 @@ function draw(now) {
       over(); if (pt === 'pass') p.reads.forEach((i, r) => { const q = p.players[i]; slotBadge(fx(q.x), fy(q.y) - FOOT - 24, r + 1, oR[i].look, r === 0 && bad1 ? PAL.red : null); });      // the read numbers again, over the routes
       const s = p.players[ui.sel].assign; if (edit && s && s.type === 'route') s.pts.forEach((q, k) => handle(q, k === s.pts.length - 1));
     } else {
-      const sa = ui.defPlan.players[ui.sel].assign, pick = edit && (!sa || sa.type === 'man');
+      const sa = ui.defPlan.players[ui.sel].assign, pick = edit && !!sa && sa.type === 'man' && ui.manPick === ui.sel;      // targets blink only after Man was chosen for this defender, until one is tapped
       drawTeam(still(ui.offPlan.players, i => ({ ball: i === 0, tgt: pick && !(sa && sa.target === i) })), oR, oT, {});
       drawTeam(still(ui.defPlan.players, i => ({ sel: edit && ui.sel === i, dim: edit && ui.sel !== i, need: edit && !ui.defPlan.players[i].assign, bad: edit && !!ui.miss && ui.miss.hi.includes(i) })), dR, dT, { face: true });
       if (edit) drawDefPlan(ui.defPlan, true, 1, dT.color);      // over the players
