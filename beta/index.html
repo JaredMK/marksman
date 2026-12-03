@@ -4026,7 +4026,7 @@ function autoCam(ph) {
   const fit = (lo, hi, top) => { hi = Math.min(hi, FIELD_TOP()); if (vh >= hi - lo) return { x, y: Math.min(y, lo + vh / 2), z: 1 }; const z = snapZ(Math.max(C.planZoomMin, vh / (hi - lo))), half = vh / z / 2; return { x, y: z > vh / (hi - lo) ? (top ? hi - half : lo + half) : (lo + hi) / 2, z }; };
   if ((ph === 'planOff' || ph === 'planDef') && ui.offPlan && ui.defPlan) {
     const O = ui.offPlan.players, D = ui.defPlan.players, g = ui.ptr; let hi = Math.max(ui.los + C.planAhead, ...D.map(q => q.y + C.planOver));
-    if (ph === 'planOff') for (const q of O) { if (q.assign && q.assign.type === 'route') for (const pt of q.assign.pts) hi = Math.max(hi, pt.y + C.planOver); }
+    if (ph === 'planOff') for (const q of O) { const a = q.assign; if (a && a.type === 'route') a.pts.forEach((pt, k) => { const pv = k ? a.pts[k - 1] : q; if (a.preset && a.preset !== 'custom' && k === a.pts.length - 1 && pt.y > pv.y && Math.abs(pt.x - pv.x) < (pt.y - pv.y)) return; hi = Math.max(hi, pt.y + C.planOver); }); }      // a preset's final straight run (a go, the end of a post) is not framed: it is drawn to the screen edge. Its breaks and hand-drawn routes are
     else for (const q of D) { const a = q.assign; if (a && a.type === 'zone') hi = Math.max(hi, a.y + a.r + 1); }
     const drag = !!(g && g.moved && g.cy != null && (g.kind === 'draw' || g.kind === 'handle' || g.kind === 'zoneMove' || g.kind === 'newZone')); if (drag) hi = Math.max(hi, g.cy + C.planOver);
     return fit(Math.min(...O.map(q => q.y)) - C.planBelow, hi, drag);
@@ -4057,11 +4057,12 @@ function frameAt(run, t) {           // interpolate between fixed-step frames; e
 const P2 = p => [fx(p.x), fy(p.y)];
 function arrowHead(a, b, col) { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); for (const d of [-0.55, 0.55]) pline(ctx, b[0], b[1], b[0] - Math.cos(ang + d) * 5, b[1] - Math.sin(ang + d) * 5, col, 0, 0, 2); }
 function drawLine(pts, col, o = {}) {            // field-space polyline with a dark drop shadow; o: dash, w, alpha, arrow, bar
-  if (pts.length < 2) return; const px = pts.map(P2), w = o.w || 2;
+  if (pts.length < 2) return; let px = pts.map(P2), w = o.w || 2, cut = false;
+  if (o.clipTop && px.some(q => q[1] < 3)) { const out = [px[0]]; for (let i = 1; i < px.length; i++) { const a = px[i - 1], b = px[i]; if (b[1] >= 3) { out.push(b); continue; } if (a[1] >= 3) out.push([a[0] + (b[0] - a[0]) * (a[1] - 3) / (a[1] - b[1]), 3]); cut = true; break; } if (out.length > 1) px = out; }      // runs off the top of the screen: stop at the edge, arrowhead and all
   ctx.globalAlpha = o.alpha == null ? 1 : o.alpha;
   ppath(ctx, px.map(([x, y]) => [x, y + 1]), PAL.k, o.dash ? o.dash[0] : 0, o.dash ? o.dash[1] : 0, w); ppath(ctx, px, col, o.dash ? o.dash[0] : 0, o.dash ? o.dash[1] : 0, w);
   let a = px[px.length - 2], b = px[px.length - 1]; for (let i = px.length - 2; i > 0 && hyp(b[0] - a[0], b[1] - a[1]) < 3; i--) a = px[i - 1];
-  if (o.arrow) arrowHead(a, b, col);
+  if (o.arrow || cut) arrowHead(a, b, col);
   if (o.bar) { const ang = Math.atan2(b[1] - a[1], b[0] - a[0]); pline(ctx, b[0] - Math.sin(ang) * 5, b[1] + Math.cos(ang) * 5, b[0] + Math.sin(ang) * 5, b[1] - Math.cos(ang) * 5, col, 0, 0, 3); }
   ctx.globalAlpha = 1;
 }
@@ -4101,7 +4102,7 @@ function drawOffPlan(p, edit, alpha) {
   p.players.forEach((pl, i) => {
     const a = pl.assign, sel = edit && ui.sel === i; if (!a) return;
     if (a.type === 'route' && a.pts.length) { const bad = edit && ui.hoBad && p === ui.offPlan && i === p.ballTo;   // the handoff can't happen: show his route in red
-      drawLine(resolveRoute(pl, a), bad ? PAL.red : sel ? PAL.glow : PAL.w, { dash: sel && !bad ? null : [3, 2], arrow: true, alpha, w: edit ? (bad ? 3 : 2) : 1 }); }
+      drawLine(resolveRoute(pl, a), bad ? PAL.red : sel ? PAL.glow : PAL.w, { dash: sel && !bad ? null : [3, 2], arrow: true, clipTop: edit, alpha, w: edit ? (bad ? 3 : 2) : 1 }); }
     else if (a.type === 'block') {
       const col = sel ? PAL.glow : PAL.w, d = a.target != null && ui.defPlan ? ui.defPlan.players[a.target] : null, g = d ? null : p.players[a.protect || 0];
       if (d) { drawLine([pl, d], col, { alpha, w: edit ? 2 : 1 }); const [X, Y] = P2(d);      // Block: a solid line to the defender, ending in an X
