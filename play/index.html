@@ -24,9 +24,6 @@ img.px{image-rendering:pixelated;image-rendering:crisp-edges;display:inline-bloc
 #main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 #stage{flex:1;position:relative;min-height:0;overflow:hidden;background:#000}
 canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;display:block}
-#live{position:absolute;left:0;right:0;bottom:8px;height:58px;z-index:6;pointer-events:none}
-#live button{position:absolute;bottom:0;width:58px;min-height:0;height:58px;pointer-events:auto;padding:0;border-color:var(--w);box-shadow:3px 3px 0 #000}
-#live button img.px{margin:0}
 #warn{position:absolute;display:none;z-index:5;width:190px;padding:5px 4px;background:#2a0d0a;border:2px solid var(--red);box-shadow:2px 2px 0 #000;text-align:left;line-height:1}
 #warn.show{display:block}
 /* view controls: zoom, and Fit field once the view has been moved by hand */
@@ -294,7 +291,7 @@ button img.px{margin:2px 4px}
     <span id="brk"></span><button id="pauseBtn" data-a="pause" aria-label="Pause"></button>
   </div>
   <div id="main">
-    <div id="stage"><canvas id="cv"></canvas><div id="warn" data-a="warnX"></div><div id="live"></div>
+    <div id="stage"><canvas id="cv"></canvas><div id="warn" data-a="warnX"></div>
       <div id="vc"><div class="row"><button data-a="zoom" data-v="-1" aria-label="Zoom out"></button><button data-a="zoom" data-v="1" aria-label="Zoom in"></button></div><button id="vcFit" data-a="fit" aria-label="Fit field"></button></div></div>
     <div id="cap" aria-live="polite"></div>
     <div id="panel">
@@ -420,6 +417,7 @@ const CONFIG = {
              revealMs: 3200,     // the draft order drawn from the hat, start to finish (a tap skips it)
              creditYds: 2,       // tournament recaps name a player only if his stat, put back to 3, costs his side at least this many yards (or turns the result)
              g2Ms: 4800,
+             liveHit: 52,        // live throw: how near a receiver a tap must land, in screen pixels
              holdMs: 450, tossMs: 420,      // choosing the quarterback: the ball's flight
              swapR: 3.2, swapHintMs: 1300, feastMs: 1500, feastTick: 380 },      // swapping spots: how near a dragged player must be dropped (yards), one loop of the first-time hint; turkey legs: munching time, then one pip per tick     // Turkey Bowl: press and hold a player this long for his card       // Grandma's two-minute warning: up to the house, her line, back down    // px either side of the throw marker that still grabs it
   net:     { pingMs: 3000, timeoutMs: 45000, joinMs: 15000, probeMs: 6000 },   // remote play: heartbeat, give-up time, how long to look for a room, how long to check a saved room is still open
@@ -713,7 +711,7 @@ function createSim(off, def, los, opts = {}) {
 function runPlay(off, def, los, opts) {
   const s = createSim(off, def, los, opts);
   while (!s.done) stepSim(s);
-  return { frames: s.frames, events: s.events, result: s.result, dur: s.t, dt: CONFIG.sim.dt, los,
+  return { frames: s.frames, events: s.events, result: s.result, dur: s.t, dt: CONFIG.sim.dt, los, open: s.open,
            offNames: off.players.map(p => p.role), defNames: def ? def.players.map(p => p.role) : [] };
 }
 function endPlay(s, r) { if (s.done) return; s.done = true; r.t = s.t; s.result = r; }
@@ -1100,6 +1098,7 @@ const hands = r => (statOf(r, 'hands') - 50) / 50 * CONFIG.stats.hands;
 // No tap: he holds the ball (a rusher can still get him); at giveUp he throws it away. The command is part of the plan, so the same plans and tap replay exactly
 function liveQB(s) {
   const Q = CONFIG.qb, q = s.qb, c = s.live.cmd;
+  { const o = {}; for (const r of s.reads) o[r.i] = throwWindow(s, r).x; (s.open = s.open || [])[s.step] = o; }      // how open each man looks right now: the rings on the field show it
   if (c && s.step >= c.step) {
     if (c.to === 'run') return tuck(s, false);
     const r = s.off[c.to]; if (r && r.path) { let near = 99; for (const d of s.def) if (d.stun <= 0 && !d.eng) near = Math.min(near, dist(d, q));
@@ -3406,7 +3405,6 @@ document.addEventListener('pointermove', e => { const h = ui.hold; if (h && hyp(
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => holdEnd(), true);
 document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('#app')) e.preventDefault(); });      // a long press is ours
 $('pHandle').addEventListener('pointerdown', e => { const y0 = e.clientY, up = ev => { removeEventListener('pointerup', up); const dy = ev.clientY - y0; if (Math.abs(dy) > 12) { ui.pullAt = performance.now(); SET.compact = dy > 0; saveSet(); updateUI(); } }; addEventListener('pointerup', up); });
-document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('[data-live]'); if (!b) return; e.preventDefault(); const v = b.dataset.live; liveTap(v === 'run' ? 'run' : +v); }, true);      // live throw: act on the press, not the release
 document.addEventListener('input', e => { if (e.target.id === 'tname') { ui.tName = e.target.value; const el = $('tnameShow'); if (el) el.innerHTML = nameShow(); } });
 document.addEventListener('click', e => {
   if (ui.holdAt && performance.now() - ui.holdAt < 600) return;      // the finger coming up after a hold opened a card
@@ -3473,7 +3471,7 @@ const yd = px => px / (view.k * view.z * view.s);             // CSS px -> yards
 function camSet(c) { Object.assign(ui.cam, c); camClamp(ui.cam); ui.camMan = true; }
 function pinchOf() { const [a, b] = [...touches.values()]; return { d: Math.max(20, hyp(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 cv.addEventListener('wheel', e => { if (!canView()) return; e.preventDefault(); if (e.ctrlKey) camSet({ z: ui.cam.z * Math.exp(-e.deltaY * CONFIG.cam.wheel * 4) }); else camSet({ y: ui.cam.y - yd(e.deltaY), x: ui.cam.x + yd(e.deltaX) }); }, { passive: false });
-cv.addEventListener('pointerdown', () => { if (walkDone()) return; if (!skipPlay() && ui.phase === 'result') stopAuto(); });      // during the play a tap skips it; on the result it stops the auto-advance
+cv.addEventListener('pointerdown', e => { if (liveTapAt(e.offsetX, e.offsetY)) return; if (walkDone()) return; if (!skipPlay() && ui.phase === 'result') stopAuto(); });      // during the play a tap skips it; on the result it stops the auto-advance
 $('cap').addEventListener('click', () => { if (g2Done() || walkDone() || skipPlay()) return; if (ui.phase === 'result' && ui.pb && !ui.pb.playing) { stopAuto(); actions.next(); updateUI(); } });      // tap the result banner to go on
 cv.addEventListener('pointerdown', e => {
   if (!canView()) return;
@@ -3575,19 +3573,22 @@ function liveTap(to) {               // the player chose: the play is simulated 
   if (!liveActive()) return; const p = ui.offPlan; p.live.cmd = { step: Math.floor(ui.pb.t / CONFIG.sim.dt) + 1, to };
   ui.run = runPlay(p, ui.defPlan, ui.los, ui.runOpts); ui.run.live = true;
   ui.an = analyze(ui.run); ui.outro = buildOutro(ui.run); ui.lines = commentary(ui.run); ui.credit = credit(ui.run); ui.pb.didHold = true;
-  setHTML($('live'), ''); updateUI();
+  updateUI();
 }
-// the buttons: one under each receiver running a route (his number), and RUN under the quarterback. They slide along with their man, never overlapping or leaving the screen
-function liveButtons() {
-  const el = $('live'); if (!liveActive()) { if (el._h) setHTML(el, ''); return; }
-  const P = ui.offPlan.players, roster = teamPlayers(offId(), 'off'), ids = [0].concat([1, 2, 3].filter(i => hasRoute(P[i])));
-  setHTML(el, ids.map(i => `<button data-live="${i ? i : 'run'}" class="${i ? '' : 'go'}">${i ? T(String(roster[i].num), { s: 3, c: PAL.w }) : T('Run', { s: 2, c: PAL.k })}</button>`).join(''));
-  const f = frameAt(ui.run, ui.pb.t), Wd = $('stage').clientWidth, BW = 58, G = 6, items = ids.map(i => ({ i, x: toScreen({ x: f.o[i][0], y: f.o[i][1] }).x })).sort((a, b) => a.x - b.x);
-  let prev = -1e9; for (const it of items) { it.l = Math.max(it.x - BW / 2, prev + G, 4); prev = it.l + BW; }
-  for (let k = items.length - 1; k >= 0; k--) items[k].l = Math.min(items[k].l, k === items.length - 1 ? Wd - 4 - BW : items[k + 1].l - G - BW);
-  const B = el.children; items.forEach(it => { const b = B[ids.indexOf(it.i)]; if (b) b.style.left = Math.max(4, Math.round(it.l)) + 'px'; });
+// Tap a receiver on the field to throw to him; tap the quarterback to run. Each route runner wears a ring that brightens as he gets open (gold: open)
+const liveOpen = i => { const o = ui.run.open && ui.run.open[Math.floor(ui.pb.t / CONFIG.sim.dt)]; return o && o[i] != null ? clamp((o[i] - 0.1) / 2.2, 0, 1) : 0; };
+function liveRings(f) {
+  if (!liveActive()) return; const P = ui.offPlan.players;
+  const ring = (X, Y, r, col, a) => { ctx.globalAlpha = a; const n = Math.ceil(6.3 * r * 1.4); for (let q = 0; q < n; q++) { const an = q / (r * 1.4), x = Math.round(X + Math.cos(an) * r), y = Math.round(Y + Math.sin(an) * r * 0.9); R(ctx, x, y + 1, 1, 1, PAL.k); R(ctx, x, y, 1, 1, col); } ctx.globalAlpha = 1; };
+  for (const i of [1, 2, 3]) if (hasRoute(P[i])) { const X = fx(f.o[i][0]), Y = fy(f.o[i][1]) - FOOT, o = liveOpen(i); ring(X, Y, 13, o > 0.75 ? PAL.glow : PAL.w, 0.3 + 0.7 * o); if (o > 0.75) ring(X, Y, 14, PAL.glow, 1); }
+  ptext(ctx, 'RUN', fx(f.o[0][0]), fy(f.o[0][1]) + 4, PAL.glow, 1, { align: 'center', outline: PAL.k });
 }
-
+function liveTapAt(px, py) {         // a press on the field, in stage pixels: the nearest route runner within reach, or the quarterback
+  if (!liveActive()) return false; const f = frameAt(ui.run, ui.pb.t), P = ui.offPlan.players, k = view.z * view.k, at = i => { const q = toScreen({ x: f.o[i][0], y: f.o[i][1] }); return Math.hypot(px - q.x, py - (q.y - FOOT * k)); };
+  let best = -1, bd = CONFIG.ui.liveHit; for (const i of [1, 2, 3]) if (hasRoute(P[i])) { const d = at(i); if (d < bd) { bd = d; best = i; } }
+  if (best > 0) liveTap(best); else if (at(0) < CONFIG.ui.liveHit * 0.8) liveTap('run');
+  return true;
+}
 function holdSet(e) {
   const r = tl.getBoundingClientRect(), Q = CONFIG.qb;
   ui.offPlan.hold = Math.round(clamp(clamp((e.clientX - r.left) / r.width, 0, 1) * tlMax(), Q.holdMin, Q.holdMax) * 10) / 10;
@@ -4309,7 +4310,7 @@ function draw(now) {
       drawLine([{ x: f.o[0][0], y: f.o[0][1] }, { x: q.x, y: q.y }], PAL.glow, { dash: [1, 3], w: 1 });
     }
     if (ot >= 0) loose = applyOutro(all, f, O, ot);
-    all.sort((a, b) => (a.z - b.z) || (b.y - a.y)).forEach(q => drawP(q.r, q.t, q.x, q.y, q.o)); plans();
+    all.sort((a, b) => (a.z - b.z) || (b.y - a.y)).forEach(q => drawP(q.r, q.t, q.x, q.y, q.o)); plans(); liveRings(f);
     if (ot < 0) f.o.forEach(o => { if (o[2] !== 2) return; let m = null, md = 2.2; for (const d of f.d) { const k = hyp(d[0] - o[0], d[1] - o[1]); if (d[2] === 2 && k < md) { md = k; m = d; } } if (!m) return;      // a block being held: a flicker of sparks between the two
       const X = fx((o[0] + m[0]) / 2), Y = fy((o[1] + m[1]) / 2) - 9, k = Math.floor(pb.t * 10) % 3; R(ctx, X - 1, Y - 1, 3, 3, PAL.k); R(ctx, X, Y, 1, 1, PAL.w);
       for (const [dx, dy] of [[-3, -3], [3, -3], [-3, 3], [3, 3], [0, -4], [0, 4]].filter((_, n) => n % 3 === k)) { R(ctx, X + dx - 1, Y + dy - 1, 3, 3, PAL.k); R(ctx, X + dx, Y + dy, 1, 1, PAL.glow); } });
@@ -4385,7 +4386,6 @@ function loop(now) {
   if (ui.autoAt && ui.phase === 'result' && !ui.paused && !ui.pbMenu && now >= ui.autoAt) { actions.next(); updateUI(); }
   if (ui.phase === 'walk' && ui.walk && now - ui.walk.t0 >= CONFIG.ui.walkMs) walkDone();
   if (ui.phase === 'tDraft') { if (ui.tRev) drawReveal(now); else drawStage(now); }
-  liveButtons();
   if (ui.phase === 'tFeast') drawFeast(now);
   if (ui.phase === 'tQB' || ui.paused === 'qb') drawQB(now);
   if (ui.card && ui.card.team != null) drawTeamStage(now);
