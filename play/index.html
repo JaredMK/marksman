@@ -109,42 +109,42 @@ button img.px{margin:2px 4px}
 .pan.fld{--c:#8fd0a0;background:#12241a}
 .pan.dfn{--c:#9fc0ff;background:#131c2e}
 .row.big{flex:1}
-#pTop.off{min-height:172px}
-#pHandle{flex:none;align-self:center;position:relative;z-index:2;min-height:0;height:14px;width:56px;margin:-13px 0 0;padding:0;border:2px solid #000;border-bottom:0;background:#5a4630 linear-gradient(#5a4630 3px,#cfc09a 3px 4px,#5a4630 4px 6px,#cfc09a 6px 7px,#5a4630 7px 9px,#cfc09a 9px 10px,#5a4630 10px) 50% 0/26px 100% no-repeat;box-shadow:none;touch-action:none}
-#pHandle:active{transform:none}
-#panel.compact{gap:3px;padding-top:3px}
-#panel.compact #pTop{gap:3px}
-#panel.compact #pTop.off{min-height:0}
-#panel.compact button{min-height:26px}
-#panel.compact .chips button{min-height:24px;padding:1px 2px}
-#panel.compact .chips button br{display:none}
-#panel.compact .chips button img.px{margin:1px 3px}
-#panel.compact .row.big button{min-height:30px}
-#panel.compact img.px{zoom:.75}
-#panel.compact .slot img.px{zoom:.62}
-#panel.compact .pan{padding:2px;gap:2px}
-#panel.compact button.form{padding:2px}
-#panel.compact button.form img.th{width:auto;height:26px;margin:0 auto 2px}
-#panel.compact #tl{height:32px}
-#panel.compact #tl .track,#panel.compact #tlFill{top:22px}
-#panel.compact #tl .tick{top:14px;height:20px}
-#panel.compact #tlThumb{top:13px;height:24px}
-#panel.compact .book button{padding:1px 4px}
-#panel.compact .book button.ab{min-width:34px;padding:1px 0}
-#panel.compact .pan.fld{flex-direction:row;flex-wrap:wrap}
-#panel.compact .pan.fld>.row{display:contents}
-#panel.compact .pan.fld button[data-a="preset"]{flex:1 1 10%;padding:1px 0}
-#panel.compact .pan.fld button[data-a="preset"] img.px{zoom:.6}
-#panel.compact .pan.fld button[data-a="pickX"]{flex:1 1 100%}
-#panel.compact .row.reads{padding:0 2px}
-#panel.compact .row.big button img.px[style*="56px"]{display:none}
 .pan.fld{flex:1}
 .pan.fld .row{flex:1}
 .gap{flex:none;display:flex;align-items:center}
+/* the planning panel: one standard size. Every row has a small label over it */
+.lab{line-height:0;margin:0 0 -3px 1px}
+.lab img.px{margin:0 2px}
+#panel .chips button{min-height:32px;padding:1px 2px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap}
+#panel .chips button img.px{margin:1px 3px}
+.pan{padding:3px;gap:3px}
+button.rt{min-height:40px;padding:1px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+button.rt img.px{margin:0}
+.row.rts{gap:3px}
+#panel .row.big button{min-height:34px}
+#panel .slot img.ring{width:36px!important;height:36px!important}
+#panel .row.reads{padding:0 2px;gap:1px}
+button.aft{flex:none;width:78px;margin-left:auto;min-height:34px;line-height:1.2}
+button.aft img.px{margin:1px 2px}
+button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
+.book button.ab{min-width:44px;min-height:30px;padding:1px 0}
+.book .dots{min-height:30px}
+#pAct .sm{min-width:0;padding:2px 5px}
+#pAct button[data-a="clear"]{width:44px;padding:0}
+/* planning: the scrubber is a thin strip. In the QB's pass step it sits in the panel (the throw marker lives on it); during a preview it floats over the bottom of the field */
+#tlWrap.plan #tlPlay{display:none}
+#tlWrap.plan #tl{height:32px}
+#tlWrap.plan #tl .track,#tlWrap.plan #tlFill{top:22px}
+#tlWrap.plan #tl .tick{top:14px;height:20px}
+#tlWrap.plan #tlThumb{top:13px;height:24px}
+#pBar.float{position:absolute;left:0;right:0;z-index:6;padding:2px 8px;background:rgba(28,18,11,.92);border-top:2px solid #000}
+#menu.first{border-bottom:13vh solid transparent;background-clip:padding-box}
+.pan .lab{margin:1px 0 -1px 1px}
+#pAct button.ic{width:36px}
+#pAct button img.px{margin:2px}
 #pBar{align-items:center}
 #barL,#barR{display:flex;gap:4px;align-self:stretch}
 #barL:empty,#barR:empty,#pAct:empty{display:none}
-#pAct .sm{min-width:122px}
 #pAct .sm.st{min-width:0}
 #barR.wide,#barL.wide{flex:1}
 #tlWrap{display:none;flex:1;align-items:center;gap:5px;min-width:0}
@@ -295,7 +295,6 @@ button img.px{margin:2px 4px}
       <div id="vc"><div class="row"><button data-a="zoom" data-v="-1" aria-label="Zoom out"></button><button data-a="zoom" data-v="1" aria-label="Zoom in"></button></div><button id="vcFit" data-a="fit" aria-label="Fit field"></button></div></div>
     <div id="cap" aria-live="polite"></div>
     <div id="panel">
-      <button id="pHandle" data-a="compact" aria-label="Panel size"></button>
       <div id="tip"></div>
       <div id="pTop"></div>
       <div id="pBar" class="row">
@@ -2795,7 +2794,7 @@ function tutTip() {
     if (p.playType !== 'pass') return ['Tap Lock in to run the play.', '[data-a="lock"]'];
     if (!p.reads.length) return ['Now the QB. Tap the receiver he should look at first.', null];
     if (p.reads.length === 1) return ['He checks his reads in order and runs if no one is open. Tap another receiver for him to check second.', null];
-    if (!T2.pvOff) return ['Tap *Preview* to watch how everyone will move.', '[data-a="tlPlay"]'];
+    if (!T2.pvOff) return ['Tap *Preview* to watch how everyone will move.', '[data-a="pv"]'];
     return ['Tap Lock in to run the play.', '[data-a="lock"]'];
   }
   if (ph === 'planDef') {
@@ -2805,7 +2804,7 @@ function tutTip() {
     if (!a) return [`Give ${who} a job. *Man* covers a receiver, *Zone* guards an area, *Blitz* goes after the QB.`, null];
     if (a.type === 'zone' && !T2.zoneSeen) return ['He guards the circle. Drag the ring in the middle to move it, and the square on its edge to make it bigger or smaller.', null, ['tutZone', 'Got it']];
     if (a.type === 'man' && !T2.manSeen) return [`${who} is covering ${ui.offPlan.players[a.target].role}. To cover someone else, tap that receiver on the field.`, null, ['tutMan', 'Got it']];
-    if (last && !T2.pvDef) return ['Want to see it first? Tap *Preview*. Tap Lock in when you are ready.', '[data-a="tlPlay"]'];
+    if (last && !T2.pvDef) return ['Want to see it first? Tap *Preview*. Tap Lock in when you are ready.', '[data-a="pv"]'];
     return nxt(last, 'Done') || (missing().length ? ['', null] : ['Tap Lock in.', '[data-a="lock"]']);
   }
   if (ph === 'play') return ['Watch the play.', null];
@@ -3088,7 +3087,6 @@ const actions = {
   slowmo() { SET.slowmo = !SET.slowmo; saveSet(); },
   live() { SET.live = !liveOn(); saveSet(); },      // (a player's choice stays; "Reset saved data" doesn't clear it)
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
-  compact() { if (performance.now() - (ui.pullAt || 0) < 150) return; SET.compact = !SET.compact; saveSet(); },      // the drawer pull: tap it, or drag it down (smaller) or up (bigger)
   brkAsk() { if (brkNow()) ui.paused = 'brk'; },
   brkYes() { ui.paused = null; if (brkNow()) callBreak(brkSide()); },
   nextPlayer() { nextPlayer(); },
@@ -3211,6 +3209,7 @@ const actions = {
     pushUndo(); ui.arm = false; ui.blockPick = -1;
     if (name === 'auto') pl.assign = null;
     else if (name === 'block') { if (!a || a.type !== 'block') pl.assign = { type: 'block', protect: 0 }; ui.blockPick = ui.sel; }      // Block: protects the QB until a teammate or a defender is tapped
+    else if (a && a.type === 'route' && a.preset === name && a.flip) { pl.assign = null; return; }      // the same route a third time: cleared (the second tap flipped it)
     else pl.assign = presetRoute(name, pl, ui.los, a && a.type === 'route' && a.preset === name ? !a.flip : false);
     if (ui.sel > 0) jobSet(wasDone, name === 'block' ? true : a);      // a new blocker stays selected so "Block who?" can be answered
   },
@@ -3218,6 +3217,7 @@ const actions = {
   walkSkip() { walkDone(); },
   pbLoad(id) {                       // a saved play onto this formation, every player; anything that didn't fit is flagged
     const sd = ui.phase === 'planOff' ? 'off' : 'def', off = sd === 'off', plan = off ? ui.offPlan : ui.defPlan, form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
+    if (ui.loaded && ui.loaded[sd] && ui.loaded[sd].id === id) return actions.pbNew();      // tap the loaded one again: cleared
     pushUndo(); const r = BOOK.load(sd, id, plan, form, off ? ui.defPlan.players : ui.offPlan.players); if (!r) return;
     ui.loaded[sd] = { id, base: bookSnap(sd, plan) }; ui.blockPick = -1; clearTimeout(ui.stepT);
     if (r.flag.length) ui.miss = { lines: r.why, hi: r.flag, until: performance.now() + CONFIG.ui.missMs };
@@ -3286,6 +3286,7 @@ const actions = {
     }
   },
   // playback
+  pv() { actions.tlPlay(); },      // the Preview button in the planning bar: plays it straight away
   tlPlay() {
     if (ui.tut) ui.tut[ui.phase === 'planDef' ? 'pvDef' : 'pvOff'] = true;
     if (ui.phase === 'result') { stopAuto(); return ui.pb.playing ? void (ui.pb.playing = false) : actions.replay(); }
@@ -3405,7 +3406,6 @@ document.addEventListener('pointerdown', e => {      // the draft stage: tap a p
 document.addEventListener('pointermove', e => { const h = ui.hold; if (h && hyp(e.clientX - h.x, e.clientY - h.y) > 9) holdEnd(); });
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => holdEnd(), true);
 document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('#app')) e.preventDefault(); });      // a long press is ours
-$('pHandle').addEventListener('pointerdown', e => { const y0 = e.clientY, up = ev => { removeEventListener('pointerup', up); const dy = ev.clientY - y0; if (Math.abs(dy) > 12) { ui.pullAt = performance.now(); SET.compact = dy > 0; saveSet(); updateUI(); } }; addEventListener('pointerup', up); });
 document.addEventListener('input', e => { if (e.target.id === 'tname') { ui.tName = e.target.value; const el = $('tnameShow'); if (el) el.innerHTML = nameShow(); } });
 document.addEventListener('click', e => {
   if (ui.holdAt && performance.now() - ui.holdAt < 600) return;      // the finger coming up after a hold opened a card
@@ -3626,9 +3626,9 @@ function updateTimeline() {
 }
 
 /* ---------- DOM: scorebug, caption bar, control panels, covers, menu ---------- */
-function btn(a, label, { v, on, dis, cls, raw } = {}) {
+function btn(a, label, { v, on, dis, cls, raw, s } = {}) {
   const col = on || (cls || '').includes('go') ? PAL.k : dis ? PAL.dim : PAL.w;
-  return `<button data-a="${a}"${v !== undefined ? ` data-v="${v}"` : ''} class="${on ? 'on' : ''} ${cls || ''}"${dis ? ' disabled' : ''}>${raw || ''}${T(label, { c: col })}</button>`;
+  return `<button data-a="${a}"${v !== undefined ? ` data-v="${v}"` : ''} class="${on ? 'on' : ''} ${cls || ''}"${dis ? ' disabled' : ''}>${raw || ''}${T(label, { c: col, s })}</button>`;
 }
 const THUMB = new Map();
 function thumb(f, isOff, col) {
@@ -3639,6 +3639,13 @@ function thumb(f, isOff, col) {
   u = c.toDataURL(); THUMB.set(key, u); return u;
 }
 const row = (h, cls) => `<div class="row ${cls || ''}">${h}</div>`, gapT = (s, c) => `<span class="gap">${T(s, { c: c || PAL.dim })}</span>`;
+const lab = s => `<div class="lab">${T(s, { s: 1, c: PAL.dim })}</div>`;      // the small label over a row of the planning panel
+const RSHAPE = { custom: [[3, 11], [6, 7], [4, 4], [10, 1]], go: [[7, 11], [7, 1]], slant: [[4, 11], [4, 7], [11, 1]], out: [[4, 11], [4, 4], [12, 4]], post: [[5, 11], [5, 5], [10, 1]], curl: [[5, 11], [5, 2], [9, 2], [9, 6]], flat: [[4, 11], [4, 8], [12, 8]], block: [[7, 11], [7, 4], [3, 4], [11, 4]], dive: [[7, 11], [7, 2]], sweepL: [[11, 10], [4, 10], [4, 2]], sweepR: [[3, 10], [10, 10], [10, 2]] }, RIMG = new Map();
+function routeIcon(n, col, flip) {      // a route's shape, small, for its button
+  const k = n + col + (flip ? 'f' : ''); let u = RIMG.get(k);
+  if (!u) { const c = mkCanvas(15, 13), x = c.getContext('2d'), P = RSHAPE[n].map(q => [flip ? 14 - q[0] : q[0], q[1]]); for (let i = 1; i < P.length; i++) pline(x, P[i - 1][0], P[i - 1][1], P[i][0], P[i][1], col, n === 'custom' ? 2 : 0, n === 'custom' ? 1 : 0, 1); u = c.toDataURL(); RIMG.set(k, u); }
+  return `<img class="px" alt="" src="${u}" style="width:30px;height:26px">`;
+}
 const pan = (cls, body) => `<div class="pan ${cls}">${body}</div>`;
 // the QB's three calls, as little pictures: a ball in the air, a ball changing hands, a ball tucked and running
 const PICO = new Map();
@@ -3712,39 +3719,36 @@ function updateUI() {
   const pill = (label, st, v) => `<button class="st ${st}"${v ? ` data-a="step" data-v="${v}"` : ' disabled'}>${st === 'done' ? I('check', { c: SC.done }) : ''}<span class="lbl">${T(label, { c: SC[st] })}</span></button>`;
   const stepper = pills => pills.join(`<span class="chev">${I('chev', { c: PAL.dim })}</span>`);
   // one chip per player: his number, and under it what he's doing right now
-  const chip = (i, n, job, on, need) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}<br>${T(job, { c: on ? PAL.k : need ? PAL.glow : PAL.dim })}</button>`;
+  const chip = (i, n, job, on, need) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}${T(job, { s: 1, c: on ? PAL.k : need ? PAL.glow : PAL.dim })}</button>`;
   const bookRow = sd => {             // that formation's saved plays: tap to load, the dots to rename, star or delete. Nothing until a play has been run from it
     if (ui.tut) return ''; const form = sd === 'off' ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick], L = form ? BOOK.list(sd, form.name) : [], cur = ui.loaded && ui.loaded[sd];
     if (!L.length) return '';
-    if (SET.compact) return `<div class="book">${btn('pbNew', 'New play', { cls: 'pbn' })}${L.map((st, k) => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button class="ab" data-a="pbLoad" data-v="${st.id}" aria-label="${esc(st.name)}">${T(String.fromCharCode(65 + k), { c: cur && cur.id === st.id ? PAL.k : PAL.w })}</button></span>`).join('')}</div>`;      // compact: just a letter each (rename, star and delete are in the full-size panel)
-    return `<div class="book">${btn('pbNew', 'New play', { cls: 'pbn' })}${L.map(st => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button data-a="pbLoad" data-v="${st.id}"><img class="px" alt="" src="${bookThumb(sd, st)}" style="width:60px;height:40px"><br>${T((st.star ? '* ' : '') + st.name, { s: 1, c: cur && cur.id === st.id ? PAL.k : PAL.w })}</button><button class="dots" data-a="pbMenu" data-v="${st.id}" aria-label="Play options">${T(':', { c: PAL.dim })}</button></span>`).join('')}</div>`;
+    return lab(sd === 'off' ? 'Prev routes' : 'Prev plays') + `<div class="book">${L.map((st, k) => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button class="ab" data-a="pbLoad" data-v="${st.id}" aria-label="${esc(st.name)}">${T((st.star ? '*' : '') + String.fromCharCode(65 + k), { c: cur && cur.id === st.id ? PAL.k : PAL.w })}</button></span>`).join('')}${cur && L.some(st => st.id === cur.id) ? `<button class="dots" data-a="pbMenu" data-v="${cur.id}" aria-label="Play options">${T(':', { c: PAL.dim })}</button>` : ''}</div>`;      // a letter each: tap to load, tap the loaded one again to clear; the dots (rename, star, delete) are for the loaded one
   };
   const blockRow = a => '';      // who can be picked blinks on the field
-  const afterRow = p => !timed() ? '' : row(btn('after', 'Go for yards', { v: 'yards', on: p.after !== 'clock', cls: 'sm' }) + btn('after', 'Stop the clock', { v: 'clock', on: p.after === 'clock', cls: 'sm' }));      // timed games: yards, or the sideline
-  const nextBtn = (list, from, a, pre) => pre ? row(pre) : '';      // the next step lives on the lock button now
+  const afterBtn = p => !timed() ? '' : btn('after', p.after === 'clock' ? 'Stop the clock' : 'Go for yards', { v: p.after === 'clock' ? 'yards' : 'clock', cls: 'aft', s: 1 });      // timed games: yards, or the sideline. One button, tap to switch
   const lockBtn = miss => { const t = nextTarget(); if (t && !t.lock) return btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis });      // until the play is ready, it shows the next step
     return btn('lock', 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') }); };
   const planBar = miss => btn('undo', '', { cls: 'ic', dis: !ui.undo.length, raw: I('undo', { c: ui.undo.length ? PAL.w : PAL.dim }) })
-    + btn('clear', ui.clearArm ? 'Sure?' : 'Clear all', { cls: 'sm' + (ui.clearArm ? ' warn' : '') }) + lockBtn(miss);
+    + btn('clear', ui.clearArm ? 'Sure?' : 'Clear', { cls: 'sm' + (ui.clearArm ? ' warn' : ''), s: 1 }) + btn('pv', ui.pvPlay ? 'Pause' : 'Preview', { cls: 'sm', on: !!ui.pvPlay }) + lockBtn(miss);
   if (ph === 'formOff' || ph === 'formDef') {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
     steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
-    top = row(opts.map((f, i) => btn('form', f.name, { v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
+    top = lab('Formation') + row(opts.map((f, i) => btn('form', f.name, { s: f.name.length > 7 && innerWidth < 360 ? 1 : 2, v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
     barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
   } else if (ph === 'planOff') {
     const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = missing().length, need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => jerseyOf(P[i].role);
-    const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n) });
-    const drawn = btn('preset', 'Drawn', { v: 'custom', on: isOn('custom'), cls: ui.arm ? 'need' : '' });
+    const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n), s: 1, cls: 'rt' + (n === 'custom' && ui.arm ? ' need' : ''), raw: routeIcon(n, isOn(n) ? PAL.k : PAL.w, isOn(n) && !!a.flip) });
+    const drawn = pb('custom', 'Drawn');
     steps = btn('step', '<', { v: 'routes', dis: !qb, cls: 'ic' }) + stepper([pill('Formation', 'done'),
       pill('Routes', !qb ? 'cur' : need.routes ? 'need' : 'done', 'routes'), pill('QB', qb ? 'cur' : !need.qb ? 'done' : need.routes ? 'fut' : 'need', 'qb')]);
     if (!qb) {                       // green: one teammate's job
       const job = q => !q.assign ? '?' : q.assign.type === 'block' ? blockLabel(P, q.assign) : q.assign.preset === 'custom' ? 'Drawn' : q.assign.preset;
-      top = bookRow('off') + row(lrOrder(P, 1).map(i => chip(i, num(i), job(P[i]), ui.sel === i, !P[i].assign, teamPlayers(offId(), 'off')[i], ['speed', 'catching'])).join(''), 'chips')
-        + pan('fld', blockPicking() ? blockRow(a) + nextBtn(P, 1, a, btn('pickX', 'Routes', { cls: 'sm' }))
-          : row(drawn + ['go', 'slant', 'out'].map(n => pb(n)).join('')) + row(['post', 'curl', 'flat', 'block'].map(n => pb(n)).join('')) + nextBtn(P, 1, a));
+      top = lab('Players') + row(lrOrder(P, 1).map(i => chip(i, num(i), job(P[i]), ui.sel === i, !P[i].assign, teamPlayers(offId(), 'off')[i], ['speed', 'catching'])).join(''), 'chips')
+        + lab('Routes') + pan('fld', row(drawn + ['go', 'slant', 'out', 'post', 'curl', 'flat', 'block'].map(n => pb(n)).join(''), 'rts') + (blockPicking() ? row(btn('pickX', 'Routes', { cls: 'sm' })) : '')) + bookRow('off');
     } else {                         // gold: the quarterback's call. Reads and the ball carrier are picked on the field; the second row mirrors them.
       const pt = p.playType, can = i => hasRoute(P[i]), elig = [1, 2, 3].filter(can).length;
-      const big = ['Pass', 'Handoff', 'Keep'].map((l, i) => { const on = pt === ['pass', 'handoff', 'keep'][i]; return btn('play', l, { v: i, on, raw: `<img class="px" alt="" src="${playIcon(i, on ? PAL.k : PAL.w)}" style="width:56px;height:28px"><br>` }); }).join('');
+      const big = ['Pass', 'Handoff', 'Keep'].map((l, i) => { const on = pt === ['pass', 'handoff', 'keep'][i]; return btn('play', l, { v: i, on }); }).join('');
       let r2;
       if (pt === 'pass') {           // QB checks in order: 1 > 2 > 3 > Run. Tap a filled slot to clear it; Run is always the last stop.
         const n = p.reads.length, roster = teamPlayers(offId(), 'off'), hop = k => ui.demo ? `animation-delay:${CONFIG.ui.demoMs * (k + 1)}ms;animation-duration:${CONFIG.ui.demoMs * 2}ms` : '';
@@ -3752,21 +3756,21 @@ function updateUI() {
         const arrow = k => `<span class="chev" style="${hop(k + 0.5)}">${I('arrow', { c: k < n ? PAL.glow : PAL.dim })}</span>`;
         r2 = [0, 1, 2].map(k => (k < n ? `<button data-a="read" data-v="${p.reads[k]}" class="slot" style="${hop(k)}">${ring(k, roster[p.reads[k]])}</button>`
           : `<button disabled class="slot${k === n && k < elig ? ' next' : ''}" style="${hop(k)}">${ring(k)}</button>`) + arrow(k)).join('') + `<span class="slot" style="${hop(3)}">${ring(3)}</span>`;
-        top = pan('qb', row(big, 'big') + (p.live ? '' : row(r2, 'reads' + (ui.demo ? ' demo' : ''))) + afterRow(p) + nextBtn(P, 1, a));      // live throw: no read order
+        top = pan('qb', lab('Play') + row(big, 'big') + (p.live ? (timed() ? row(afterBtn(p)) : '') : lab('Reads') + row(r2 + afterBtn(p), 'reads' + (ui.demo ? ' demo' : ''))));      // live throw: no read order
       }
       else if (pt === 'handoff') r2 = [1, 2, 3].map(i => btn('ballTo', num(i), { v: i, on: p.ballTo === i, dis: !can(i), cls: p.ballTo < 1 && can(i) ? 'need' : '' })).join('');
       else r2 = drawn + pb('dive') + pb('sweepL', '<Sweep') + pb('sweepR', 'Sweep>');
       if (pt === 'handoff' && a) r2 += btn('preset', '', { v: 'auto', cls: 'ic', raw: I('reset') });      // a hand-drawn dropback: back to the automatic one
-      if (pt !== 'pass') top = pan('qb', row(big, 'big') + row(r2) + afterRow(p) + nextBtn(P, 1, a));
+      if (pt !== 'pass') top = pan('qb', lab('Play') + row(big, 'big') + lab(pt === 'handoff' ? 'Ball to' : 'QB run') + row(r2 + afterBtn(p), pt === 'keep' ? 'rts' : ''));
     }
-    topCls = 'off'; showTl = true; act = planBar(miss);
+    topCls = 'off'; showTl = ui.pvPlay || ui.scrub > 0.03 || !!ui.tlDrag ? 'float' : false; if (qb && p.playType === 'pass' && !p.live) showTl = 'in'; act = planBar(miss);
   } else if (ph === 'planDef') {
     const p = ui.defPlan, a = p.players[ui.sel].assign, n = q => jerseyOf(q.role);
     const job = q => !q.assign ? '?' : q.assign.type === 'man' ? 'Man ' + n(ui.offPlan.players[q.assign.target]) : q.assign.type;
     steps = stepper([pill('Formation', 'done'), pill('Assignments', 'cur')]);
-    top = bookRow('def') + row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign, teamPlayers(defId(), 'def')[i], ['speed', 'coverage'])).join(''), 'chips')
-      + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join('')) + nextBtn(p.players, 0, a));
-    showTl = true; act = planBar(missing().length);
+    top = lab('Players') + row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign, teamPlayers(defId(), 'def')[i], ['speed', 'coverage'])).join(''), 'chips')
+      + lab('Job') + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join(''))) + bookRow('def');
+    showTl = ui.pvPlay || ui.scrub > 0.03 || !!ui.tlDrag ? 'float' : false; act = planBar(missing().length);
   } else if (ph === 'walk' || ph === 'g2') {
     barR = btn(ph === 'g2' ? 'g2Skip' : 'walkSkip', 'Skip', { cls: 'go sm' });
   } else if (ph === 'play' || ph === 'result') {
@@ -3777,10 +3781,9 @@ function updateUI() {
     const words = t && t[0] ? t[0].split(/\s+/).map(w => /\*/.test(w) ? `<span class="em">${T(w.replace(/\*/g, ''), { c: '#fff' })}</span>` : T(w, { c: PAL.k })).join('') : '';      // *word* = a key word, on a purple tag
     setHTML(tip, words && words + (t[2] ? btn(t[2][0], t[2][1], { cls: 'sm' }) : '')); tip.classList.toggle('show', !!words); ui.tutHi = t && t[1]; }
   setHTML($('pTop'), top); $('pTop').className = topCls; setHTML($('barL'), barL); setHTML($('barR'), barR); setHTML($('pAct'), act); $('barR').classList.toggle('wide', wide);
-  $('tlWrap').classList.toggle('show', showTl);
+  $('tlWrap').classList.toggle('show', !!showTl); { const pl = ph === 'planOff' || ph === 'planDef', fl = showTl === 'float', bar = $('pBar'); $('tlWrap').classList.toggle('plan', pl); bar.classList.toggle('float', fl); bar.style.bottom = fl ? $('main').clientHeight - $('cap').offsetTop + 'px' : ''; }
   document.querySelectorAll('.tut').forEach(e => e.classList.remove('tut')); if (ui.tutHi) { const e = document.querySelector(ui.tutHi); if (e) e.classList.add('tut'); }
-  { const on = ['formOff', 'formDef', 'planOff', 'planDef'].includes(ph) && !ui.tut, hb = $('pHandle'); hb.style.display = on ? '' : 'none'; $('panel').classList.toggle('compact', on && !!SET.compact); }      // the handle: shrink the panel to half height, or back
-  $('panel').style.display = top || barL || barR ? '' : 'none';
+  $('panel').style.display = top || barL || barR || showTl === 'in' ? '' : 'none';
   $('cap').classList.toggle('steps', !!steps);
   setHTML($('cap'), ph === 'g2' && ui.g2 ? `<div>${T('Grandma:', { c: PAL.red })}${T(ui.g2.line, { c: PAL.glow })}</div>` : ui.say && !ui.paused ? `<div>${T(ui.say.who || 'Grandma:', { c: PAL.red })}${T(ui.say.lines[ui.say.i], { c: PAL.glow })}</div>` : steps || capHTML());
   if (showTl) updateTimeline();
@@ -3821,7 +3824,8 @@ function updateUI() {
   if (ph === 'title') {
     const sv = ui.save, rj = ui.rejoin, line = (g, extra) => `<div class="hd">${T(`${TEAMS[g.teams[0]].name} ${g.score[0]} - ${g.score[1]} ${TEAMS[g.teams[1]].name}`)}</div>` + (extra ? `<div class="hd">${T(extra, { c: PAL.dim })}</div>` : '');
     const ts = TSAVE.read(), tline = t => { const me = t.teams.findIndex(x => x.human); return `<div class="hd">${T(`${t.teams[me].full}, ${t.level}`)}</div><div class="hd">${T(t.stage === 'draft' ? `Drafting: pick ${t.pick + 1} of 32` : t.stage === 'done' ? 'Finished' : t.stage === 'legs' ? 'Turkey legs to hand out' : `${ROUNDN[t.round] || ''}${t.stage === 'game' && t.cur ? `: ${t.cur.game.score[0]} - ${t.cur.game.score[1]}` : ''}`, { c: PAL.dim })}</div>`; };
-    setHTML($('menu'), (rj ? card(`Online game ${rj.code}`, line(rj, '') + row(btn('rejoin', 'Rejoin', { cls: 'go' }) + btn('rejoinX', 'Forget'))) : '')
+    const first = !SET.tutDone && !sv && !ts && !rj && !((SET.unlocked | 0) > 1); $('menu').classList.toggle('first', first);      // first launch: only the tutorial, until it has been finished once
+    setHTML($('menu'), first ? btn('how', 'Play Tutorial', { cls: 'go' }) + `<div class="credit">${T('by JarHead Labs', { c: PAL.dim })}<a href="../privacy/">${T('Privacy', { c: PAL.dim })}</a></div>` : (rj ? card(`Online game ${rj.code}`, line(rj, '') + row(btn('rejoin', 'Rejoin', { cls: 'go' }) + btn('rejoinX', 'Forget'))) : '')
       + (sv ? card('Game in progress', line(sv.game, sv.mode === 'cpu' ? `vs computer, ${sv.game.cpu.level}` : 'same phone') + row(btn('saveGo', 'Continue', { cls: 'go' }) + btn('saveNew', 'New game'))) : '')
       + (ts ? card('Turkey Bowl in progress', tline(ts) + row(btn('tCont', 'Continue', { cls: 'go' }) + btn('tAbandon', ui.tAbArm ? 'Sure? Tap again' : 'Abandon', { cls: ui.tAbArm ? 'warn' : '' }))) : '')
       + (sv && ts ? '' : row((sv ? '' : btn('levels', 'Quick play', { cls: 'go' })) + (ts ? '' : btn('tour', 'Turkey Bowl', { cls: 'go' }))))
@@ -3839,7 +3843,7 @@ function resize() {
   const st = $('stage'), cw = st.clientWidth, ch = st.clientHeight; if (!cw || !ch) return;
   const k = Math.max(2, Math.round(cw / 195)), w = Math.ceil(cw / k), h = Math.ceil(ch / k), newW = w !== view.w || k !== view.k;
   if (!newW && h === view.h) return;
-  Object.assign(view, { k, w, h }); cv.width = w; cv.height = h; cv.style.width = w * k + 'px'; cv.style.height = h * k + 'px';
+  Object.assign(view, { k, w, h, M: Math.max(1, Math.round(k * (window.devicePixelRatio || 1))) }); cv.width = w; cv.height = h; cv.style.width = w * k + 'px'; cv.style.height = h * k + 'px';
   view.s = w / (CONFIG.field.width + 2 * CONFIG.ui.margin); view.ox = Math.round(CONFIG.ui.margin * view.s);
   if (newW || !bg) buildBg();
   ov = mkCanvas(w, h); const c = ov.getContext('2d');           // camcorder: warm tint and scanlines
@@ -3998,6 +4002,7 @@ function camClamp(c) {                 // keep the view on the yard (centred on 
 }
 // where the camera wants to be. Planning: the line of scrimmage low on screen. A play (live or replayed): the ball, whoever matters right now
 // and the defenders closing on it, zooming out only when that doesn't fit; back in once it's over.
+const snapZ = z => { const M = view.M || 2; let n = Math.floor(z * M + 1e-6); while (n / M < CONFIG.cam.planZoomMin) n++; return Math.min(1, n / M); };      // a zoom at which one yard pixel is a whole number of screen pixels
 function autoCam(ph) {
   const C = CONFIG.cam, vh = view.h / view.s, x = CONFIG.field.width / 2, run = ui.run, pb = ui.pb;
   if ((ph === 'play' || ph === 'result') && run && pb) {
@@ -4015,7 +4020,7 @@ function autoCam(ph) {
   // choosing a formation and planning: everybody on the field stays in view with grass beyond the deepest defender, however much of the screen the panel takes
   // (zooming out if it must); so do routes and zones already drawn, and a route being dragged toward the top edge pulls the view on with it
   // It never zooms out past planZoomMin (players would be too small to tap): past that it pans instead, up with a route being dragged, back down to your players once you let go
-  const fit = (lo, hi, top) => { hi = Math.min(hi, FIELD_TOP()); if (vh >= hi - lo) return { x, y: Math.min(y, lo + vh / 2), z: 1 }; const z = Math.max(C.planZoomMin, vh / (hi - lo)), half = vh / z / 2; return { x, y: z > vh / (hi - lo) ? (top ? hi - half : lo + half) : (lo + hi) / 2, z }; };
+  const fit = (lo, hi, top) => { hi = Math.min(hi, FIELD_TOP()); if (vh >= hi - lo) return { x, y: Math.min(y, lo + vh / 2), z: 1 }; const z = snapZ(Math.max(C.planZoomMin, vh / (hi - lo))), half = vh / z / 2; return { x, y: z > vh / (hi - lo) ? (top ? hi - half : lo + half) : (lo + hi) / 2, z }; };
   if ((ph === 'planOff' || ph === 'planDef') && ui.offPlan && ui.defPlan) {
     const O = ui.offPlan.players, D = ui.defPlan.players, g = ui.ptr; let hi = Math.max(ui.los + C.planAhead, ...D.map(q => q.y + C.planOver));
     if (ph === 'planOff') for (const q of O) { if (q.assign && q.assign.type === 'route') for (const pt of q.assign.pts) hi = Math.max(hi, pt.y + C.planOver); }
@@ -4236,6 +4241,7 @@ function draw(now) {
   if (!bg || ['title', 'mantel', 'cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone', ...TPH].includes(ph)) return;
   const z = view.z = ui.cam.z, zoomed = z !== 1, w = zoomed ? Math.ceil(view.w / z) : view.w, h = zoomed ? Math.ceil(view.h / z) : view.h;      // the window, in yard pixels
   view.camX = zoomed ? Math.round(view.ox + ui.cam.x * view.s - view.w / z / 2) : 0; view.camPx = Math.round((view.yMax - ui.cam.y) * view.s - view.h / z / 2);
+  { const M = z < 1 ? view.M : 1; if (cv.width !== view.w * M || cv.height !== view.h * M) { cv.width = view.w * M; cv.height = view.h * M; } }      // zoomed out: the screen canvas goes to device resolution, so the shrunk yard stays sharp
   if (zoomed) { if (!wc || wc.width < w || wc.height < h) wc = mkCanvas(Math.max(w, wc ? wc.width : 0), Math.max(h, wc ? wc.height : 0)); ctx = wc.getContext('2d'); } else ctx = mctx;
   R(ctx, 0, 0, w, h, '#16281c');
   { const sx = Math.max(0, view.camX), sy = Math.max(0, view.camPx), sw = Math.min(bg.width, view.camX + w) - sx, sh = Math.min(bg.height, view.camPx + h) - sy; if (sw > 0 && sh > 0) ctx.drawImage(bg, sx, sy, sw, sh, sx - view.camX, sy - view.camPx, sw, sh); }
@@ -4283,7 +4289,8 @@ function draw(now) {
         else { const can = hasRoute(q) && pt !== 'keep'; o.dim = !can; o.tgt = can && (pt === 'pass' ? r < 0 : p.ballTo !== i); }
         return o;
       }), oR, oT, {});
-      over(); const s = p.players[ui.sel].assign; if (edit && s && s.type === 'route') s.pts.forEach((q, k) => handle(q, k === s.pts.length - 1));
+      over(); if (pt === 'pass') p.reads.forEach((i, r) => { const q = p.players[i]; slotBadge(fx(q.x), fy(q.y) - FOOT - 24, r + 1, oR[i].look, r === 0 && bad1 ? PAL.red : null); });      // the read numbers again, over the routes
+      const s = p.players[ui.sel].assign; if (edit && s && s.type === 'route') s.pts.forEach((q, k) => handle(q, k === s.pts.length - 1));
     } else {
       const sa = ui.defPlan.players[ui.sel].assign, pick = edit && (!sa || sa.type === 'man');
       drawTeam(still(ui.offPlan.players, i => ({ ball: i === 0, tgt: pick && !(sa && sa.target === i) })), oR, oT, {});
@@ -4341,8 +4348,8 @@ function draw(now) {
       if (Math.floor(now / 200) % 2) pos.forEach(q => brackets(fx(q.x), fy(q.y) - FOOT, PAL.red));
     }
   }
-  if (zoomed) { ctx = mctx; ctx.imageSmoothingEnabled = z < 1; ctx.drawImage(wc, 0, 0, view.w / z, view.h / z, 0, 0, view.w, view.h); ctx.imageSmoothingEnabled = false; }
-  ctx.drawImage(ov, 0, 0);
+  if (zoomed) { ctx = mctx; ctx.imageSmoothingEnabled = false; ctx.drawImage(wc, 0, 0, view.w / z, view.h / z, 0, 0, cv.width, cv.height); }      // nearest-neighbour, never smoothed
+  ctx.drawImage(ov, 0, 0, view.w, view.h, 0, 0, cv.width, cv.height);
 }
 
 /* ---------- playback: interpolated, slow-mo around the big moments ---------- */
@@ -4392,7 +4399,7 @@ function loop(now) {
   if ((ph === 'play' || ph === 'result') && ui.run) { if (!ui.paused || isNet()) tickPlayback(dtR); }
   else if ((ph === 'planOff' || ph === 'planDef') && ui.pvPlay && ui.preview && !ui.paused) {
     const end = Math.min(CONFIG.sim.timelineMax, ui.preview.dur);
-    ui.scrub = Math.min(end, ui.scrub + dtR); if (ui.scrub >= end) ui.pvPlay = false; updateTimeline();
+    ui.scrub = Math.min(end, ui.scrub + dtR); if (ui.scrub >= end) { ui.pvPlay = false; updateUI(); } updateTimeline();
   }
   if (timed() && ui.phase !== 'title') drawMid();
   if (ui.autoAt && ui.phase === 'result' && !ui.paused && !ui.pbMenu && now >= ui.autoAt) { actions.next(); updateUI(); }
