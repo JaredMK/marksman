@@ -9,7 +9,7 @@ function playGame(level, win, rng, first) {
   while (g.winner == null && downs < 900) {
     const o = g.offense, d = 1 - o, los = g.los, down = g.down;
     const ck = side => B.timed() ? { left: B.huddle(true), diff: g.score[side] - g.score[1 - side], running: g.pend, breaks: g.breaks[side] } : null;
-    for (const side of [d, o]) if (A.wantBreak(ck(side)) && B.useBreak(side)) { st.breaks[side]++; st.breakAt.push(g.clock); }      // either side may call it while planning
+    for (const side of [d, o]) if (false) { st.breaks[side]++; st.breakAt.push(g.clock); }      // either side may call it while planning
     const oF = B.genForms(B.OFF_FORMS, los, rng), dF = B.genForms(B.DEF_FORMS, los, rng);
     const of = oF[A.pickFormation('off', level, los, down, oF, rng)], df = dF[A.pickFormation('def', level, los, down, dF, rng)];
     const base = { level, los, down, rng, offTeam: B.teamPlayers(g.teams[o]), defTeam: B.teamPlayers(g.teams[d]) };

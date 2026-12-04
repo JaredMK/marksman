@@ -241,7 +241,7 @@ function usage(v) {
 /* ---------- game rules: the whitelist the game reads from public.game_config (keep in step with RULES.SPEC in play/index.html) ---------- */
 const RULESPEC = [
   ['tdsToWin', 'Touchdowns to win', 1, 7, 3], ['clockMin', 'Game clock (minutes)', 3, 20, 15], ['runoff', 'Runoff between plays (seconds)', 0, 40, 35],
-  ['startYard', 'Start yard line', 5, 30, 15], ['downs', 'Downs per set', 3, 5, 4], ['breaks', 'Bathroom breaks per team', 0, 3, 1],
+  ['startYard', 'Start yard line', 5, 30, 15], ['downs', 'Downs per set', 3, 5, 4],
   ['twoWarn', 'Two-minute warning', 'bool', null, 1],
   ['tourLegs', 'Turkey Bowl: turkey legs per win', 0, 5, 3], ['tourShutout', 'Turkey Bowl: extra legs for a shutout', 0, 3, 1],
   ['liveThrow', 'Live throw: offer a Reads / Live choice on each pass play (Live: tap a receiver during the play to throw). Vs computer and same phone only', 'bool', null, 0], ['liveThrowPct', 'Live throw speed: how fast those pass plays run (% of normal)', 50, 100, 75],
