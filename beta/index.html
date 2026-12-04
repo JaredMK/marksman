@@ -1780,7 +1780,7 @@ const PAL = { fd: '#f8e020', ez: '#557f2e', ez2: '#4b7428', k: '#2a1810', w: '#f
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
 const LEVELS = ['easy', 'medium', 'hard'];
-const SET_DEF = { slowmo: true, sound: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
+const SET_DEF = { slowmo: false, sound: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {}
   if (!(o.ver >= 2)) { delete o.autoNext; o.ver = 2; }      // settings v2: "Next button" became the default, once, for everyone
   if (!(o.ver >= 3)) { delete o.win; o.ver = 3; }           // v3: the win condition is only a player's choice if they made one
