@@ -223,8 +223,13 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 .dteam .sl{flex:none;display:flex}
 .dteam .sl img.px{margin:0 1px}
 .dteam .sl i{display:inline-block;width:36px;height:60px;margin:0 1px;border:2px dashed #5a4630}
-.dteam img.bars{flex:1;min-width:0;width:100%;max-width:194px;height:auto;image-rendering:pixelated;margin-left:auto}
+.dteam .tot{flex:1;min-width:0;max-width:206px;margin-left:auto;border-left:3px solid;padding-left:6px}.dteam .lc{flex:none}.dteam .tn{display:flex;align-items:center;gap:4px;margin-bottom:6px}.dteam .tn img.px{margin:0}
+.dteam img.bars{display:block;min-width:0;width:100%;max-width:194px;height:auto;image-rendering:pixelated}
 .fridge{position:relative;flex:1 0 auto;margin:-10px -8px 0;padding:18px 28px 16px 8px;background:#d8d2c4;border-top:4px solid #b4ae9e;display:flex;flex-direction:column;gap:14px}
+.fridge .pins{order:2;display:grid;grid-template-columns:repeat(4,1fr);gap:10px 6px;padding:4px 2px 0}
+.fridge .pin{position:relative;display:block;cursor:pointer;line-height:0}.fridge .pin .rc{position:absolute;left:8px;right:-4px;top:-5px;height:34px;transform:rotate(6deg);background:repeating-linear-gradient(#fff6d8 0 5px,#9fc8e8 5px 6px);box-shadow:1px 1px 0 rgba(0,0,0,.3)}
+.fridge .pin .ph{position:relative;display:flex;justify-content:center;background:#e8d4a8;border:3px solid #fff6d8;border-bottom-width:6px;box-shadow:2px 2px 0 rgba(0,0,0,.35);padding:2px 0 0}.fridge .pin .ph img.px{margin:0 -3px}
+.fridge .pin b{position:absolute;left:50%;top:-5px;width:10px;height:10px;margin-left:-5px;border-radius:50%;box-shadow:1px 1px 0 rgba(0,0,0,.4)}
 .fridge::after{content:'';position:absolute;right:9px;top:26px;height:240px;width:7px;background:#9a947f;border-left:3px solid #efe8d8}
 .paper{position:relative;background:#fff6d8;box-shadow:3px 3px 0 rgba(0,0,0,.3);padding:14px 6px 8px;line-height:0}
 .paper::before{content:'';position:absolute;left:50%;top:-7px;width:72px;height:14px;margin-left:-36px;background:#e0a82e}
@@ -270,6 +275,9 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 #pcard{width:300px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow-y:auto;padding:8px;background:#1c120b;border:2px solid var(--glow);box-shadow:4px 4px 0 #000;text-align:center;line-height:1.4}
 #pcard canvas{position:static;display:block;width:100%;image-rendering:pixelated;touch-action:manipulation}
 #pcard button{min-height:42px;min-width:140px;margin-top:4px}
+#pcard .sts{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin-top:4px}#pcard .sts button{min-height:24px;min-width:0;margin:0;padding:3px 0;line-height:0;background:none;border:2px solid transparent;box-shadow:none}#pcard .sts button.on{border-color:var(--glow)}#pcard .tip{margin-top:4px;line-height:0}
+#pcard.shrink{transition:transform .45s ease-in,opacity .45s ease-in}#pop.shrink{transition:background .45s;background:rgba(0,0,0,0)}
+.hats span.pulse img{animation:hatp .3s steps(2) 3}@keyframes hatp{50%{transform:translateY(-4px)}}
 #devBtn{position:absolute;left:2px;top:2px;z-index:16;display:none;min-height:0;padding:2px 4px;font:bold 10px monospace;color:#ff8a7a;background:#000;border:1px solid #ff8a7a;box-shadow:none}
 #devBtn.show{display:block}
 #devp{position:absolute;left:4px;right:4px;top:24px;z-index:16;display:none;max-height:calc(100% - 30px);overflow-y:auto;padding:6px;background:rgba(10,4,2,.94);border:2px solid #ff8a7a;flex-direction:column;gap:5px}
@@ -417,7 +425,7 @@ const CONFIG = {
              pulseMs: 420, dim: 0.5,   // blink rate of tap targets; opacity of players who aren't part of the current step
              throwGrab: 40,
              simMs: 900,         // the other games of a round: each score drops into the bracket this long after the last (Skip: at once)
-             draftMs: 650,       // the computer's pause before each draft pick (Skip ahead: none)
+             draftMs: 850,       // the computer's pause before each draft pick (Skip ahead: none)
              revealMs: 3200,     // the draft order drawn from the hat, start to finish (a tap skips it)
              creditYds: 2,       // tournament recaps name a player only if his stat, put back to 3, costs his side at least this many yards (or turns the result)
              g2Ms: 4800,
@@ -2415,7 +2423,7 @@ const draftOrder = t => bySort(TOUR.onClock(t) < 0 ? [] : TOUR.pool(t));
 const laterRounds = t => { const r = Math.floor(t.pick / CONFIG.draft.teams); return ui.tRem && TOUR.onClock(t) >= 0 ? t.pools.slice(r + 1).map((ids, j) => ({ n: r + 2 + j, ids: bySort(ids) })) : []; };
 // the draft as a living room: this round's players stand in a row on the rug. Tap one and he steps forward (his card is under the room). They walk to new spots
 // when you sort, walk in from the hall at the start of a round, and a drafted player pulls on his team's shirt and heads off to them
-const STG = { H: 112, feet: 84, fwd: 12, row: 42, g: 20, pitch: 8 }, dsBgs = new Map();      // g, pitch: the labelled rows of pips under a line-up (turkey legs)
+const STG = { H: 112, feet: 84, fwd: 12, row: 54, g: 20, pitch: 8 }, dsBgs = new Map();      // g, pitch: the labelled rows of pips under a line-up (turkey legs)
 function stageBg(W, H) {
   const key = W + 'x' + H; let bg = dsBgs.get(key); if (bg) return bg;
   if (dsBgs.size > 12) dsBgs.clear();
@@ -2452,20 +2460,22 @@ function drawStage(now) {
   const step = Math.floor(now / 130) % 2, team = NEUTRAL;
   const stand = (id, i, feet, cur) => {
     const tx = (i + 0.5) * colW, ty = feet + (ui.tSel === id ? (cur ? STG.fwd : 3) : 0); if (D.x[id] == null) { D.x[id] = cur ? W + 6 + i * 6 : tx; D.y[id] = feet; }      // new to the room: they come in from the hall, on the right (later rounds are already lined up)
-    const dx = tx - D.x[id], mv = Math.abs(dx) > 0.5; D.x[id] += Math.sign(dx) * Math.min(Math.abs(dx), 160 * dt); if (D.y[id] == null) D.y[id] = feet; D.y[id] += clamp(ty - D.y[id], -70 * dt, 70 * dt);      // the one you tapped steps forward
+    const wait = cur && D.leave.some(L => now - L.t0 < 600), dx = wait ? 0 : tx - D.x[id], mv = Math.abs(dx) > 0.5; D.x[id] += Math.sign(dx) * Math.min(Math.abs(dx), 160 * dt);      // a drafted player leaves first; then the line closes up if (D.y[id] == null) D.y[id] = feet; D.y[id] += clamp(ty - D.y[id], -70 * dt, 70 * dt);      // the one you tapped steps forward
     const X = Math.round(D.x[id]), Y = Math.round(D.y[id]), pl = PLAYER[id];
     shadowOf(c, X + 2, Y - 6, 12); c.drawImage(sprite(pl, team, true, mv && step, 0, mv && dx < 0), X - 9, Y - 30);
     if (ui.tSel === id) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = X + sx * 11, y = Y - 15 + sy * 17; R(c, x - (sx > 0 ? 2 : 0), y, 3, 1, PAL.glow); R(c, x, y - (sy > 0 ? 2 : 0), 1, 3, PAL.glow); }
   };
   order.slice().sort((a, b) => (ui.tSel === a) - (ui.tSel === b)).forEach(id => stand(id, order.indexOf(id), feet0, true));
-  later.forEach((L, j) => { const y0 = top + j * STG.row; R(c, 0, y0, W, 2, '#5a3820'); L.ids.forEach((id, i) => stand(id, i, y0 + 36, false)); });      // the hall: each later round in its own row, next round first
+  later.forEach((L, j) => { const y0 = top + j * STG.row, lb = j ? `ROUND ${L.n}` : 'NEXT ROUND', bw = tw(lb) + 4; R(c, 0, y0, W, 2, '#5a3820');
+    R(c, 4, y0 + 4, bw, 13, K); R(c, 5, y0 + 5, bw - 2, 11, PAL.cream); ptext(c, lb, 4 + (bw >> 1), y0 + 7, K, 1, { align: 'center' });      // a sign over each row, like the round on the wall
+    L.ids.forEach((id, i) => stand(id, i, y0 + 48, false)); });      // the hall: each later round in its own row, next round first
   if (done) TOUR.lineup(t.teams[me]).forEach((id, i) => { const X = Math.round(W / 2 + (i - 1.5) * 30); shadowOf(c, X + 2, feet0 + 2, 12); c.drawImage(sprite(shirtOf(id, me), tTeam(me), true, false, 0), X - 9, feet0 - 22); });      // drafted: your four, in your shirts
   const shown = new Set(order.concat(...later.map(L => L.ids)));
   for (const id in D.x) if (!shown.has(id) && !D.leave.some(L => L.id === id)) { delete D.x[id]; delete D.y[id]; }
-  D.leave = D.leave.filter(L => now - L.t0 < 1100);
+  D.leave = D.leave.filter(L => now - L.t0 < 800);
   for (const L of D.leave) {           // drafted: a flash into the team's shirt, then off down the hall to them
-    const u = (now - L.t0) / 1100, worn = u > 0.18 || Math.floor(now / 60) % 2, pl = worn ? shirtOf(L.id, L.team) : PLAYER[L.id], y = (L.y || feet0) + Math.max(0, u - 0.25) * 70;
-    c.globalAlpha = Math.min(1, (1 - u) * 3); c.drawImage(sprite(pl, worn ? tTeam(L.team) : team, false, Math.floor(now / 120) % 2, 0), Math.round(L.x) - 9, Math.round(y) - 30); c.globalAlpha = 1;
+    const u = (now - L.t0) / 800, worn = u > 0.2 || Math.floor(now / 60) % 2, pl = worn ? shirtOf(L.id, L.team) : PLAYER[L.id], y = (L.y || feet0) + Math.max(0, u - 0.25) * 90;
+    c.globalAlpha = clamp((0.72 - u) * 4, 0, 1); c.drawImage(sprite(pl, worn ? tTeam(L.team) : team, false, Math.floor(now / 120) % 2, 0), Math.round(L.x) - 9, Math.round(y) - 30); c.globalAlpha = 1;
   }
 }
 // the family photo (the team card): the team in the living room, in a gold frame; the quarterback has the ball over his head. Hold anyone for his card
@@ -2542,6 +2552,13 @@ function drawReveal(now) {
   if (u(t.slot) >= 1) ptext(c, `YOU PICK ${ordinal(t.slot + 1)}`, cx, 131, PAL.glow, 2, { align: 'center', shadow: '#000' });
   if (el >= T0) revDone();
 }
+function shrinkCard(i) {               // the report card shrinks back into the team's hat (so a hat is where a card lives)
+  const pc = $('pcard'), pop = $('pop'), h = document.querySelector(`.hats [data-v="${i}"]`); if (!h || !pc) { ui.card = null; return updateUI(); }
+  const a = pc.getBoundingClientRect(), b = h.getBoundingClientRect(); ui.cardShrink = true;
+  pc.classList.add('shrink'); pop.classList.add('shrink'); pc.style.transform = `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px,${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(${b.width / a.width})`; pc.style.opacity = '0.2';
+  setTimeout(() => { pc.classList.remove('shrink'); pop.classList.remove('shrink'); pc.style.transform = pc.style.opacity = ''; ui.cardShrink = false; ui.card = null; updateUI();
+    const h2 = document.querySelector(`.hats [data-v="${i}"]`); if (h2) { h2.classList.add('pulse'); setTimeout(() => h2.classList.remove('pulse'), 1000); } SFX.play('tap'); }, 460);
+}
 function revDone() { if (!ui.tRev) return; ui.tRev = null; draftTick(); updateUI(); }
 // the popup card. A player: picture, name and number, team, stats; in the draft, what he would fix, the round he comes up in, and Draft when he can be taken.
 // A team: its players lined up in the living room (tap one for his card) and its strongest and weakest area. A tap anywhere outside closes it
@@ -2553,7 +2570,7 @@ function cardHTML(C) {
     return `<canvas id="tstage"></canvas><div class="plate">${T(tm.full, { s: sm ? 2 : 3, c: tTeam(C.team).color })}</div><div class="rcard${sm ? ' sm' : ''}"><div class="ttl">${T('Report card', { c: INK })}</div>`
       + AREAS.map((a, k) => `<div>${T(a, { c: INK })}<span class="g${E && E.hi === k ? ' hi' : ''}${E && E.lo === k ? ' lo' : ''}">${T(grade(V[k]), { s: sm ? 3 : 4, c: E && E.lo === k ? '#c0263a' : INK })}</span></div>`).join('') + '</div>'; }
   const p = PLAYER[C.id], tm = t && C.ti >= 0 ? t.teams[C.ti] : null, legs = tm ? tm.legs[C.id] : null, sp = simPlayer(p, legs).s;
-  return `${sprImg(tm ? shirtOf(C.id, C.ti) : p, tm ? tTeam(C.ti) : NEUTRAL, 3)}<div>${T(p.name)}</div>` + (tm ? `<div>${T(tm.full, { c: tTeam(C.ti).color })}</div>` : '') + `<div>${statsImg(sp, legs)}</div>`;
+  return `${sprImg(tm ? shirtOf(C.id, C.ti) : p, tm ? tTeam(C.ti) : NEUTRAL, 3)}<div>${T(p.name)}</div>` + (tm ? `<div>${T(tm.full, { c: tTeam(C.ti).color })}</div>` : '') + `<div class="sts">${[0, 3, 1, 4, 2, 5].map(n => STATS[n]).map(k => `<button data-a="stTip" data-v="${k}" class="${C.tip === k ? 'on' : ''}">${statRow(k, sp[k], (legs && legs[k]) | 0)}</button>`).join('')}</div>` + (C.tip ? `<div class="tip">${T(SDESC[C.tip])}</div>` : '');      // tap a stat: what it does
 }
 // press and hold: a player's card opens after holdMs, with a square closing in on the finger while it waits. Moving or letting go calls it off
 let holdT = null;
@@ -2569,7 +2586,7 @@ const tName = (i, s = 1) => T(ui.tour.teams[i].full, { s, c: tTeam(i).color });
 function tourNew() {
   const lv = LEVELS[Math.min(LEVELS.indexOf(ui.tLevel || 'easy'), (SET.tourUnlocked || 1) - 1)] || 'easy';
   const t = TOUR.create({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), level: lv, name: nameOk(ui.tName) || 'YOUR CREW', seed: (Math.random() * 2 ** 31) | 0, rules: RULES.tour(), kit: ui.tKitPick | 0 });
-  ui.tour = t; ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.ds = null; ui.tSel = null; ui.tRem = false; ui.card = null; ui.tKit = null; ui.tBusy = ui.tNew = ui.tSim = null; ui.tSimSkip = false; tsave();
+  ui.tour = t; ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.ds = null; ui.tSel = null; ui.tNone = false; ui.tRem = false; ui.card = null; ui.tKit = null; ui.tBusy = ui.tNew = ui.tSim = null; ui.tSimSkip = false; tsave();
   tEv('tournament_start', { difficulty: lv, slot: t.slot + 1, rules: t.rules });
   ui.phase = 'tDraft'; ui.tRev = { t0: performance.now(), n: 0 };      // first, the order comes out of the hat (drawReveal starts the picks)
 }
@@ -2580,7 +2597,8 @@ function tourPickId(id, human) {
 }
 function draftTick() {               // the computer picks with a short pause (Skip: no pause) until it is your turn or the draft is over
   clearTimeout(ui.tT); const t = ui.tour; if (!t || ui.phase !== 'tDraft' || ui.tRev) return;
-  const on = TOUR.onClock(t); if (on < 0 || t.teams[on].human) { ui.tSkip = false; return updateUI(); }
+  const on = TOUR.onClock(t); if (on < 0 && !t.repShown) ui.tT = setTimeout(() => { if (ui.phase !== 'tDraft' || ui.tour !== t || ui.card || t.repShown) return; t.repShown = true; tsave(); openCard({ team: TOUR.human(t), intro: true }); updateUI(); }, 900);      // drafted: your report card, which then goes back into your hat
+  if (on < 0 || t.teams[on].human) { ui.tSkip = false; return updateUI(); }
   ui.tT = setTimeout(() => { if (ui.phase !== 'tDraft' || ui.tour !== t || TOUR.onClock(t) !== on) return; tourPickId(TOUR.aiChoice(t), false); updateUI(); draftTick(); }, ui.tSkip ? 30 : CONFIG.ui.draftMs);
 }
 function tourPlay() {                // your game this round: an ordinary game against the computer at the tournament's level
@@ -2628,13 +2646,17 @@ function legUndo() { const t = ui.tour, tm = t.teams[TOUR.human(t)], g = t.given
 function legsDone() { const t = ui.tour, me = TOUR.human(t), given = t.given.slice(), order = t.legOrder || TOUR.lineup(t.teams[me]); for (const [player, stat] of given) tEv('turkey_leg', { round: t.round + 1, player, stat });
   t.given = []; t.legsWon = 0; t.legOrder = null; t.round++; t.stage = 'bracket'; tsave();
   if (given.length && !(ui.dev && ui.devAuto)) { ui.feast = { t0: performance.now(), given, order, n: 0 }; ui.phase = 'tFeast'; } else ui.phase = 'tBracket'; }      // saved first: the munching is only a show on the way to the bracket
+function fridgePins(t) {              // every team's photo and report card, stuck on the fridge with a magnet, a little crooked. Tap one for that team's card
+  const MAG = ['#c0263a', '#2f6e4a', '#2a3f7a', '#e0a82e'];
+  return `<div class="pins">${t.teams.map((tm, i) => { const r = ((i * 37) % 9) - 4, ids = TOUR.lineup(tm); return `<span data-a="team" data-v="${i}" class="pin" style="transform:rotate(${r}deg)"><i class="rc"></i><span class="ph" style="border-bottom-color:${tTeam(i).color}">${ids.map(id => sprImg(shirtOf(id, i), tTeam(i), 1)).join('')}</span><b style="background:${MAG[i % 4]}"></b></span>`; }).join('')}</div>`;
+}
 function tourResume() {
-  const t = TSAVE.read(); if (!t) return; ui.tour = t; TOUR.register(t); ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.tBusy = ui.tNew = ui.tSim = null; ui.tSimSkip = false; ui.tRev = null; ui.tRem = false; ui.card = null; ui.tKit = null;
+  const t = TSAVE.read(); if (!t) return; ui.tour = t; TOUR.register(t); ui.tSort = null; ui.tLast = ''; ui.tSkip = false; ui.tBusy = ui.tNew = ui.tSim = null; ui.tSimSkip = false; ui.tRev = null; ui.tRem = false; ui.tNone = false; ui.card = null; ui.tKit = null;
   if (t.stage === 'draft') { ui.phase = 'tDraft'; return draftTick(); }
   if (t.stage === 'game' && t.cur) {
     const c = t.cur, me = TOUR.human(t), [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
     RULES.apply(c.game.cfg || null); TOUR.useRules(t, t.round); const away = tourKit(t, me, opp);
-    newGame(Object.assign({ mode: 'cpu', squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, tour: t.id, tround: t.round, final: t.round === 2 }, c.game)); game.say = [];
+    newGame(Object.assign({ mode: 'cpu', squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, tour: t.id, tround: t.round, final: t.round === 2 }, c.game)); game.say = []; game.deal = c.game.deal;
     ui.mem = c.mem && c.mem.off && c.mem.def ? c.mem : AI.newMemory(); ui.downs = c.downs | 0; ui.paused = null; ui.run = ui.pb = null;
     if (game.winner != null) { ui.phase = 'over'; return; }
     TRACK.start(c.gid || null); if (!c.gid) TRACK.start(); return startDown();
@@ -2685,12 +2707,12 @@ function tourHTML() {
   if (ph === 'tDraft') {             // hats = the eight teams in draft order (tap one for the team); the living room; the card of whoever you tapped; sort; your team so far and what he would add
     if (ui.tRev) return `<div data-a="tRevX" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px">${big('Draft order')}<canvas id="drev" style="width:100%;image-rendering:pixelated"></canvas></div><div class="bar">${btn('tRevX', 'Skip', { cls: 'go' })}</div>`;
     const on = TOUR.onClock(t), done = on < 0, myTurn = on === me, S = ui.tSort, pool = draftOrder(t), seen = pool.concat(...laterRounds(t).map(L => L.ids));
-    if (!ui.tSel || !seen.includes(ui.tSel)) ui.tSel = pool[0] || null;
+    if (ui.tSel && !seen.includes(ui.tSel)) ui.tSel = null; if (!ui.tSel && !ui.tNone) ui.tSel = pool[0] || null;      // tNone: you tapped him again, nobody chosen
     const sel = ui.tSel, p = sel && PLAYER[sel], can = myTurn && sel && pool.includes(sel);
     return `<div class="dtop"><div class="hats">${t.teams.map((tm, i) => `<span data-a="team" data-v="${i}" class="${i === on ? 'on' : ''}">${hatImg(tm.sq)}</span>`).join('')}</div><div>${done ? '' : myTurn ? T('Your pick', { c: PAL.glow }) : T(t.teams[on].short, { c: tTeam(on).color })}</div></div>`
       + `<canvas id="dstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas>`
-      + (p ? `<div class="dcard"><div class="pic" data-hold="${sel}.-1">${sprImg(p, NEUTRAL, 3)}</div><div class="inf">${T(p.name, { c: INK })}${statsInk(p.stats)}</div></div>` + row(STATS.map(k => btn('tSort', STAB[k], { v: k, on: S === k })).join(''), 'sorts') + (S ? `<div class="hd">${T(SDESC[S])}</div>` : '') : '')
-      + `<div class="dteam"><div class="sl">${[0, 1, 2, 3].map(k => mine.ids[k] ? `<span data-hold="${mine.ids[k]}.${me}">${sprImg(shirtOf(mine.ids[k], me), tTeam(me), 2)}</span>` : '<i></i>').join('')}</div>${barsImg(areaOf(mine), p && !done ? areaOf(mine, [sel]) : null)}</div>`
+      + (p ? `<div class="dcard"><div class="pic" data-hold="${sel}.-1">${sprImg(p, NEUTRAL, 3)}</div><div class="inf">${T(p.name, { c: INK })}${statsInk(p.stats)}</div></div>` : '') + (done ? '' : row(STATS.map(k => btn('tSort', STAB[k], { v: k, on: S === k })).join(''), 'sorts') + (S ? `<div class="hd">${T(SDESC[S])}</div>` : ''))
+      + `<div class="dteam"><div class="lc"><div class="tn">${hatImg(mine.sq)}${T(mine.short, { c: tTeam(me).color })}</div><div class="sl">${[0, 1, 2, 3].map(k => mine.ids[k] ? `<span data-hold="${mine.ids[k]}.${me}">${sprImg(shirtOf(mine.ids[k], me), tTeam(me), 2)}</span>` : '<i></i>').join('')}</div></div><div class="tot" style="border-color:${tTeam(me).color}">${barsImg(areaOf(mine), p && !done ? areaOf(mine, [sel]) : null)}</div></div>`
       + `<div class="bar">${btn('menu', 'Menu', { cls: 'nar' })}${done ? btn('tSee', 'See the bracket', { cls: 'go' }) : myTurn ? (can ? btn('tPick', 'Draft ' + p.name, { v: sel, cls: 'go' }) : btn('tPick', 'Draft', { cls: 'off', dis: true })) : btn('tSkipPicks', 'Skip ahead')}</div>`;
   }
   if (ph === 'tBracket' || ph === 'tEnd') {      // the bracket is a sheet of paper on Grandma's fridge: this round's games in big letters, your game ringed in crayon, earlier rounds on sticky notes
@@ -2701,7 +2723,7 @@ function tourHTML() {
     const mtHTML = (r, m, sz) => { const a = t.br[r][2 * m], b = t.br[r][2 * m + 1], x = t.res[r][m], mineG = alive && !x && ph !== 'tEnd' && (a === me || b === me), live = B && B.r === r && B.m === m, drop = N && N.r === r && N.m === m;
       const rows = tmRow(a, x && x.score[0], x && x.w === a, !!x, drop, sz) + tmRow(b, x && x.score[1], x && x.w === b, !!x, drop, sz);
       return sz > 2 ? `<div class="mt${mineG ? ' mine' : ''}${live ? ' live' : ''}"><div class="tms">${rows}</div><div class="jn"></div><div class="mg${mineG ? ' me' : ''}">${x ? hatImg(t.teams[x.w].sq) : ''}</div></div>` : `<div>${rows}</div>`; };
-    const fridge = `<div class="fridge"><div class="paper"><div class="ttl">${T("Turkey Bowl '94", { c: INK })}</div>${Array.from({ length: 4 >> showR }, (_, m) => mtHTML(showR, m, 3)).join('')}<div class="tro">${trophyImg(t.level, true)}</div></div>`
+    const fridge = `<div class="fridge">${fridgePins(t)}<div class="paper"><div class="ttl">${T("Turkey Bowl '94", { c: INK })}</div>${Array.from({ length: 4 >> showR }, (_, m) => mtHTML(showR, m, 3)).join('')}<div class="tro">${trophyImg(t.level, true)}</div></div>`
       + Array.from({ length: showR }, (_, q) => showR - 1 - q).map(r => `<div class="sticky">${Array.from({ length: 4 >> r }, (_, m) => mtHTML(r, m, 2)).join('')}</div>`).join('') + '</div>';
     if (ph === 'tEnd') { const place = TOUR.finish(t, me);
       return (champ === me ? big('Champions!') + `<div class="hd">${bigTrophy(t.level)}</div><div class="hd">${TOUR.lineup(mine).map(id => sprImg(shirtOf(id, me), tTeam(me), 2, 2)).join('')}</div>` + par(`${mine.full} win the ${t.level} Turkey Bowl '94!`) + (ui.tUnlocked ? par(`${ui.tUnlocked} Turkey Bowl unlocked!`, PAL.glow) : '')
@@ -2710,7 +2732,7 @@ function tourHTML() {
     const mm = TOUR.myMatch(t), pr = alive && mm >= 0 ? TOUR.matches(t, t.round)[mm] : null, opp = pr ? (pr[0] === me ? pr[1] : pr[0]) : -1;
     return fridge + `<div class="bar">${btn('menu', 'Menu', { cls: 'nar' })}${opp >= 0 && t.stage === 'bracket' ? btn('tPlay', 'Play ' + t.teams[opp].full, { cls: 'go' }) : ''}</div>`;
   }
-  if (ph === 'tQB') return `<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px"><div class="hd">${tName(me, 3)}</div><canvas id="qstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas></div><div class="bar">${btn('tSee', 'Back', { cls: 'nar' })}${btn('tKick', 'Kick off', { cls: 'go' })}</div>`;
+  if (ph === 'tQB') return `<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px">${big('Pick quarterback')}<canvas id="qstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas></div><div class="bar">${btn('tSee', 'Back', { cls: 'nar' })}${btn('tKick', 'Kick off', { cls: 'go' })}</div>`;
   if (ph === 'tLegs') {              // a drumstick for each leg still to hand out; tap a stat row (the ones with a +) to feed it one. Rows stay in the order they opened in
     const B = ui.tBump, given = t.legsWon - t.due, order = t.legOrder || TOUR.lineup(mine), qb = TOUR.lineup(mine)[0];
     return big('Turkey legs!') + `<div class="hd" style="line-height:0">${Array.from({ length: t.legsWon }, (_, n) => drumImg(n >= given)).join('')}</div>`
@@ -2828,7 +2850,7 @@ function startDown() {
   if (two && game.tour && !scene) { SFX.play('whistle'); announce('Two-minute warning.', 'Ref:'); }
   if (ui.qbPend && game.tour && ui.tour && game.offense !== 0) { const t = ui.tour, me = TOUR.human(t), id = TOUR.tid(me); game.squads[id] = TOUR.squadOf(t.teams[me]); game.order[id] = { off: [0, 1, 2, 3], def: [0, 1, 2, 3] }; ui.qbPend = false; }      // a new QB: between possessions
   const los = ui.los = game.los, o = game.offense;
-  ui.offForms = genForms(OFF_FORMS, los); ui.defForms = genForms(DEF_FORMS, los);
+  { const rd = game.deal != null && !isNet() ? rngOf(game.deal) : Math.random; game.deal = null; ui.offForms = genForms(OFF_FORMS, los, rd); ui.defForms = genForms(DEF_FORMS, los, rd); }
   ui.offPick = 0; ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++;
   const go = scene ? () => g2Then(nextDown) : nextDown;
   if (ui.walkPend && !isNet()) return walkThen(go);      // online, the host sends the next down first and walks while the guest does
@@ -2919,10 +2941,11 @@ function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && 
   ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
-  if (game.tour) { if (ui.tour && ui.tour.id === game.tour) { ui.tour.cur = { gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu, winner: game.winner, order: game.order }, clockState()) }; tsave(); } return; }      // a Turkey Bowl game lives in the tournament's save
+  game.deal = (Math.random() * 2 ** 31) | 0;      // the next down's formation choices, dealt now so a reload shows the same three
+  if (game.tour) { if (ui.tour && ui.tour.id === game.tour) { ui.tour.cur = { gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: Object.assign({ deal: game.deal, score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu, winner: game.winner, order: game.order }, clockState()) }; tsave(); } return; }      // a Turkey Bowl game lives in the tournament's save
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
   if (game.winner != null) { SAVE.clear(SAVE.K.game); ui.save = null; return; }
-  ui.save = SAVE.write(SAVE.K.game, { mode: game.mode, gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu }, clockState()) });
+  ui.save = SAVE.write(SAVE.K.game, { mode: game.mode, gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: Object.assign({ deal: game.deal, score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu }, clockState()) });
 }
 // the announcer: one short line per thing that happens, shown in the caption bar as the play runs
 function commentary(run) {
@@ -3083,7 +3106,7 @@ const actions = {
   fit() { ui.camMan = false; },
   saveGo() {                         // Continue: pick the saved game up at the start of its next down
     const s = ui.save; if (!s) return;
-    RULES.apply(s.game.cfg || null); newGame(Object.assign({ mode: s.mode }, s.game)); game.say = []; ui.mem = s.mem && s.mem.off && s.mem.def ? s.mem : AI.newMemory(); ui.downs = s.downs | 0; ui.paused = null;
+    RULES.apply(s.game.cfg || null); newGame(Object.assign({ mode: s.mode }, s.game)); game.say = []; game.deal = s.game.deal; ui.mem = s.mem && s.mem.off && s.mem.def ? s.mem : AI.newMemory(); ui.downs = s.downs | 0; ui.paused = null;
     if (game.cpu) ui.level = game.cpu.level;
     TRACK.start(s.gid || null); if (!s.gid) TRACK.start();
     startDown();
@@ -3165,7 +3188,9 @@ const actions = {
   tPlay() { ui.phase = 'tQB'; ui.qbToss = null; },      // first, who plays quarterback
   tKick() { tourPlay(); },
   card(v) { const [id, ti] = String(v).split('.'); if (PLAYER[id]) openCard({ id, ti: ti == null ? -1 : +ti }); },
-  cardX() { if (performance.now() - (ui.cardAt || 0) < 350) return; const C = ui.card; ui.card = C && C.back != null ? { team: C.back } : null; },      // (not the tap that opened it.) A player opened from a team card goes back to the team
+  stTip(v) { const C = ui.card; if (C) C.tip = C.tip === v ? null : v; },
+  cardX() { if (performance.now() - (ui.cardAt || 0) < 350) return; const C = ui.card; if (C && C.tip) { C.tip = null; return; }
+    if (C && C.intro) return shrinkCard(C.team); ui.card = C && C.back != null ? { team: C.back } : null; },      // (not the tap that opened it.) A player opened from a team card goes back to the team
   qbMenu() { ui.paused = 'qb'; },
   tNext() { tourAfterGame(); },
   tSimSkip() { ui.tSimSkip = true; clearTimeout(ui.tT); tourSim(); },
@@ -3401,7 +3426,7 @@ document.addEventListener('pointerdown', e => {      // the draft stage: tap a p
   if (e.target.id === 'dstage' && ui.ds && ui.ds.order) { const D = ui.ds, x = e.offsetX / D.k, y = e.offsetY / D.k, dr = D.door;
     if (dr && x >= dr.x && x < dr.x + dr.w && y >= dr.y && y < dr.y + dr.h) { ui.tRem = !ui.tRem; SFX.play('tap'); return updateUI(); }
     const j = y < D.top ? -1 : Math.floor((y - D.top) / STG.row), id = at(j < 0 ? D.order : (D.later[j] || { ids: [] }).ids, D.x, D, x);
-    if (id) { ui.tSel = id; SFX.play('tap'); updateUI(); holdStart(e, { id, ti: -1 }); } }
+    if (id) { ui.tSel = ui.tSel === id ? null : id; ui.tNone = !ui.tSel; SFX.play('tap'); updateUI(); holdStart(e, { id, ti: -1 }); } }
   else if (e.target.id === 'qstage' && ui.qs) { const Q = ui.qs, i = clamp(Math.floor((e.offsetX / Q.k - Q.g) / Q.colW), 0, 3), id = Q.ids[i], t = ui.tour, tm = t.teams[Q.me], was = TOUR.lineup(tm)[0]; if (!id) return;
     if (id !== was) { tm.qb = id; tsave(); ui.qbToss = { from: Q.ids.indexOf(was), to: i, t0: performance.now() }; if (ui.paused === 'qb') ui.qbPend = true; SFX.play('throw'); }      // toss him the ball
     holdStart(e, { id, ti: Q.me }); }
@@ -3741,7 +3766,7 @@ function updateUI() {
   if (ph === 'formOff' || ph === 'formDef') {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
     steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
-    top = lab('Formation') + row(opts.map((f, i) => btn('form', f.name, { s: f.name.length > 7 && innerWidth < 360 ? 1 : 2, v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
+    top = row(opts.map((f, i) => btn('form', f.name, { s: f.name.length > 7 && innerWidth < 360 ? 1 : 2, v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
     barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
   } else if (ph === 'planOff') {
     const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = missing().length, need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => jerseyOf(P[i].role);
@@ -3836,7 +3861,7 @@ function updateUI() {
     const ts = TSAVE.read(), tline = t => { const me = t.teams.findIndex(x => x.human); return `<div class="hd">${T(`${t.teams[me].full}, ${t.level}`)}</div><div class="hd">${T(t.stage === 'draft' ? `Drafting: pick ${t.pick + 1} of 32` : t.stage === 'done' ? 'Finished' : t.stage === 'legs' ? 'Turkey legs to hand out' : `${ROUNDN[t.round] || ''}${t.stage === 'game' && t.cur ? `: ${t.cur.game.score[0]} - ${t.cur.game.score[1]}` : ''}`, { c: PAL.dim })}</div>`; };
     const first = !SET.tutDone && !sv && !ts && !rj && !((SET.unlocked | 0) > 1); $('menu').classList.toggle('first', first);      // first launch: only the tutorial, until it has been finished once
     setHTML($('menu'), first ? btn('how', 'Play Tutorial', { cls: 'go' }) + `<div class="credit">${T('by JarHead Labs', { c: PAL.dim })}<a href="../privacy/">${T('Privacy', { c: PAL.dim })}</a></div>` : (rj ? card(`Online game ${rj.code}`, line(rj, '') + row(btn('rejoin', 'Rejoin', { cls: 'go' }) + btn('rejoinX', 'Forget'))) : '')
-      + (sv ? card('Game in progress', line(sv.game, sv.mode === 'cpu' ? `vs computer, ${sv.game.cpu.level}` : 'same phone') + row(btn('saveGo', 'Continue', { cls: 'go' }) + btn('saveNew', 'New game'))) : '')
+      + (sv ? card(sv.mode === 'cpu' ? 'Quick Game in progress' : 'Game in progress', line(sv.game, sv.mode === 'cpu' ? `vs computer, ${sv.game.cpu.level}` : 'same phone') + row(btn('saveGo', 'Continue', { cls: 'go' }) + btn('saveNew', 'New game'))) : '')
       + (ts ? card('Turkey Bowl in progress', tline(ts) + row(btn('tCont', 'Continue', { cls: 'go' }) + btn('tAbandon', ui.tAbArm ? 'Sure? Tap again' : 'Abandon', { cls: ui.tAbArm ? 'warn' : '' }))) : '')
       + (sv && ts ? '' : row((sv ? '' : btn('levels', 'Quick play', { cls: 'go' })) + (ts ? '' : btn('tour', 'Turkey Bowl', { cls: 'go' }))))
       + btn('friend', 'Play a friend') + row(btn('how', 'How to play') + gear('', 'ic'))
