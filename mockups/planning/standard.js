@@ -45,7 +45,7 @@
   const modeBtn = (m, l, cls) => `<button data-a="mode" data-v="${m}" class="${cls} ${st.mode === m ? 'on' : ''}">${T(l, st.mode === m ? PAL.k : PAL.w, 1)}</button>`;
   function passRow() { const live = st.mode === 'live';
     if (!MV) return lrow('Reads', slots() + AFT(), 'reads');
-    if (MV === 'A') return `<div class="tabs">${modeBtn('reads', 'Reads', 'tab')}${modeBtn('live', 'Live', 'tab')}</div><div class="row reads">${live ? liveRow() : slots()}${AFT()}</div>`;      // A: the row's label is the switch
+    if (MV === 'A') return lrow('Throw', `<div class="tabs">${modeBtn('reads', 'Reads', 'tab')}${modeBtn('live', 'Live', 'tab')}</div>${live ? liveRow(NARROW) : slots(NARROW)}${AFT()}`, 'reads');      // A: Reads over Live at the head of the row, the slots and the clock choice beside them
     if (MV === 'B') return lrow(live ? 'Live' : 'Reads', `<button data-a="mode" data-v="${live ? 'reads' : 'live'}" class="flip">${T(live ? 'Live' : 'Reads', PAL.w, 1)}${T('<>', PAL.dim, 1)}</button>` + (live ? liveRow(NARROW) : slots(NARROW)) + AFT(), 'reads');      // B: one button at the head of the row flips it
     return lrow(live ? 'Live' : 'Reads', (live ? liveRow() : slots()) + AFT(), 'reads'); }      // C: the choice was made in the Play row
   function ui() {
