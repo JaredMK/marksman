@@ -20,7 +20,10 @@ button.on{background:var(--w);border-color:var(--w)}button.go{background:var(--g
 .routes{gap:3px}.rt{min-height:40px;padding:1px 0;display:flex;flex-direction:column;align-items:center;justify-content:center}.rt img.ic{margin:0}
 .saved .sv{flex:none;width:52px;min-height:30px}
 .slot{flex:none;width:32px;height:32px;border:2px dashed var(--dim);border-radius:50%;display:flex;align-items:center;justify-content:center}.slot.set{background:var(--glow);border:2px solid var(--k)}.slot.run{border:2px solid var(--glow)}
-.reads{align-items:center;gap:2px}.aft{flex:none;width:74px;margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;align-content:center}
+.reads{align-items:center;gap:2px}
+.slot.live{border:2px solid var(--glow);box-shadow:0 0 0 2px #000,0 0 0 4px var(--glow)}.slot.live+.slot.live{margin-left:10px}.slot.sm{width:26px;height:26px}
+.tabs{display:flex;gap:3px;margin:5px 0 3px}.tab{flex:none;min-height:22px;padding:0 8px;box-shadow:none}
+.flip{flex:none;width:46px;min-height:32px;margin-right:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}.sv{display:flex;flex-direction:column;align-items:center;justify-content:center}.aft{flex:none;width:74px;margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;align-content:center}
 .act{margin-top:7px}.act .sq{flex:none;width:40px}.act .pvb{flex:none;width:96px}.act button{min-height:40px}
 .nx.pulse{animation:pu 1s steps(2) infinite}@keyframes pu{50%{background:var(--w);border-color:var(--w)}}
 .timing{align-items:center;margin-bottom:4px}.timing input{flex:1;accent-color:#ffd76a;height:20px}

@@ -2,11 +2,11 @@
 // Formations and routes come from the game's own code (../../play/index.html, untouched), the art from ../turkey-bowl/kit.js.
 'use strict';
 (async () => {
-  const Q = new URLSearchParams(location.search), SIZE = Q.get('s') || 'fit', SHARP = Q.get('sharp') !== '0', ZO = Q.get('zo') === '1', $ = id => document.getElementById(id);
+  const Q = new URLSearchParams(location.search), SIZE = Q.get('s') || 'fit', SHARP = Q.get('sharp') !== '0', ZO = Q.get('zo') === '1', MV = (Q.get('m') || '').toUpperCase(), $ = id => document.getElementById(id);
   const txt = await (await fetch('../../play/index.html')).text(), src = /<script>([\s\S]*?)<\/script>/.exec(txt)[1], B = new Function(src.slice(0, src.indexOf("if (typeof document !== 'undefined') (function initUI")) + '\nreturn BB;')();
-  const link = (o, l, on) => `<a href="?s=${o.s || SIZE}&sharp=${(o.sharp != null ? o.sharp : SHARP) ? 1 : 0}&zo=${(o.zo != null ? o.zo : ZO) ? 1 : 0}"${on ? ' class="on"' : ''}>${l}</a>`;
+  const link = (o, l, on) => `<a href="?s=${o.s || SIZE}&sharp=${(o.sharp != null ? o.sharp : SHARP) ? 1 : 0}&zo=${(o.zo != null ? o.zo : ZO) ? 1 : 0}${(o.m != null ? o.m : MV) ? '&m=' + (o.m != null ? o.m : MV) + (o.live ? '&live=1' : '') : ''}"${on ? ' class="on"' : ''}>${l}</a>`;
   $('nav').innerHTML = '<a href="./">All</a>' + ['se', 'max', 'fit'].map(k => link({ s: k }, { se: 'SE', max: 'Max', fit: 'Mine' }[k], k === SIZE)).join('')
-    + link({ sharp: false }, 'Blurry', !SHARP) + link({ sharp: true }, 'Sharp', SHARP) + link({ zo: !ZO }, 'Zoom out', ZO);
+    + (MV ? ['A', 'B', 'C'].map(k => link({ m: k }, k, k === MV)).join('') : link({ sharp: false }, 'Blurry', !SHARP) + link({ sharp: true }, 'Sharp', SHARP) + link({ zo: !ZO }, 'Zoom out', ZO));      // ?m=A..C: the reads / live choice, three ways
   const stage = $('stage'), SW = SIZE === 'se' ? 320 : SIZE === 'max' ? 430 : Math.min(window.innerWidth, 430), SH = SIZE === 'se' ? 568 : SIZE === 'max' ? 932 : window.innerHeight - $('top').offsetHeight, NARROW = SW < 360;
   const fit = Math.min(1, window.innerWidth / SW, (window.innerHeight - $('top').offsetHeight) / SH); stage.style.cssText = `width:${SW}px;height:${SH}px;transform:scale(${fit});`;
   // pixel text as images, the way the game does it; a label wraps between words
@@ -15,12 +15,13 @@
   const btn = (a, label, o = {}) => `<button data-a="${a}"${o.v != null ? ` data-v="${o.v}"` : ''} class="${o.on ? 'on' : ''} ${o.cls || ''}"${o.dis ? ' disabled' : ''}>${o.raw || ''}${T(label, o.on || /go/.test(o.cls || '') ? PAL.k : o.dis ? '#7a6a50' : PAL.w, o.sc || 2)}</button>`;
   const lrow = (label, inner, cls = '') => `<div class="lab">${T(label, PAL.dim, 1)}</div><div class="row ${cls}">${inner}</div>`;      // every row: the same small label above it
   const los = 20, forms = B.genForms(B.OFF_FORMS, los, B.rngMake(3)), def = B.placeForm(B.DEF_FORMS[2], los, false).pts, oR = B.teamPlayers('pie'), dR = B.teamPlayers('gravy'), oT = B.TEAMS.pie, dT = B.TEAMS.gravy;
-  const ROUTES = ['go', 'slant', 'out', 'post', 'curl', 'flat'], SAVED = [['go', 'slant', 'out'], ['post', 'curl', 'flat'], ['slant', 'go', 'curl']];
+  const ROUTES = ['go', 'slant', 'out', 'post', 'curl', 'flat'], SAVED = [['go', 'slant', 'out'], ['post', 'curl', 'flat'], ['slant', 'go', 'curl']], SMODE = ['reads', 'live', 'reads'];      // a saved play remembers how its QB throws
   const SHAPE = { drawn: [[3, 11], [6, 7], [4, 4], [10, 1]], go: [[7, 11], [7, 1]], slant: [[4, 11], [4, 7], [11, 1]], out: [[4, 11], [4, 4], [12, 4]], post: [[5, 11], [5, 5], [10, 1]], curl: [[5, 11], [5, 2], [9, 2], [9, 6]], flat: [[4, 11], [4, 8], [12, 8]], block: [[7, 11], [7, 4], [3, 4], [11, 4]] };
   const icon = (n, col) => { const c = mkCanvas(15, 13), x = c.getContext('2d'), p = SHAPE[n]; for (let i = 1; i < p.length; i++) pline(x, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1], col, n === 'drawn' ? 2 : 0, n === 'drawn' ? 1 : 0, 1); return `<img class="px ic" src="${c.toDataURL()}" style="width:30px;height:26px">`; };
   const UNDO = '..#....../.##....../#######../.##....#./..#.....#/........#/.......#./..#####..'.split('/'), undoIcon = col => { const c = mkCanvas(9, 8), x = c.getContext('2d'); UNDO.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') R(x, i, j, 1, 1, col); })); return `<img class="px" src="${c.toDataURL()}" style="width:18px;height:16px">`; };
-  const st = { step: 'form', fi: 0, sel: 1, asg: {}, pt: 'pass', reads: [], ballTo: 0, keep: null, after: 'yards', saved: -1, pv: false, blockPick: false, pan: 0, undo: [] };
-  const snap = () => { st.undo.push(JSON.stringify([st.asg, st.reads, st.saved, st.pt, st.ballTo, st.keep])); if (st.undo.length > 30) st.undo.shift(); };
+  const st = { step: 'form', fi: 0, sel: 1, asg: {}, pt: 'pass', reads: [], ballTo: 0, keep: null, after: 'yards', saved: -1, pv: false, blockPick: false, pan: 0, undo: [], mode: 'reads' };
+  if (MV) { SAVED[0].forEach((r, k) => { st.asg[k + 1] = { name: r }; }); st.step = 'qb'; st.saved = 0; if (Q.get('live') === '1') st.mode = 'live'; }      // the choice mockups open on the QB step
+  const snap = () => { st.undo.push(JSON.stringify([st.asg, st.reads, st.saved, st.pt, st.ballTo, st.keep, st.mode])); if (st.undo.length > 30) st.undo.shift(); };
   const off = () => forms[st.fi].pts, routePts = i => { const a = st.asg[i], p = off()[i]; if (!a || a.block) return null; return [p].concat(a.pts || B.presetRoute(a.name, p, los, !!a.flip).pts); };
   const job = i => { const a = st.asg[i]; return !a ? '?' : a.block ? (a.target != null ? 'BLOCK' : 'PROTECT') : a.pts ? 'DRAWN' : a.name.toUpperCase(); };
   const runner = i => st.asg[i] && !st.asg[i].block;
@@ -31,21 +32,32 @@
     if (st.step === 'form') return { label: 'Lock formation', go: () => { st.step = 'routes'; } };
     if (st.step === 'routes') { const nx = open.find(i => i !== st.sel); return nx ? { label: 'Next player', go: () => { st.sel = nx; } } : open.length ? { label: 'Next player', dis: true } : { label: 'QB', go: () => { st.step = 'qb'; } }; }
     if (open.length) return { label: 'Next player', go: () => { st.step = 'routes'; st.sel = open[0]; } };
-    if (st.pt === 'pass' && !st.reads.length) return { label: 'Pick 1st read', need: true };
+    if (st.pt === 'pass' && st.mode !== 'live' && !st.reads.length) return { label: 'Pick 1st read', need: true };
     if (st.pt === 'handoff' && !runner(st.ballTo)) return { label: 'Pick ball carrier', need: true };
     if (st.pt === 'handoff' && farCarrier()) return { label: 'Fix the handoff', need: true, warn: `Too far for a handoff! Move ${oR[st.ballTo].num}'s route closer to the QB.` };
     if (st.pt === 'keep' && st.keep == null) return { label: 'Draw QB run', need: true };
     return { label: 'Lock in', lock: true }; };
   const thumb = f => { const c = mkCanvas(56, 24), x = c.getContext('2d'); R(x, 0, 0, 56, 24, PAL.g2); R(x, 0, 0, 56, 12, PAL.g1); pline(x, 0, 5, 55, 5, PAL.blue, 3, 2); for (const p of f.pts) { const px = Math.round(p.x / 26 * 50) + 1, py = Math.round(6 + (los - p.y) * 3.4); R(x, px - 1, py - 1, 5, 5, PAL.k); R(x, px, py, 3, 3, oT.color); } return c.toDataURL(); };
+  // the pass row. Reads: the 1 > 2 > 3 > Run slots. Live: who can be tapped during the play, and the QB's Run
+  const AFT = () => `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`;
+  const slots = sm => [0, 1, 2].map(k => `<span class="slot ${sm ? 'sm' : ''} ${st.reads[k] ? 'set' : ''}">${T(st.reads[k] ? String(oR[st.reads[k]].num) : String(k + 1), st.reads[k] ? PAL.k : PAL.dim, sm ? 1 : 2)}</span>${T('>', PAL.dim, sm ? 1 : 2)}`).join('') + `<span class="slot run ${sm ? 'sm' : ''}">${T('RUN', PAL.glow, 1)}</span>`;
+  const liveRow = sm => [1, 2, 3].filter(runner).map(i => `<span class="slot live ${sm ? 'sm' : ''}">${T(String(oR[i].num), PAL.glow, sm ? 1 : 2)}</span>`).join('') + `<span class="slot live run ${sm ? 'sm' : ''}">${T('RUN', PAL.glow, 1)}</span>`;
+  const modeBtn = (m, l, cls) => `<button data-a="mode" data-v="${m}" class="${cls} ${st.mode === m ? 'on' : ''}">${T(l, st.mode === m ? PAL.k : PAL.w, 1)}</button>`;
+  function passRow() { const live = st.mode === 'live';
+    if (!MV) return lrow('Reads', slots() + AFT(), 'reads');
+    if (MV === 'A') return `<div class="tabs">${modeBtn('reads', 'Reads', 'tab')}${modeBtn('live', 'Live', 'tab')}</div><div class="row reads">${live ? liveRow() : slots()}${AFT()}</div>`;      // A: the row's label is the switch
+    if (MV === 'B') return lrow(live ? 'Live' : 'Reads', `<button data-a="mode" data-v="${live ? 'reads' : 'live'}" class="flip">${T(live ? 'Live' : 'Reads', PAL.w, 1)}${T('<>', PAL.dim, 1)}</button>` + (live ? liveRow(NARROW) : slots(NARROW)) + AFT(), 'reads');      // B: one button at the head of the row flips it
+    return lrow(live ? 'Live' : 'Reads', (live ? liveRow() : slots()) + AFT(), 'reads'); }      // C: the choice was made in the Play row
   function ui() {
     const a = st.asg[st.sel], n = next(), pill = (k, l) => `<button data-a="step" data-v="${k}" class="pill ${st.step === k ? 'on' : ''}">${T(l, st.step === k ? PAL.k : PAL.w)}</button>`;
     let rows;
     if (st.step === 'form') rows = lrow('Formation', forms.map((f, i) => `<button data-a="form" data-v="${i}" class="card ${i === st.fi ? 'on' : ''}"><img class="th" src="${thumb(f)}">${T(f.name, i === st.fi ? PAL.k : PAL.w, NARROW ? 1 : 2)}</button>`).join(''));
     else if (st.step === 'routes') rows = lrow('Players', [1, 2, 3].map(i => `<button data-a="sel" data-v="${i}" class="chip ${st.sel === i ? 'on' : ''} ${st.asg[i] ? '' : 'need'}">${T(String(oR[i].num), st.sel === i ? PAL.k : PAL.w)}${T(job(i), st.sel === i ? PAL.k : st.asg[i] ? PAL.dim : PAL.glow, 1)}</button>`).join(''))
       + lrow('Routes', ['drawn'].concat(ROUTES, 'block').map(r => { const on = !!a && (r === 'drawn' ? !!a.pts : r === 'block' ? !!a.block : a.name === r); return `<button data-a="route" data-v="${r}" class="rt ${on ? 'on' : ''}">${icon(r, on ? PAL.k : PAL.w)}${T(r, on ? PAL.k : PAL.w, 1)}</button>`; }).join(''), 'routes')
-      + lrow('Prev routes', SAVED.map((_, k) => btn('saved', 'ABC'[k], { v: k, on: st.saved === k, cls: 'sv' })).join(''), 'saved');
-    else rows = lrow('Play', ['pass', 'handoff', 'keep'].map(k => btn('pt', k, { v: k, on: st.pt === k })).join(''))
-      + (st.pt === 'pass' ? lrow('Reads', [0, 1, 2].map(k => `<span class="slot ${st.reads[k] ? 'set' : ''}">${T(st.reads[k] ? String(oR[st.reads[k]].num) : String(k + 1), st.reads[k] ? PAL.k : PAL.dim)}</span>${T('>', PAL.dim)}`).join('') + `<span class="slot run">${T('RUN', PAL.glow, 1)}</span>` + `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`, 'reads')
+      + lrow('Prev routes', SAVED.map((_, k) => `<button data-a="saved" data-v="${k}" class="sv ${st.saved === k ? 'on' : ''}">${T('ABC'[k], st.saved === k ? PAL.k : PAL.w)}${MV && SMODE[k] === 'live' ? T('Live', st.saved === k ? PAL.k : PAL.glow, 1) : ''}</button>`).join(''), 'saved');
+    else rows = (MV === 'C' ? lrow('Play', [['pass', 'reads', 'Pass'], ['pass', 'live', 'Live'], ['handoff', '', 'Handoff'], ['keep', '', 'Keep']].map(([k, m, l]) => { const on = st.pt === k && (!m || st.mode === m); return `<button data-a="pt" data-v="${k}" data-m="${m}" class="${on ? 'on' : ''}">${T(l, on ? PAL.k : PAL.w, NARROW ? 1 : 2)}</button>`; }).join(''))
+        : lrow('Play', ['pass', 'handoff', 'keep'].map(k => btn('pt', k, { v: k, on: st.pt === k })).join('')))
+      + (st.pt === 'pass' ? passRow()
         : st.pt === 'handoff' ? lrow('Ball to', [1, 2, 3].map(i => btn('ballTo', String(oR[i].num), { v: i, on: st.ballTo === i, dis: !runner(i) })).join('') + `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`)
         : lrow('QB run', btn('keepDrawn', 'Drawn', { on: !!(st.keep && st.keep.pts), sc: 1 }) + ['Dive', '<Sweep', 'Sweep>'].map((l, i) => btn('keep', l, { v: i, on: st.keep === i, sc: 1 })).join('') + `<button data-a="after" class="aft">${T(st.after === 'yards' ? 'Go for yards' : 'Stop the clock', PAL.w, 1)}</button>`));
     $('warn').innerHTML = st.warn ? T(st.warn.t, PAL.w) : ''; $('warn').style.display = st.warn ? 'block' : 'none'; $('warn').style.bottom = $('bar').offsetHeight + 6 + 'px';
@@ -55,7 +67,7 @@
       + `<button data-a="next" class="nx ${n.need ? 'need' : 'go'} ${n.lock ? 'pulse' : ''}"${n.dis ? ' disabled' : ''}>${T(n.label, n.need ? PAL.glow : PAL.k)}</button></div>`;
   }
   stage.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-    if (a === 'undo') { const s = st.undo.pop(); if (s) [st.asg, st.reads, st.saved, st.pt, st.ballTo, st.keep] = JSON.parse(s); return ui(); }
+    if (a === 'undo') { const s = st.undo.pop(); if (s) [st.asg, st.reads, st.saved, st.pt, st.ballTo, st.keep, st.mode] = JSON.parse(s); return ui(); }
     if (a !== 'step' && a !== 'sel' && a !== 'pv' && a !== 'next') snap();
     if (a === 'step') { st.step = v; st.blockPick = false; }
     if (a === 'form') { st.fi = +v; st.asg = {}; st.reads = []; st.saved = -1; }
@@ -65,6 +77,7 @@
       else if (on) delete st.asg[st.sel];      // and once more: cleared
       else if (v === 'block') { st.asg[st.sel] = { block: true, target: null }; st.blockPick = true; } else if (v === 'drawn') { delete st.asg[st.sel]; st.hint = performance.now(); } else st.asg[st.sel] = { name: v };
       st.reads = st.reads.filter(runner); }
+    if (a === 'mode') st.mode = v; if (a === 'pt' && b.dataset.m) st.mode = b.dataset.m; if (a === 'saved' && MV && st.saved !== +v) st.mode = SMODE[+v];
     if (a === 'saved') { if (st.saved === +v) { st.saved = -1; st.asg = {}; st.reads = []; st.sel = 1; }      // tap the selected one again: cleared
       else { st.saved = +v; st.asg = {}; SAVED[+v].forEach((r, k) => { st.asg[k + 1] = { name: r }; }); st.reads = []; } }
     if (a === 'clear') { st.asg = {}; st.reads = []; st.saved = -1; st.sel = 1; st.ballTo = 0; }
@@ -88,7 +101,7 @@
     if (st.step === 'form') return;
     if (st.blockPick && d >= 0) { snap(); st.asg[st.sel] = { block: true, target: d }; st.blockPick = false; return ui(); }
     if (st.step === 'qb' && st.pt === 'keep' && i === 0) { drag = { i: 0, pts: [], moved: false, x: px, y: py }; return; }
-    if (st.step === 'qb') { if (i > 0 && runner(i)) { snap(); if (st.pt === 'pass') { const k = st.reads.indexOf(i); if (k >= 0) st.reads.splice(k, 1); else if (st.reads.length < 3) st.reads.push(i); } else if (st.pt === 'handoff') st.ballTo = i; ui(); } return; }
+    if (st.step === 'qb') { if (st.pt === 'pass' && st.mode === 'live') return; if (i > 0 && runner(i)) { snap(); if (st.pt === 'pass') { const k = st.reads.indexOf(i); if (k >= 0) st.reads.splice(k, 1); else if (st.reads.length < 3) st.reads.push(i); } else if (st.pt === 'handoff') st.ballTo = i; ui(); } return; }
     if (i > 0) { st.sel = i; st.blockPick = false; drag = { i, pts: [], moved: false, x: px, y: py }; ui(); } });
   cv.addEventListener('pointermove', e => { if (!drag) return; const [px, py] = P(e); drag.px = px; drag.py = py; if (!drag.moved && Math.hypot(px - drag.x, py - drag.y) > 5) drag.moved = true;
     if (drag.moved) { const q = { x: Math.max(0.8, Math.min(25.2, FX(px))), y: FY(py) }, l = drag.pts[drag.pts.length - 1] || off()[drag.i]; if (Math.hypot(q.x - l.x, q.y - l.y) > 0.6) drag.pts.push(q); } });
@@ -108,12 +121,13 @@
     for (const [x, y, col] of specks) R(c, X(x), Y(y), 2, 1, col);
     for (let y = 10; y < 60; y += 10) ptext(c, String(y), X(0) + 3, Y(y) - 3, 'rgba(255,246,216,.5)');
     pline(c, X(0), Y(40) + 1, X(26), Y(40) + 1, PAL.k, 0, 0, 1); pline(c, X(0), Y(40), X(26), Y(40), '#f8e020', 0, 0, 2); pline(c, X(0), Y(los), X(26), Y(los), PAL.blue, 4, 3);
-    const draw = (q, pl, team, face, o = {}) => { const x = X(q.x), y = Y(q.y); shadowOf(c, x + 2, y - 1, 13); c.globalAlpha = o.dim ? 0.5 : 1; c.drawImage(spr(pl, team, face, o.qb ? 1 : 0), x - 9, y - 27); c.globalAlpha = 1;
+    const ringAt = (x, y, r, col) => { for (let k = 0; k < 44; k++) { if (k % 4 === Math.floor(now / 160) % 4) continue; const an = k / 44 * Math.PI * 2; R(c, x + Math.cos(an) * r - 1, y + Math.sin(an) * r * 0.9 - 1, 3, 3, PAL.k); } for (let k = 0; k < 44; k++) { if (k % 4 === Math.floor(now / 160) % 4) continue; const an = k / 44 * Math.PI * 2; R(c, x + Math.cos(an) * r, y + Math.sin(an) * r * 0.9, 1, 1, col); } };
+    const draw = (q, pl, team, face, o = {}) => { const x = X(q.x), y = Y(q.y); if (o.ring) { ringAt(x, y - 12, 17, PAL.glow); if (o.ring === 'RUN') ptext(c, 'RUN', x, y + 8, PAL.glow, 1, { align: 'center', outline: PAL.k }); } shadowOf(c, x + 2, y - 1, 13); c.globalAlpha = o.dim ? 0.5 : 1; c.drawImage(spr(pl, team, face, o.qb ? 1 : 0), x - 9, y - 27); c.globalAlpha = 1;
       if (o.sel) for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const bx = x + sx * 11, by = y - 12 + sy * 17; R(c, sx < 0 ? bx : bx - 3, by, 4, 1, PAL.w); R(c, bx, sy < 0 ? by : by - 3, 1, 4, PAL.w); }
       if (o.tag) { R(c, x - 5, y - 37, 11, 9, PAL.k); R(c, x - 4, y - 36, 9, 7, PAL.glow); ptext(c, o.tag, x - 2, y - 36, PAL.k); } if (o.need && Math.floor(now / 350) % 2) ptext(c, '?', x + 8, y - 34, PAL.glow, 1, { outline: PAL.k }); };
     def.slice().sort((a, b) => b.y - a.y).forEach(q => draw(q, dR[def.indexOf(q)], dT, true, { sel: st.blockPick && Math.floor(now / 300) % 2 }));
     const needQB = st.needAt && now - st.needAt < 1500 && Math.floor(now / 200) % 2;
-    O.slice().sort((a, b) => b.y - a.y).forEach(q => { const i = O.indexOf(q), r = st.reads.indexOf(i); draw(q, oR[i], oT, false, { qb: i === 0, sel: (st.step === 'routes' && st.sel === i) || (needQB && i > 0 && runner(i)), dim: st.step === 'routes' && i !== st.sel && !drag, tag: st.step === 'qb' && st.pt === 'pass' && r >= 0 ? String(r + 1) : st.step === 'qb' && st.pt === 'handoff' && st.ballTo === i ? '*' : null, need: st.step === 'routes' && i > 0 && !st.asg[i] }); });
+    O.slice().sort((a, b) => b.y - a.y).forEach(q => { const i = O.indexOf(q), r = st.reads.indexOf(i); draw(q, oR[i], oT, false, { qb: i === 0, sel: (st.step === 'routes' && st.sel === i) || (needQB && i > 0 && runner(i)), dim: st.step === 'routes' && i !== st.sel && !drag, ring: st.step === 'qb' && st.pt === 'pass' && st.mode === 'live' && (i === 0 || runner(i)) ? (i === 0 ? 'RUN' : 1) : 0, tag: st.step === 'qb' && st.pt === 'pass' && st.mode !== 'live' && r >= 0 ? String(r + 1) : st.step === 'qb' && st.pt === 'handoff' && st.ballTo === i ? '*' : null, need: st.step === 'routes' && i > 0 && !st.asg[i] }); });
     if (st.step !== 'form') for (const i of [1, 2, 3]) { const pts = routePts(i), a = st.asg[i]; if (pts) poly(pts, st.sel === i && st.step === 'routes' ? PAL.glow : PAL.w, 2, !(st.sel === i)); else if (a && a.block) { const t = a.target != null ? def[a.target] : O[0]; poly([O[i], t], PAL.w, 1, a.target == null); } }
     if (st.step === 'qb' && st.pt === 'keep') { const r = qbRun(); if (r) poly(r, PAL.glow, 2); else if (!drag) { const q = O[0], k = Math.floor(now / 210) % 4; poly([{ x: q.x, y: q.y + 1.4 }, { x: q.x, y: q.y + 2.8 + k * 1.1 }], PAL.glow, 2); } }
     if (drag && drag.moved && drag.pts.length) poly([O[drag.i]].concat(drag.pts), PAL.glow, 2);
