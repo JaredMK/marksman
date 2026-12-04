@@ -402,7 +402,7 @@ const CONFIG = {
   zone:    { min: 2.5, max: 10, def: 5 },
   fx:      { slowmo: 0.3, slowPre: 0.2, slowPost: 0.3, endPause: 0.12, decisiveHold: 0.9, cueRead: 0.7, cueMin: 1, cueRing: 8,   // cueRead: seconds a "covered" ring lingers; cueMin, cueRing: the smallest and widest ring drawn, in yards
           
-             outro: { tackle: 1.0, int: 1.4, inc: 0.8, td: 2.2, oob: 0.5 } },   // seconds of on-field reaction after the whistle
+             outro: { tackle: 1.0, int: 1.4, inc: 0.8, away: 1.0, td: 2.2, oob: 0.5 } },   // seconds of on-field reaction after the whistle
   book:    { keep: 24, reach: 6, far: 10 },   // playbook: plays kept per formation (starred ones always stay); yards a saved block target may have moved; a man this far away gets flagged
   ui:      { hit: 2.1, handle: 1.5, margin: 2, warnMs: 2500,
              stepMs: 450,        // pause before the planner moves on to the next step by itself
@@ -1098,7 +1098,7 @@ function bestWindow(s) { let best = null; for (const r of s.reads) { const w = t
 function tuck(s, pressure) { const q = s.qb; s.readIdx = -1; s.scramble = true; s.runner = q; s.runSince = s.t; q.path = scrambleLane(s, q); q.ps = 0; q.pathDone = false; ev(s, 'scramble', { pressure }); }
 const hands = r => (statOf(r, 'hands') - 50) / 50 * CONFIG.stats.hands;
 // live throw: no reads. A tap is a command at a sim step: throw to that receiver (led as always; short if a rusher is on him, as a hurried throw is now), or tuck it and run.
-// No tap: he holds the ball (a rusher can still get him); at giveUp he throws it away. The command is part of the plan, so the same plans and tap replay exactly
+// No tap: he holds the ball (a rusher can still get him); at giveUp he tucks it and runs, as if Run had been tapped. The command is part of the plan, so the same plans and tap replay exactly
 function liveQB(s) {
   const Q = CONFIG.qb, q = s.qb, c = s.live.cmd;
   { const o = {}; for (const r of s.reads) o[r.i] = throwWindow(s, r).x; (s.open = s.open || [])[s.step] = o; }      // how open each man looks right now: the rings on the field show it
@@ -1108,7 +1108,7 @@ function liveQB(s) {
       const g = near <= Q.pressureRadius ? clamp((Q.pressureRadius - near) / (Q.pressureRadius - CONFIG.tackle.radius), 0, 1) : 0; s.readIdx = 0;
       return throwBall(s, r, throwWindow(s, r), CONFIG.pass.pressureShort * g * (2 - statMul(q.pl, 'throwAcc'))); }
   }
-  if (s.t >= Q.giveUp) { ev(s, 'throwaway', {}); return endPlay(s, { type: 'incomplete', why: 'thrown away' }); }
+  if (s.t >= Q.giveUp) return tuck(s, false);
 }
 function qbReads(s) {                 // one look at each read for a clean window; then the best tight one; then run. A free rusher in his face forces the ball out early and short.
   const Q = CONFIG.qb, q = s.qb;
@@ -3574,7 +3574,7 @@ const liveRule = k => { const S = game.cfg && game.cfg.settings; return S && S[k
 const liveOffered = () => !!liveRule('liveThrow') && !ui.tut && (game.mode === 'pvp' || (game.mode === 'cpu' && game.offense !== game.cpu.side));      // the admin's switch: is the Reads / Live choice offered at all
 const liveFor = p => !!p && p.playType === 'pass' && p.mode === 'live' && liveOffered();      // chosen play by play; Reads unless Live is picked
 const liveSync = () => { const p = ui.offPlan; if (!p) return; if (liveFor(p)) p.live = { cmd: null }; else delete p.live; };
-const liveActive = () => ui.phase === 'play' && !ui.paused && !!ui.run && !!ui.run.live && !!ui.offPlan && !!ui.offPlan.live && !ui.offPlan.live.cmd && !!ui.pb && ui.pb.t < ui.run.dur - 1e-6;
+const liveActive = () => ui.phase === 'play' && !ui.paused && !!ui.run && !!ui.run.live && !!ui.offPlan && !!ui.offPlan.live && !ui.offPlan.live.cmd && !!ui.pb && ui.pb.t < ui.run.dur - 1e-6 && ui.pb.t < CONFIG.qb.giveUp;
 function liveTap(to) {               // the player chose: the play is simulated again from the snap with the command at the next step (identical up to now), and playback carries on
   if (!liveActive()) return; const p = ui.offPlan; p.live.cmd = { step: Math.floor(ui.pb.t / CONFIG.sim.dt) + 1, to };
   ui.run = runPlay(p, ui.defPlan, ui.los, ui.runOpts); ui.run.live = true;
@@ -3588,6 +3588,8 @@ function liveRings(f) {
   if (!liveActive()) return; const P = ui.offPlan.players, ring = liveRing;
   for (const i of [1, 2, 3]) if (hasRoute(P[i])) { const X = fx(f.o[i][0]), Y = fy(f.o[i][1]) - FOOT, o = liveOpen(i); ring(X, Y, 13, o > 0.75 ? PAL.glow : PAL.w, 0.3 + 0.7 * o); if (o > 0.75) ring(X, Y, 14, PAL.glow, 1); }
   ptext(ctx, 'RUN', fx(f.o[0][0]), fy(f.o[0][1]) + 4, PAL.glow, 1, { align: 'center', outline: PAL.k });
+  { const X = fx(f.o[0][0]), Y = fy(f.o[0][1]) - FOOT, r = 13, left = 1 - ui.pb.t / CONFIG.qb.giveUp, n = Math.ceil(6.3 * r * 1.4 * left);      // the QB's ring drains toward the auto-run
+    for (let q = 0; q < n; q++) { const an = -Math.PI / 2 + q / (r * 1.4), x = Math.round(X + Math.cos(an) * r), y = Math.round(Y + Math.sin(an) * r * 0.9); R(ctx, x, y + 1, 1, 1, PAL.k); R(ctx, x, y, 1, 1, PAL.glow); } }
 }
 function liveTapAt(px, py) {         // a press on the field, in stage pixels: the nearest route runner within reach, or the quarterback
   if (!liveActive()) return false; const f = frameAt(ui.run, ui.pb.t), P = ui.offPlan.players, k = view.z * view.k, at = i => { const q = toScreen({ x: f.o[i][0], y: f.o[i][1] }); return Math.hypot(px - q.x, py - (q.y - FOOT * k)); };
@@ -4156,6 +4158,7 @@ function buildOutro(run) {
   if ((r.type === 'tackle' || r.type === 'sack') && r.byI >= 0) { const c = L.o[r.who];
     Object.assign(o, { kind: 'tackle', dur: D.tackle, c: r.who, by: r.byI, pile: L.d.map((e, i) => i).filter(i => i !== r.byI && hyp(L.d[i][0] - c[0], L.d[i][1] - c[1]) < 4.5).slice(0, 2) }); }
   else if (r.type === 'int') Object.assign(o, { kind: 'int', dur: D.int, by: r.byI, rec: th ? th.to : -1 });
+  else if (r.type === 'incomplete' && run.events.some(e => e.type === 'throwaway')) { const q = L.o[0], W = CONFIG.field.width; Object.assign(o, { kind: 'away', dur: D.away, x: q[0] < W / 2 ? -1.5 : W + 1.5, y: q[1] + 4 }); }      // thrown away: out of bounds, toward the nearer sideline
   else if (r.type === 'incomplete') Object.assign(o, { kind: 'inc', dur: D.inc, by: r.byI == null ? -1 : r.byI, rec: th ? th.to : -1, ang: rnd() * 6.283 });
   else if (r.type === 'td') Object.assign(o, { kind: 'td', dur: D.td, who: r.who, dance: ['spike', 'spin', 'silly'][Math.floor(rnd() * 3)] });
   else if (r.type === 'oob') Object.assign(o, { kind: 'oob', dur: D.oob });
@@ -4181,6 +4184,9 @@ function applyOutro(all, f, O, t) {
     if (rec && t > 0.3) rec.o.pose = 3;
     for (const q of all) if (q.k === 'd' && q !== by && t > 0.6) { q.o.pose = 2; q.o.lift = hop(q.i, 2); }
     all.fx = () => puff(by.x, by.y, t - 0.42, 8, O.seed, DUST);
+  } else if (O.kind === 'away') {     // the QB lets it go; the ball sails out of bounds and bounces once
+    const qb = E('o', 0), u = clamp(t / 0.55, 0, 1), sx = qb.x, sy = qb.y; qb.o.ball = false; if (t < 0.3) qb.o.pose = 1;
+    loose = u < 1 ? { x: lerp(sx, O.x, u), y: lerp(sy, O.y, u), up: Math.round(17 + Math.sin(u * Math.PI) * 22 - 17 * u) } : { x: O.x + (t - 0.55) * 1.5, y: O.y, up: Math.round(Math.abs(Math.sin((t - 0.55) * 8)) * 6 * Math.max(0, 1 - (t - 0.55) / 0.4)) };
   } else if (O.kind === 'inc') {       // the ball skips away; whoever knocked it down celebrates, the receiver can't believe it
     const by = O.by >= 0 ? E('d', O.by) : null, rec = O.rec >= 0 ? E('o', O.rec) : null, u = Math.min(t, 1.1);
     loose = { x: f.b[0] + Math.cos(O.ang) * u * 2.2, y: f.b[1] + Math.sin(O.ang) * u * 1.2, up: Math.round(Math.abs(Math.sin(u * 7)) * 9 * (1 - u / 1.1)) };
