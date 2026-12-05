@@ -2202,6 +2202,7 @@ const SFX = (() => {
   }
   const S = {
     tap: () => tone(660, 0.04, { vol: 0.04 }),
+    dad: () => { tone(330, 0.05, { vol: 0.05 }); tone(440, 0.05, { vol: 0.05, delay: 0.06 }); tone(392, 0.08, { vol: 0.05, delay: 0.13 }); },
     lock: () => { tone(523, 0.07, { vol: 0.07 }); tone(784, 0.1, { vol: 0.07, delay: 0.07 }); },
     snap: () => { tone(180, 0.08, { vol: 0.09 }); tone(240, 0.1, { vol: 0.09, delay: 0.12 }); },
     throw: () => noise(0.25, { freq: 500, to: 2400, q: 2, vol: 0.18 }),
@@ -2518,11 +2519,11 @@ const myPlan = () => (ui.phase === 'planOff' || ui.phase === 'planDef') && (!isN
 function cover(title, sub, btnLabel, next) { ui.phase = 'cover'; ui.cover = { title, sub, btn: btnLabel, next }; updateUI(); }
 function startMatch(mode) {
   if (mode === 'net') return netStart();
-  RULES.begin(); newGame({ mode, cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null, win: effWin(), cfg: RULES.cur });
+  RULES.begin(); newGame({ mode, cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null, win: effWin(), cfg: RULES.cur, offense: Math.random() < 0.5 ? 0 : 1 });
   SAVE.clear(SAVE.K.game); ui.save = null; ui.dinLine = null;
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null;
   TRACK.start();
-  startDown();
+  wishThen(startDown);
 }
 // tutorial: a practice game on Easy, one down on offense, then one on defense, with a tip for each step. Not saved, not tracked.
 // A tip is [text, what to blink, optional button]; *word* in a tip is drawn bold.
@@ -2670,7 +2671,7 @@ function drawStage(now) {
   const c = cv2.getContext('2d'), D = ui.ds = ui.ds || { x: {}, y: {}, leave: [] }, dt = Math.min(0.1, (now - (D.at || now)) / 1000), order = draftOrder(t), colW = W / 8, K = PAL.k, done = TOUR.onClock(t) < 0, me = TOUR.human(t);
   const rnd = Math.min(CONFIG.draft.rounds, Math.floor(t.pick / CONFIG.draft.teams) + 1), wait = done ? [] : (t.pools[rnd] || []);
   D.at = now; D.k = k; D.colW = colW; D.g = 0; D.order = order; D.later = later; D.top = top;
-  c.drawImage(stageBg(W, H), 0, 0);
+  c.drawImage(stageBg(W, H), 0, 0); drawTV(c, !!eggOn('dtv'), now);
   // on the wall: which round this is. In the doorway to the hall: the relatives waiting for the later rounds (tap it to see them all lined up; tap again to send them back)
   { const dx = W - 36, room = dx - 4 - 50, label = done ? '' : room >= 76 ? `ROUND ${rnd} OF ${CONFIG.draft.rounds}` : `ROUND ${rnd}/${CONFIG.draft.rounds}`, bw = tw(label) + 4, bx = Math.round((50 + dx - 4) / 2 - bw / 2);      // (a narrow phone gets the short form)
     if (label) { R(c, bx, 13, bw, 13, K); R(c, bx + 1, 14, bw - 2, 11, PAL.cream); ptext(c, label, bx + (bw >> 1), 16, K, 1, { align: 'center' }); R(c, bx + 6, 9, 1, 4, K); R(c, bx + bw - 7, 9, 1, 4, K); }
@@ -2701,6 +2702,7 @@ function drawStage(now) {
     const u = (now - L.t0) / 800, worn = u > 0.2 || Math.floor(now / 60) % 2, pl = worn ? shirtOf(L.id, L.team) : PLAYER[L.id], y = (L.y || feet0) + Math.max(0, u - 0.25) * 90;
     c.globalAlpha = clamp((0.72 - u) * 4, 0, 1); c.drawImage(sprite(pl, worn ? tTeam(L.team) : team, false, Math.floor(now / 120) % 2, 0), Math.round(L.x) - 9, Math.round(y) - 30); c.globalAlpha = 1;
   }
+  eggDraw('draft', c, now, W);
 }
 // the family photo (the team card): the team in the living room, in a gold frame; the quarterback has the ball over his head. Hold anyone for his card
 function drawTeamStage(now) {
@@ -2829,9 +2831,9 @@ function draftTick() {               // the computer picks with a short pause (S
 function tourPlay() {                // your game this round: an ordinary game against the computer at the tournament's level
   const t = ui.tour, r = t.round, me = TOUR.human(t), [a, b] = TOUR.matches(t, r)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
   RULES.begin(); const win = TOUR.useRules(t, r), away = tourKit(t, me, opp);
-  newGame({ mode: 'cpu', cpu: { side: 1, level: t.level }, teams: [id(me), id(opp)], squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, win, cfg: RULES.cur, tour: t.id, tround: r, final: r === 2, order: { [id(me)]: { off: [0, 1, 2, 3], def: [0, 1, 2, 3] } } });
+  newGame({ mode: 'cpu', cpu: { side: 1, level: t.level }, teams: [id(me), id(opp)], squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, win, cfg: RULES.cur, tour: t.id, tround: r, final: r === 2, offense: [a, b][(t.seed + r + TOUR.myMatch(t)) % 2] === me ? 0 : 1, order: { [id(me)]: { off: [0, 1, 2, 3], def: [0, 1, 2, 3] } } });
   ui.qbPend = false; ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.dinLine = null; ui.run = ui.pb = null;
-  t.stage = 'game'; t.cur = null; tsave(); TRACK.start(); startDown();
+  t.stage = 'game'; t.cur = null; tsave(); TRACK.start(); wishThen(startDown);
 }
 function tourAfterGame() {           // your game is over: record it, play the rest of the round (all of it, if you are out), then turkey legs or the end
   const t = ui.tour, r = t.round, m = TOUR.myMatch(t); if (ui.tKit) { ui.tKit = null; TOUR.register(t); }
@@ -2974,6 +2976,39 @@ function tourHTML() {
 const grandmaScene = () => game.mode === 'cpu' && (!game.tour || game.final);
 function g2Then(then) { ui.g2 = { t0: performance.now(), y0: ui.cam.y, line: pickLine('two'), then, rang: false }; ui.phase = 'g2'; ui.camMan = false; updateUI(); }
 function g2Done() { const g = ui.g2; if (!g) return false; ui.g2 = null; g.then(); updateUI(); return true; }
+/* the wishbone pull, before every game: Grandma brings it out, each side's quarterback takes an end, a tap pulls (or it goes by itself) and the big piece gets the ball first.
+   Who wins is settled before the scene starts (game.offense); online the host settles it and both phones play the same pull. */
+const WISH = { in: 1300, auto: 1900, tug: 800, show: 1600, back: 400 };
+function wishThen(then) { ui.wish = { t0: performance.now(), y0: ui.cam.y, then, pull: 0, snap: false }; ui.dadM = ui.dad = null; ui.los = game.los; ui.say = null; ui.phase = 'wish'; ui.camMan = false; updateUI(); }
+function wishPull(remote) { const W = ui.wish, now = performance.now(); if (!W || W.pull || now - W.t0 < WISH.in) return false; W.pull = now; SFX.play('lock'); if (isNet() && !remote) NET.send({ t: 'pull' }); return true; }
+function wishDone() { const W = ui.wish; if (!W) return false; ui.wish = null; if (!SET.seenWish) { SET.seenWish = true; saveSet(); } W.then(); updateUI(); return true; }
+function wishTap() { const W = ui.wish; if (!W) return false; if (!wishPull() && SET.seenWish && W.snap) wishDone(); return true; }      // a tap pulls; once you have seen one through, a tap after the snap moves on
+function wishTick(now) {
+  const W = ui.wish; if (!W.pull) { if (now - W.t0 >= WISH.in + WISH.auto) wishPull(true); return; }
+  if (!W.snap && now - W.pull >= WISH.tug) { W.snap = true; SFX.play('tip'); setTimeout(() => SFX.play('catch'), 160); updateUI(); }
+  if (now - W.pull >= WISH.tug + WISH.show) wishDone();
+}
+function drawWish(now) {
+  const W = ui.wish, el = now - W.t0, p = W.pull ? now - W.pull : -1, cx = (view.w >> 1) - view.camX, top = -view.camPx, win = game.offense, bone = '#f6eed6', leg = Math.floor(now / 140) % 2;
+  const gk = clamp((el - 300) / 650, 0, 1), gy = top + Math.round(46 + gk * 12), pk = clamp((el - 550) / 650, 0, 1), took = el >= WISH.in, feet = top + 90;
+  const tug = p >= 0 && !W.snap, sway = tug ? Math.round(Math.sin(p / 55) * (1.5 + p / 300)) : 0, hy = feet - FOOT - 13;      // hy: the height of a raised hand
+  ctx.drawImage(grandmaImg(gk < 1 && leg, W.snap && Math.floor(now / 220) % 2), cx - 8, gy - 28);
+  const seg = (x0, y0, x1, y1) => { pline(ctx, x0, y0 + 1, x1, y1 + 1, PAL.k, 0, 0, 3); pline(ctx, x0, y0, x1, y1, bone, 0, 0, 2); };
+  const whole = (x, y) => { seg(x, y - 9, x - 8, y); seg(x, y - 9, x + 8, y); R(ctx, x - 2, y - 13, 4, 5, PAL.k); R(ctx, x - 1, y - 12, 2, 4, bone); };
+  for (const i of [0, 1]) {
+    const sd = i ? 1 : -1, pl = qbOf(teamPlayers(game.teams[i], 'off')[0]), won = i === win, t = W.snap ? p - WISH.tug : 0;
+    const X = cx + sd * Math.round(lerp(44, 14, pk)) + sway + (W.snap ? sd * Math.min(4, Math.round(t / 40)) : 0), lift = W.snap && won ? Math.round(Math.abs(Math.sin(t / 130)) * 4) : 0, Y = feet - FOOT;
+    shadowOf(ctx, X + 2, Y + 10, 14);
+    ctx.drawImage(sprite(pl, TEAMS[game.teams[i]], true, (pk < 1 || tug) && leg, !took ? 0 : W.snap && won ? 2 : 1, i === 1), X - 9, Y - 16 - lift);
+    if (!W.snap) continue;
+    const hx = X - sd * 6, y = hy - lift;      // the hand that held on
+    if (won) { seg(hx, y, hx - sd * 8, y - 9); R(ctx, hx - sd * 8 - 2, y - 13, 4, 5, PAL.k); R(ctx, hx - sd * 8 - 1, y - 12, 2, 4, bone); seg(hx - sd * 8, y - 9, hx - sd * 11, y - 5); }
+    else { seg(hx, y, hx - sd * 3, y - 4); if (t > 500 && Math.floor(t / 300) % 2) ptext(ctx, '?', X - 2, Y - 27, PAL.w, 1, { outline: PAL.k }); }
+  }
+  if (!W.snap) { const y = Math.round(lerp(gy - 12, hy, clamp((el - 850) / 400, 0, 1))); whole(cx + sway, y);
+    if (took && p < 0) brackets(cx, y + 11, PAL.glow, Math.floor(now / CONFIG.ui.pulseMs) % 2 * 3); }      // blinking: tap to pull
+  else if (p - WISH.tug < 160) for (const [dx, dy] of [[0, -6], [0, 6], [-6, 0], [6, 0], [-4, -4], [4, 4], [-4, 4], [4, -4]]) R(ctx, cx + dx, hy - 9 + dy, 2, 2, PAL.w);
+}
 function announce(text, who) { ui.say = { lines: [text], i: 0, who, until: performance.now() + CONFIG.ui.sayMs }; clearTimeout(ui.sayT); ui.sayT = setTimeout(() => { ui.say = null; updateUI(); }, CONFIG.ui.sayMs); }
 /* ---------- dev tools (hidden): ?dev=1 on the web, or 7 taps on the title's SP corner when the admin's Dev tools rule is on ----------
    The computer can play both sides, playback runs fast, and a game or tournament can be jumped to any point. Events are tagged dev: true. */
@@ -2992,7 +3027,7 @@ function devTick(now) {
   if (!ui.dev || !ui.devAuto || ui.paused || ui.card || now < (ui.devNext || 0)) return; ui.devNext = now + 160 / (ui.devSpeed || 1);
   const ph = ui.phase, mineSide = !game.cpu ? null : 1 - game.cpu.side, lv = 'medium', A = actions;
   const ctx = extra => Object.assign({ level: lv, los: ui.los, down: game.down, mem: ui.devMem = ui.devMem || AI.newMemory(), clock: clockCtx(mineSide) }, simOpts(), extra);
-  if (ph === 'walk') return walkDone(); if (ph === 'g2') return g2Done();
+  if (ph === 'walk') return walkDone(); if (ph === 'g2') return g2Done(); if (ph === 'wish') return wishDone();
   if (ph === 'formOff' && mineSide === game.offense) { ui.offPick = AI.pickFormation('off', lv, ui.los, game.down, ui.offForms); return A.lockForm(), updateUI(); }
   if (ph === 'formDef' && mineSide !== game.offense && mineSide != null) { ui.defPick = AI.pickFormation('def', lv, ui.los, game.down, ui.defForms); return A.lockForm(), updateUI(); }
   if (ph === 'planOff' && mineSide === game.offense) { ui.offPlan = AI.planOffense(ctx({ form: ui.offForms[ui.offPick], defForm: ui.defForms[ui.defPick], names: teamNames(offId(), 'off'), defNames: teamNames(defId(), 'def') })); return A.lock(), updateUI(); }
@@ -3162,7 +3197,7 @@ function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && 
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); dadCall(ui.run, pre); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   game.deal = (Math.random() * 2 ** 31) | 0;      // the next down's formation choices, dealt now so a reload shows the same three
@@ -3423,7 +3458,7 @@ const actions = {
   tAgain() { const lv = ui.tour.level; TSAVE.clear(); ui.tour = null; ui.phase = 'tSetup'; ui.tLevel = LEVELS[Math.min(LEVELS.indexOf(ui.tUnlocked || lv), (SET.tourUnlocked || 1) - 1)]; },
   tCont() { tourResume(); },
   tAbandon() { if (ui.tAbArm) { TSAVE.clear(); ui.tour = null; ui.tAbArm = false; return; } ui.tAbArm = true; },
-  g2Skip() { g2Done(); },
+  g2Skip() { g2Done(); }, wishSkip() { wishDone(); },
   devOpen() { ui.devOpen = !ui.devOpen; },
   devX() { ui.devOpen = false; },
   devAuto() { ui.devAuto = !ui.devAuto; ui.devNext = 0; },
@@ -3561,10 +3596,10 @@ const actions = {
 function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
 function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 function netStart() {                  // host: (re)start the match and tell the guest
-  TRACK.end(false); RULES.begin(); newGame({ mode: 'net', net: { role: 'host', side: 0 }, win: effWin(), cfg: RULES.cur }); TRACK.start();
+  TRACK.end(false); RULES.begin(); newGame({ mode: 'net', net: { role: 'host', side: 0 }, win: effWin(), cfg: RULES.cur, offense: Math.random() < 0.5 ? 0 : 1 }); TRACK.start();
   ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.net = null; ui.dinLine = null; clearRoomParam();
-  NET.send({ t: 'start', game: netGame() });
-  startDown();
+  NET.send({ t: 'start', game: netGame(), wish: true });
+  wishThen(startDown);
 }
 function netDown() {                   // host: new formation options for each side
   const guestOff = game.offense !== mine();
@@ -3613,10 +3648,12 @@ function netMsg(m) {
     if (m.t === 'form') netPick(m.side === 'off' ? 'off' : 'def', clamp(m.i | 0, 0, 2));
     else if (m.t === 'plan' && m.plan && m.plan.players) netPlan(m.side === 'off' ? 'off' : 'def', m.plan);
     else if (m.t === 'ready') netReady('guest');
+    else if (m.t === 'pull') wishPull(true);
   } else {
-    if (m.t === 'start') { RULES.apply(m.game && m.game.cfg ? { profile: m.game.cfg.profile, version: m.game.cfg.version, settings: m.game.cfg.settings } : null); const fresh = !TRACK.gid || game.mode !== 'net' || (!m.game.score[0] && !m.game.score[1] && m.game.down === 1 && m.game.los === CONFIG.field.startYard && m.game.offense === 0);      /* a new match or a rematch; a resync after a dropout keeps the same game */ newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); if (fresh) { TRACK.end(false); TRACK.start(); if (timed()) game.say = ['kick']; } saveGame(); ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); }
+    if (m.t === 'start') { RULES.apply(m.game && m.game.cfg ? { profile: m.game.cfg.profile, version: m.game.cfg.version, settings: m.game.cfg.settings } : null); const fresh = !TRACK.gid || game.mode !== 'net' || (!m.game.score[0] && !m.game.score[1] && m.game.down === 1 && m.game.los === CONFIG.field.startYard && m.game.offense === 0) || !!m.wish;      /* a new match or a rematch; a resync after a dropout keeps the same game */ newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); if (fresh) { TRACK.end(false); TRACK.start(); if (timed()) game.say = ['kick']; } saveGame(); ui.downs = 0; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); if (m.wish) wishThen(() => { ui.phase = 'net'; }); }
+    else if (m.t === 'pull') wishPull(true);
     else if (m.t === 'down') {
-      Object.assign(game, m.game); ui.los = game.los;
+      ui.wish = null; Object.assign(game, m.game); ui.los = game.los;
       const off = game.offense === mine();
       if (off) { ui.offForms = m.forms; ui.offPick = 0; } else { ui.defForms = m.forms; ui.defPick = 0; }
       ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++; if (ui.resultAt) ui.toNext = Math.round(performance.now() - ui.resultAt);
@@ -3646,6 +3683,7 @@ document.addEventListener('pointerdown', e => {      // the draft stage: tap a p
   const at = (ids, xs, w, x) => ids.find((q, i) => Math.abs((xs ? xs[q] : w.g + (i + 0.5) * w.colW) - x) < w.colW / 2);
   if (e.target.id === 'dstage' && ui.ds && ui.ds.order) { const D = ui.ds, x = e.offsetX / D.k, y = e.offsetY / D.k, dr = D.door;
     if (dr && x >= dr.x && x < dr.x + dr.w && y >= dr.y && y < dr.y + dr.h) { ui.tRem = !ui.tRem; SFX.play('tap'); return updateUI(); }
+    if ((y < 50 || (y >= 97 && y < D.top)) && eggTap('draft', x, y)) return;      // the wall above their heads, the carpet below their feet
     const j = y < D.top ? -1 : Math.floor((y - D.top) / STG.row), id = at(j < 0 ? D.order : (D.later[j] || { ids: [] }).ids, D.x, D, x);
     if (id) { ui.tSel = ui.tSel === id ? null : id; ui.tNone = !ui.tSel; SFX.play('tap'); updateUI(); holdStart(e, { id, ti: -1 }); } }
   else if (e.target.id === 'qstage' && ui.qs) { const Q = ui.qs, i = clamp(Math.floor((e.offsetX / Q.k - Q.g) / Q.colW), 0, 3), id = Q.ids[i], t = ui.tour, tm = t.teams[Q.me], was = TOUR.lineup(tm)[0]; if (!id) return;
@@ -3674,9 +3712,10 @@ document.addEventListener('click', e => {
 
 /* ---------- canvas + view ---------- */
 const cv = $('cv'), mctx = cv.getContext('2d'), tcv = $('tcv'), tctx = tcv.getContext('2d');
-tcv.addEventListener('click', e => { const M = ui.mwin; if (ui.phase !== 'title' || !M) return; const x = e.offsetX / M.k, y = e.offsetY / M.k;
+tcv.addEventListener('click', e => { const M = ui.mwin; if ((ui.phase !== 'title' && ui.phase !== 'mantel') || !M) return; const x = e.offsetX / M.k, y = e.offsetY / M.k;
+  if (ui.phase === 'mantel') return void eggTap('mantel', x, y);
   if (x > tcv.width - 28 && y < 18) { const now = performance.now(); ui.spTaps = (ui.spTaps || []).filter(t => now - t < 4000).concat(now); if (ui.spTaps.length >= 7 && RULES.next('devTools')) { ui.dev = true; ui.devOpen = true; ui.spTaps = []; updateUI(); } return; }      /* the hidden way in: 7 quick taps on SP, if the admin allows it */
-  if (x >= M.x && x <= M.x + M.w && y >= M.y && y <= M.y + M.h) { ui.phase = 'mantel'; SFX.play('tap'); updateUI(); } });      // the left window of the house: Grandma's front room
+  if (x >= M.x && x <= M.x + M.w && y >= M.y && y <= M.y + M.h) { ui.phase = 'mantel'; SFX.play('tap'); updateUI(); } else eggTap('title', x, y); });      // the left window of the house: Grandma's front room
 const view = { k: 2, w: 0, h: 0, s: 6, ox: 0, yMax: 70, yMin: -10, camPx: 0, camX: 0, z: 1 };
 let bg = null, ov = null, scene = null, ctx = mctx, wc = null;     // ctx is whatever the scene is being drawn into: the screen, or a bigger off-screen sheet when zoomed
 BB.view = view; BB.toScreen = p => toScreen(p);
@@ -3686,6 +3725,223 @@ const toField = (px, py) => ({ x: (px / view.k / view.z + view.camX - view.ox) /
 const toScreen = p => ({ x: fx(p.x) * view.z * view.k, y: fy(p.y) * view.z * view.k });      // field point -> CSS px on the stage
 const clampPt = p => ({ x: clamp(Math.round(p.x * 2) / 2, 1, CONFIG.field.width - 1), y: clamp(Math.round(p.y * 2) / 2, -6, FIELD_TOP() - 1) });
 function nearest(list, p, r) { let b = -1, bd = r; list.forEach((q, i) => { const d = dist(q, p); if (d < bd) { bd = d; b = i; } }); return b; }
+
+/* ---------- easter eggs: tap the scenery (the menu yard, Grandma's mantel, the draft room, the sideline). Just for fun: nothing here touches a game.
+   A spot is [id, x, y, w, h, shows]; a show is [ms, sound, ...drawers(c, u 0..1, ms so far)]. A tap plays one at random, never the one that spot played last.
+   SET.eggs remembers which ones this player has found (no screen for it yet). ---------- */
+const EP = { k: PAL.k, w: '#fff6d8', b: '#7a4628', t: '#c89858', g: '#9aa0aa', d: '#3a3a3e', r: '#e03a2a', y: '#f6d060', o: '#ee7a2a', n: '#2a3f7a', s: '#f0c090', p: '#f08ab0', G: '#4f9a4a', B: '#9fc8e8', c: '#e8d4a8' };
+const EART = {
+  sq: ['.bb......', 'bbbb..bb.', 'bbb..bkbb', '.bbbbbbb.', '..bbbbb..', '..b..b...'],
+  dog: ['..........tt.', 't........tttt', 't.......ttktk', '.tttttttttt..', '.ttttttttt...', '.t.t...t.t...', '.t.t...t.t...'],
+  turk: ['.o......rr', 'oyo....rrk', 'yoyo...bb.', 'oyoybbbbr.', 'yoybbbbb..', '.oybbbbb..', '..bbbbb...', '...o.o....'],
+  wagon: ['......ddddddddddddddd.......', '.....dBBBdBBBBdBBBBdBBd.....', '....dBBBBdBBBBdBBBBdBBBd....', '.cccccccccccccccccccccccccc.', 'ccttttttttttttttttttttttccyc', 'ccttttttttttttttttttttttcccc', 'rccccccccccccccccccccccccccc', '..cddddcccccccccccccddddcc..', '...dggd.............dggd....', '....dd...............dd.....'],
+  face: ['.bbbbbb.', 'bbbbbbbb', 'bssssssb', 'swkssswk', 'ssssssss', 'sssrrsss', '.ssssss.'],
+  bird: ['.yy...', 'yykyoo', 'yyyy..', '.yy...'], mouse: ['.gg....', 'ggggkp.', 'gggggg.'], frog: ['.GwGwG.', 'GGGGGGG', 'GcccccG', 'G.G.G.G'],
+  letter: ['wwwwwww', 'wwwwwrw', 'wggggww', 'wwwwwww'], disk: ['nnnnnn.', 'ngggnnn', 'nnnnnnn', 'nwwwwwn', 'nwwwwwn'], burger: ['.ttttt.', 'ttttttt', 'GGrGGrG', 'bbbbbbb', '.ttttt.'],
+  can: ['rrr', 'rwr', 'rrr', 'rrr'], ball: ['.bbbbb.', 'bbwwwbb', '.bbbbb.'], yarn: ['.ppp.', 'prprp', 'pprpp', '.ppp.'], hat: ['...w...', '..rrr..', '.rrrrr.', 'wwwwwww'], ember: ['oy', 'yo'], candy: ['rwr', 'wrw'],
+};
+const eimg = k => { let m = EART[k]; if (m.getContext) return m; const g = G(m[0].length, m.length); m.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') g[j][i] = EP[ch]; })); m = EART[k] = mkCanvas(g.w + 2, g.h + 2); stamp(m.getContext('2d'), g, 1, 1, PAL.k); return m; };
+const eput = (c, k, x, y, flip) => { const m = eimg(k); x = Math.round(x - m.width / 2); y = Math.round(y - m.height); if (flip) { c.save(); c.translate(x + m.width, y); c.scale(-1, 1); c.drawImage(m, 0, 0); c.restore(); } else c.drawImage(m, x, y); };      // feet at x, y
+const env = u => clamp(Math.min(u, 1 - u) * 4, 0, 1);      // in, hold, out
+const clipTo = (c, r, f) => { c.save(); c.beginPath(); c.rect(r[0], r[1], r[2], r[3]); c.clip(); f(); c.restore(); };
+const EV = {
+  run: (k, x0, y0, x1, y1, hop = 0) => (c, u, el) => eput(c, k, lerp(x0, x1, u), lerp(y0, y1, u) - Math.abs(Math.sin(el / 80)) * hop, x1 < x0),
+  arc: (k, x0, y0, x1, y1, h) => (c, u) => eput(c, k, lerp(x0, x1, u), lerp(y0, y1, u) - h * 4 * u * (1 - u)),
+  peek: (k, x, y, dx, dy, clip, flip) => (c, u) => { const e = env(u), f = () => eput(c, k, x + dx * e, y + dy * e, flip); if (clip) clipTo(c, clip, f); else f(); },
+  puff: (cols, x, y, n = 10, g = 1, sp = 1) => (c, u) => { for (let i = 0; i < n; i++) { const a = i * 2.4, v = (8 + i * 7 % 11) * sp; R(c, x + Math.cos(a) * v * u, y + Math.sin(a) * v * u * .7 + g * 26 * u * u, 2, i % 2 + 1, cols[i % cols.length]); } },
+  say: (s, x, y) => (c, u) => { if (u > 0.92) return; const bw = tw(s) + 6, bx = clamp(Math.round(x - bw / 2), 1, EGG.w - bw - 1); R(c, bx - 1, y - 12, bw + 2, 13, PAL.k); R(c, bx, y - 11, bw, 11, PAL.w); ptext(c, s, bx + 3, y - 9, PAL.k); },
+  dim: (x, y, w, h, f) => (c, u) => { const a = f(u); if (a > 0) { c.fillStyle = `rgba(16,10,30,${a})`; c.fillRect(x, y, w, h); } },
+};
+const EGG = { live: [], last: {}, w: 0 };
+const LEAFY = ['#e8742a', '#e0a82e', '#b0263a', '#f6d060'];
+// a lit window (x, y, w, h of the glass; bars redraws its frame): the lights flick, somebody carries the turkey past, a face peeks out
+const winEggs = (x, y, w, h, bars) => [
+  [900, 'tick', EV.dim(x, y, w, h, u => Math.floor(u * 9) % 2 ? 0.78 : 0)],
+  [2400, 0, (c, u) => clipTo(c, [x, y, w, h], () => { const X = Math.round(x - 10 + (w + 20) * u), b = Math.floor(u * 14) % 2; R(c, X - 2, y + 2 + b, 5, 5, '#5a3a2a'); R(c, X - 3, y + 7 + b, 7, h, '#5a3a2a'); ell(c, X + 7, y + 7 + b, 4, 3, '#8a4a22'); R(c, X + 2, y + 10 + b, 11, 1, PAL.w); }), bars],
+  [1900, 0, EV.peek('face', x + w / 2, y + h + 10, 0, -10, [x, y, w, h]), bars],
+];
+const treeEggs = (x, y, r, gy, dir, kid) => [
+  [1900, 0, EV.puff(LEAFY, x, y, 16, 1.3, 1.4)],
+  [1900, 'tap', EV.run('sq', x, y + r * .5, x + dir * 34, gy, 3)],
+  kid ? [2200, 0, EV.peek('face', x, y + 8, 0, -5, [x - 7, y - 9, 14, 14]), EV.say('HI!', x + 4, y - 10)] : [1500, 'tackle', EV.arc('ball', x, y, x + dir * 8, gy, 3), EV.say('FOUND IT!', x, y - r)],
+];
+const mailEggs = (px, py) => [      // the mailbox (px: its post, py: the sidewalk)
+  [1500, 'tap', EV.arc('letter', px, py - 14, px - 16, py - 2, 14)],
+  [2000, 'tap', EV.peek('disk', px, py - 9, 0, -9, [px - 8, py - 36, 16, 20]), EV.say('FREE TRIAL!', px - 14, py - 28)],
+];
+const roadEggs = (w, y) => [
+  [2800, 'handoff', EV.run('wagon', -22, y, w + 22, y)],
+  [2200, 0, EV.run('dog', w + 12, y, -12, y, 2)],
+  [2400, 'whistle', EV.run('turk', -8, y, w + 30, y, 2), EV.run('dog', -44, y, w - 6, y, 2)],
+];
+const grandmaDoor = (x, y, w, h, s) => [2400, 'bell', (c, u, el) => { R(c, x, y, w, h, '#3a2414'); clipTo(c, [x, y, w, h], () => c.drawImage(grandmaImg(0, Math.floor(el / 220) % 2), x + (w >> 1) - 8, y - 2 + Math.round((1 - env(u)) * h))); }, EV.say(s, x + (w >> 1), y - 2)];
+const TVNEWS = ["Tonight: local family says the game means nothing. Sure.", 'Weather: 48 and cloudy, 90 percent chance of trash talk.', 'Grandma confirms dinner at 4. No overtime. No exceptions.', "Sports: last year's champs still have the trophy doily.", 'Experts say draft speed. The experts are Uncle Ray.', 'Traffic: one station wagon, circling for parking.', 'Breaking: the good football is on the roof again.'];
+function drawTV(c, on, now) {         // the draft room's set, on the carpet in the corner
+  R(c, 2, 89, 24, 19, PAL.k); R(c, 3, 90, 22, 17, '#6d4426'); R(c, 5, 92, 14, 11, on ? '#3a6ab0' : '#1a2420'); R(c, 21, 93, 2, 2, PAL.must); R(c, 21, 97, 2, 2, PAL.must); R(c, 5, 108, 2, 3, PAL.k); R(c, 21, 108, 2, 3, PAL.k);
+  pline(c, 10, 89, 5, 82, PAL.k); pline(c, 16, 89, 21, 82, PAL.k);
+  if (!on) return R(c, 6, 93, 3, 1, '#3a4a44');
+  R(c, 9, 94, 6, 2, '#5a3a2a'); R(c, 10, 96, 4, 4, '#f0c090'); R(c, 8, 100, 8, 3, '#2a3f7a'); R(c, 11, 100, 2, 3, PAL.red); R(c, 5, 92 + Math.floor(now / 70) % 11, 14, 1, 'rgba(255,255,255,.25)');
+}
+const tvShow = s => (c, u) => {       // the anchor's line, in a box along the bottom of the room
+  if (u > 0.96) return; const W = EGG.w, max = Math.floor((W - 40) / 6), lines = ['']; for (const wd of ('NEWS: ' + s).toUpperCase().split(' ')) { const l = lines[lines.length - 1]; if (l && (l + ' ' + wd).length > max) lines.push(wd); else lines[lines.length - 1] = l ? l + ' ' + wd : wd; }
+  const bh = lines.length * 8 + 4, by = 111 - bh; R(c, 29, by - 1, W - 31, bh + 2, PAL.k); R(c, 30, by, W - 33, bh, PAL.w); R(c, 27, 97, 3, 3, PAL.w); lines.forEach((l, i) => ptext(c, l, 33, by + 3 + i * 8, PAL.k));
+};
+function eggSpots(sc) {
+  if (sc === 'title') { const w = tcv.width, cx = w >> 1, hy = ui.mwin.y - 24, top = Math.min(tcv.height - 22, hy + 106), wx = cx + 22, wy = hy + 30;
+    return [
+      ['twin', wx - 2, wy - 2, 22, 17, winEggs(wx, wy, 18, 13, c => { R(c, wx + 8, wy, 2, 13, PAL.k); R(c, wx, wy + 6, 18, 1, PAL.k); })],
+      ['tdoor', cx - 9, hy + 28, 18, 27, [grandmaDoor(cx - 8, hy + 29, 16, 25, 'DINNER AT 4!'), [1700, 'tap', EV.run('dog', cx, hy + 58, -14, hy + 74, 2)]]],
+      ['tchim', cx + 16, hy - 44, 32, 48, [[1700, 0, EV.puff(['#fff6d8', '#e8dcc0'], cx + 26, hy - 14, 12, -1.2, .8)], [2300, 0, EV.peek('hat', cx + 27, hy - 6, 0, -8, [cx + 18, hy - 30, 18, 17]), EV.say('TOO EARLY!', cx + 26, hy - 26)]]],
+      ['tsun', cx + 46, hy - 28, 28, 28, [[2400, 0, (c, u) => { if (u > 0.9) return; R(c, cx + 52, hy - 18, 7, 4, PAL.k); R(c, cx + 61, hy - 18, 7, 4, PAL.k); R(c, cx + 52, hy - 18, 16, 1, PAL.k); R(c, cx + 56, hy - 11, 8, 1, PAL.k); R(c, cx + 64, hy - 12, 1, 1, PAL.k); }],
+        [3200, 0, (c, u, el) => { for (let i = 0; i < 5; i++) { const d = Math.abs(i - 2), x = Math.round(w + 12 - u * (w + 60) + d * 7), y = hy - 52 + d * 4, f = Math.floor(el / 160 + i) % 2; R(c, x, y + f, 2, 1, PAL.k); R(c, x + 2, y + 1 - f, 1, 1, PAL.k); R(c, x + 3, y + f, 2, 1, PAL.k); } }]]],
+      ['ttree', 0, hy - 12, cx - 60, 50, treeEggs(cx - 84, hy + 14, 22, hy + 66, 1)], ['ttree', cx + 60, hy - 4, w, 48, treeEggs(cx + 84, hy + 20, 20, hy + 66, -1)],
+      ['tbush', cx - 68, hy + 20, 24, 24, [[1800, 'tap', EV.run('turk', cx - 56, hy + 46, w + 12, hy + 78, 2), EV.puff(LEAFY, cx - 56, hy + 34, 8, 1)], [1600, 0, (c, u) => { if (Math.floor(u * 7) % 3 === 1) return; for (const x of [cx - 60, cx - 54]) { R(c, x, hy + 31, 3, 3, '#fff'); R(c, x + 1, hy + 32, 1, 1, PAL.k); } }]]],
+      ['tturk', cx - 80, hy + 54, 48, 50, [[1600, 'whistle', EV.say('GOBBLE GOBBLE!', cx - 30, hy + 56), EV.puff([PAL.cran, PAL.or, PAL.must], cx - 56, hy + 76, 9, .6)], [1500, 'throw', EV.arc('ball', cx - 71, hy + 96, w + 8, hy + 62, 30), EV.say('GO LONG!', cx - 30, hy + 56)]]],
+      ['ttape', cx - 26, hy + 72, 110, 24, [[1900, 'tick', (c, u) => { if (Math.floor(u * 8) % 2 === 0) { circ(c, cx + 60, hy + 66, 2, PAL.red); ptext(c, 'REC', cx + 65, hy + 63, PAL.red, 1, { shadow: '#000', sx: 1, sy: 1 }); } for (let i = 0; i < 18; i++) R(c, (i * 37 + u * 400) % w, hy + 72 + (i * 7) % 24, 4 + i % 5, 1, i % 2 ? PAL.w : '#000'); }]]],
+      ['tmail', w - 28, top - 16, 28, 24, mailEggs(w - 16, top + 6)],
+      ['troad', 0, top - 10, w, 40, roadEggs(w, top + 8)],
+    ]; }
+  if (sc === 'mantel') { const { cx, fy, mt, fx0 } = room.fire, w = tcv.width, py = mt - 51, gx = w - 26, gy = fy - 92, ax = 6, C = ui.roomClock;
+    const photo = (id, x, y, pw, ph, s) => [id, x - 2, y - 2, pw + 4, ph + 4, [[700, 'tick', (c, u) => { c.fillStyle = `rgba(255,255,255,${0.9 * (1 - u)})`; c.fillRect(0, 0, w, tcv.height); }], [1900, 0, EV.say(s, x + pw / 2, y - 3)]]];
+    return [
+      ['mfire', cx - 27, fy - 44, 54, 46, [[1400, 'throw', EV.puff(['#f6d060', PAL.or, '#fff'], cx, fy - 14, 16, -1.3, 1.2)], [1500, 'tip', EV.arc('ember', cx + 4, fy - 12, cx + 42, fy + 8, 22)],
+        [2800, 0, (c, u) => clipTo(c, [cx - 25, fy - 42, 50, 42], () => { const y = fy - 60 + Math.round(env(u) * 18); for (const x of [cx - 7, cx + 3]) { R(c, x, y, 4, 14, PAL.red); R(c, x, y + 12, 4, 2, PAL.w); R(c, x - 1, y + 14, 6, 4, PAL.k); } }), EV.say('TOO EARLY!', cx, fy - 46)]]],
+      photo('mpa', cx - 44, py, 16, 20, 'UNDEFEATED, 1958'), photo('mfam', cx - 13, py - 6, 26, 18, 'EVERYBODY SAY TURKEY!'), photo('mbaby', cx + 28, py + 2, 14, 14, 'FUTURE QUARTERBACK'),
+      ['mclock', gx, gy, 22, 94, [[2000, 'bell', EV.peek('bird', gx + 3, gy + 15, -8, 0, null, true), EV.say('CUCKOO!', gx - 16, gy + 4)], [1900, 'tap', EV.run('mouse', gx + 10, fy + 2, gx + 10, gy)],
+        [1800, 'bell', (c, u) => pline(c, C.x, C.y, Math.round(C.x + Math.sin(u * 40) * 6), Math.round(C.y - Math.cos(u * 40) * 6), PAL.red, 0, 0, 1), EV.say('IS IT 4 YET?', gx - 20, gy + 4)]]],
+      ['mcandy', ax + 40, fy - 42, 24, 14, [[1300, 'tap', EV.puff(['#e03a2a', '#e0a82e', '#2f6e4a', '#8fe0ff'], ax + 51, fy - 36, 10, 1, .9)], [1900, 'tip', EV.arc('candy', ax + 51, fy - 36, ax + 72, fy + 8, 16), EV.say('SINCE 1987', ax + 51, fy - 44)]]],
+      ['mcat', fx0 - 8, mt - 15, 11, 15, [[1500, 'tap', EV.say('MEOW?', fx0 + 6, mt - 14)], [1500, 0, (c, u) => { if (Math.floor(u * 6) % 2) { R(c, fx0 - 4, mt - 7, 1, 1, '#7cfc00'); R(c, fx0 - 2, mt - 7, 1, 1, '#7cfc00'); } }]]],
+      ['myarn', ax + 36, fy - 6, 20, 22, [[2600, 'tap', (c, u) => { const x = Math.round(ax + 46 + Math.sin(Math.PI * u) * 56); pline(c, ax + 46, fy + 8, x, fy + 20, '#b0263a'); eput(c, 'yarn', x, fy + 23); }]]],
+      ['mchair', ax, fy - 50, 34, 50, [[1700, 'block', EV.puff(['#d8c8a8', '#efe2bf'], ax + 17, fy - 16, 10, -.5, .8), EV.say("GRANDMA'S CHAIR", ax + 30, fy - 52)]]],
+    ]; }
+  if (sc === 'draft') { const x = 11, y = 9, ww = 32, wh = 24, cl = [x, y, ww, wh], bars = c => { R(c, 26, 9, 2, 24, PAL.k); R(c, 11, 20, 32, 2, PAL.k); };
+    return [
+      ['dwin', 6, 5, 42, 34, [
+        [2200, 0, EV.peek('face', x + 23, y + wh + 10, 0, -11, cl), bars, EV.say('PICK ME!', 30, 50)],
+        [2000, 'lock', (c, u) => { const n = Math.round(wh * env(u)); for (let j = 0; j < n; j += 3) { R(c, x, y + j, ww, 2, PAL.cream); R(c, x, y + j + 2, ww, 1, '#b8a888'); } }],
+        [1700, 0, (c, u, el) => clipTo(c, cl, () => eput(c, 'dog', x - 8 + (ww + 16) * u, y + wh + 1 - Math.abs(Math.sin(el / 80)) * 2)), bars],
+        [2600, 'tackle', (c, u, el) => { c.fillStyle = Math.floor(u * 16) % 8 === 3 ? '#fff' : 'rgba(20,24,50,.82)'; c.fillRect(x, y, ww, wh); for (let i = 0; i < 14; i++) R(c, x + (i * 7 + el / 9) % ww, y + (i * 5 + el / 5) % (wh - 3), 1, 3, '#9fc8e8'); }, bars],
+        [3200, 0, (c, u) => { const e = env(u); c.fillStyle = `rgba(10,8,30,${0.88 * e})`; c.fillRect(x, y, ww, wh); if (e > 0.4) clipTo(c, cl, () => { circ(c, x + 8, y + 7, 5, '#fff2c0'); circ(c, x + 8 + Math.round((1 - e) * 16), y + 7, 4, '#0a081e'); }); }, bars],
+        [1700, 'tip', (c, u) => clipTo(c, cl, () => { if (u < 0.2) return eput(c, 'ball', x + 20, y + 30 - u * 80); for (const [a, b] of [[-7, -5], [8, -4], [-5, 6], [6, 7], [0, -8]]) pline(c, x + 20, y + 14, x + 20 + a, y + 14 + b, PAL.w); eput(c, 'ball', x + 20, y + 16 + (u - 0.2) * 40); }), bars, EV.say('SORRY!', 30, 50)],
+      ]],
+      ['dtv', 0, 97, 28, 20, TVNEWS.map(s => [5200, 'tick', tvShow(s)])],
+    ]; }
+  const F = CONFIG.field, s = view.s, w = view.w, X = v => Math.round(view.ox + v * s), Y = v => Math.round((view.yMax - v) * s), x0 = X(0), x1 = X(F.width), by = Y(-F.endZone), m = w >> 1, out = [], D = dadSeat();
+  out.push(['ydad', D.x - 2, D.y - 12, 18, 32, []]);
+  for (let y = F.length - 7; y > -5; y -= 17) out.push(['ytree', 0, Y(y) - 18, x0 - 1, 36, treeEggs(x0 - 9, Y(y), 15, Y(y) + 22, 1, true)]);
+  const nx = x1 - 9, ny = Y(F.length - 34), zs = { shadow: '#000', sx: 1, sy: 1 };
+  out.push(['ynap', nx - 2, ny - 12, w - nx + 2, 32, [
+    [2400, 0, (c, u) => { for (let i = 0; i < 3; i++) { const k = (u * 2 + i / 3) % 1; ptext(c, 'Z', Math.round(nx - 4 - k * 12), Math.round(ny - 8 - k * 18), PAL.w, i === 2 ? 2 : 1, zs); } }],
+    [2800, 'tackle', c => { chair(c, nx, ny, PAL.cran, false); const x = nx - 20, y = ny + 16; R(c, x - 1, y - 1, 21, 8, PAL.k); R(c, x + 12, y, 7, 6, PAL.jeans); R(c, x + 5, y, 7, 6, PAL.must); circ(c, x + 2, y + 3, 3, '#f0c090'); R(c, x - 1, y, 3, 6, PAL.navy); }, EV.say('OOF!', nx - 12, ny + 12)],
+    [2600, 'whistle', c => { R(c, nx + 2, ny + 1, 2, 7, PAL.must); R(c, nx + 10, ny + 1, 2, 7, PAL.must); R(c, nx + 2, ny - 1, 2, 2, '#f0c090'); R(c, nx + 10, ny - 1, 2, 2, '#f0c090'); }, EV.say('TOUCHDOWN LIONS!', nx - 30, ny - 4)],
+  ]]);
+  const cool = (cx, cy, dir) => out.push(['ycool', cx - 8, cy - 4, 17, 16, [[1500, 'tap', EV.arc('can', cx, cy, cx + dir * 16, cy + 12, 18), EV.puff(['#fff', '#cfe8ff'], cx, cy, 8, .5, .6)], [1900, 'tap', EV.run('frog', cx, cy + 4, cx + dir * 34, cy + 14, 5)], [1400, 'tip', EV.puff(['#cfe8ff', '#fff', '#9fc8e8'], cx, cy + 1, 14, 1.2, 1)]]]);
+  cool(x0 + 7, Y(F.length) - 8, 1); cool(x1 - 8, Y(0) - 6, -1);
+  out.push(['ygrill', x1 - 22, 54, 18, 18, [[1500, 'throw', EV.puff([PAL.or, '#f6d060', PAL.red], x1 - 13, 58, 14, -1.4, .7)], [1500, 'tap', EV.arc('burger', x1 - 13, 58, x1 - 13, 58, 24)], [1900, 0, EV.puff(['#d8d2c4', '#9aa0aa'], x1 - 13, 56, 10, -1, .5), EV.say('WELL DONE.', x1 - 24, 52)]]]);
+  out.push(['ytable', x0 + 5, 56, 32, 16, [[1900, 'tap', EV.run('sq', x0 - 8, 64, x0 + 46, 64, 2), EV.say('MY PIE!', x0 + 22, 56)], [1800, 0, (c, u, el) => R(c, Math.round(x0 + 25 + Math.cos(el / 90) * 7), Math.round(61 + Math.sin(el / 55) * 4), 1, 1, PAL.k), EV.say('BZZZ', x0 + 22, 54)]]]);
+  for (const wx of [22, w - 42]) out.push(['ywin', wx - 2, 25, 24, 17, winEggs(wx, 28, 20, 11, c => R(c, wx + 9, 28, 2, 11, PAL.k))]);
+  out.push(['ydoor', m - 10, 24, 20, 20, [grandmaDoor(m - 9, 26, 18, 18, 'DINNER AT 4!')]]);
+  const dg = dogAt(); out.push(['ydog', dg.x - 9, dg.y - 10, 18, 12, [[1300, 'block', EV.say('WOOF!', dg.x, dg.y - 8)], [3400, 'tap', (c, u, el) => { const a = u * Math.PI * 2; eput(c, 'dog', dg.x - Math.sin(a) * (dg.x - x0 - 20) * .5 - (1 - Math.cos(a)) * 6, dg.y + Math.sin(a / 2) * 22 - Math.abs(Math.sin(el / 80)) * 2, Math.cos(a) > 0); }], [1600, 0, (c, u) => eput(c, 'dog', dg.x, dg.y, Math.floor(u * 10) % 2)]]]);
+  out.push(['ymail', x1 - 36, by + 2, 20, 22, mailEggs(x1 - 26, by + 22)], ['yroad', 0, by + 16, w, ROAD_H, roadEggs(w, by + 16 + 34)]);
+  return out;
+}
+function eggTap(sc, x, y, force) {
+  if (ui.devAuto || ui.wish || ui.g2) return false;
+  const L = eggSpots(sc), si = L.findIndex(s => x >= s[1] && x < s[1] + s[3] && y >= s[2] && y < s[2] + s[4]); if (si < 0) return false;
+  const [id, , , , , V] = L[si], key = sc + si; if (id === 'ydad') return dadTap(), true;
+  if (EGG.live.some(e => e.key === key)) return true;      // one show at a time per spot
+  let vi = Math.floor(Math.random() * V.length); if (V.length > 1 && vi === EGG.last[key]) vi = (vi + 1) % V.length; if (force != null) vi = force % V.length; EGG.last[key] = vi;
+  const [ms, sfx, ...fns] = V[vi]; EGG.live.push({ sc, key, id, vi, t0: performance.now(), ms, fns }); if (sfx) SFX.play(sfx);
+  SET.eggs = SET.eggs || {}; if (!SET.eggs[id + vi]) { SET.eggs[id + vi] = 1; saveSet(); }
+  return true;
+}
+function eggDraw(sc, c, now, w) { EGG.w = w; EGG.live = EGG.live.filter(e => now - e.t0 < e.ms); for (const e of EGG.live) if (e.sc === sc) { const el = now - e.t0; for (const f of e.fns) f(c, el / e.ms, el); } }
+BB.egg = { spots: sc => eggSpots(sc), tap: (...a) => eggTap(...a), EGG };      // for tests
+const eggOn = id => EGG.live.find(e => e.id === id);
+const yardEgg = e => eggTap('yard', e.offsetX / view.k / view.z + view.camX, e.offsetY / view.k / view.z + view.camPx);
+const dogAt = () => ({ x: (view.w >> 1) + 26, y: 52 });      // the dog's spot on the porch
+function drawYardLife(now) {          // on the yard, under the players: the dog, whoever is calling the game, and any eggs going off
+  const c = ctx; c.save(); c.translate(-view.camX, -view.camPx);
+  const run = eggOn('ydog'); if (!run || !run.vi) { const d = dogAt(); eput(c, 'dog', d.x, d.y); }
+  drawDad(c, now); eggDraw('yard', c, now, view.w); c.restore();
+}
+
+/* ---------- the announcer: Dad, in a lawn chair on the sideline, calls the plays worth calling (if he is in the game, the next relative takes the chair).
+   His line goes in the result caption with a small bubble over him; lines are not repeated until a kind runs out. Tap him for a word. ---------- */
+const DADL = {
+  win: ["That's the ball game! {T} wins! Who wants pie?", "It's over! {T}! Nobody tell Grandma I lost my voice.", "{T} wins it! Best game since '87!"],
+  lead: ['{S} scores and {T} takes the lead!', 'Touchdown {S}! {T} is out in front!', '{S}! Go-ahead score! I spilled my coffee!'],
+  tie: ["{S} ties it up! We've got a ball game!", 'All square! {S} says not so fast!', 'Tie game! {S}! Nobody go inside!'],
+  back: ['They were dead and buried! {T} is all the way back!', 'What a comeback by {T}! Unbelievable!'],
+  rout: ['{S} again! Somebody check on {X}.', "It's getting ugly. {X}, you okay over there?", '{T} is running away with it! Show some mercy!'],
+  tdLong: ["{S} is gone! All the way! Nobody's catching that!", 'See ya! {S} takes it {N} yards to the house!', 'Are you kidding me?! {S}! From way downtown!'],
+  td: ['Touchdown {S}! Somebody get that on tape!', '{S} scores! Put that one on the fridge!', 'In there! {S}! How about that!', 'Six for {T}! No extra points, the ball goes in the gutter.', '{S}! End zone! Do the dance!'],
+  int: ['Oh no. No, no, no. {D} picks it off!', '{Q}, what was that?! {D} says thank you!', "Intercepted by {D}! I can't watch.", 'Right to {D}! Wrong sweater, {Q}!'],
+  sack: ['Ooof. {D} got there. That hurt to watch.', 'Ugh! {Q} goes down! Walk it off!', 'Sacked! Somebody block {D}! Anybody!', 'Agh! {D} came free! Hold on to the ball, {Q}!'],
+  fifty: ['How?! How did {S} come down with that?!', 'A 50/50 ball and {S} wanted it more!', "No way! {S}! I don't believe it!", '{S} just took that away! Did you see that?!'],
+  fiftyNo: ['So close! {D} swats it away!', 'Not in this yard! {D} knocks it down!', 'Up for grabs... and {D} says no!'],
+  stop: ['Stuffed! Turnover on downs! Defense wins pie!', 'They hold! The ball goes the other way!', 'Fourth down and nothing! What a stand!', 'Nope! Not today! {X} gets the ball back!', 'Denied on fourth down! I love this game!', "That's a stop! Somebody hug {D}!"],
+  broke: ['{S} shakes off {D}! Look at those legs go!', '{D} had it... nope! {S} is loose!', "You can't tackle {S} with one hand, {D}!"],
+  pass: ['Wow, what a pass! {Q} to {S} for {N}!', 'Dime! {Q} drops it right in the breadbasket!', '{S} was wide open! Even I could make that throw!', "{Q} to {S}! {N} yards! That's a rope!"],
+  run: ['Look at {S} go! {N} yards! Hide the good china!', '{S} rumbles for {N}! Somebody tackle... never mind.', 'There goes {S}! {N} yards on the ground!'],
+  same: ["The same play again? That's three times!", 'Three in a row, same play! Even Grandma saw that coming!', "They're running it again! Somebody draw up a new one!"],
+  cold: ['Three in the dirt. Somebody catch something!', "That's three straight incompletions. Use your hands!"],
+  drive: ["Seven plays this drive! My coffee's getting cold!", 'What a drive by {T}! Still going!', '{T} is marching! Somebody stop them!'],
+  tip: ['Tipped! {D} got a finger on it!', '{D} bats it down! Nice hands... sort of!'],
+  first: ['Move the chains! Well, move the hoodies!', 'Got it! First down {T}! Big play!', 'They needed that one! First down!'],
+  loss: ["Wrong way, {S}! The end zone's up there!", 'Going backwards! Lost {N} on that one!'],
+  tap: ['Hey! Down in front!', "I'm working here!", "Don't touch the camcorder.", 'Did you see that last one? I got it on tape!', 'Is the pie ready yet?', 'I played a little ball in high school, you know.'],
+};
+const callerId = () => { const on = new Set(game.teams ? [0, 1].flatMap(i => teamPlayers(game.teams[i]).map(p => p.id)) : []); return ['dad', 'ray', 'joe', 'phil', 'stan', 'kowalski'].find(id => PLAYER[id] && !on.has(id)) || 'dad'; };
+function dadLine(k, f) {              // a line of this kind he has not used yet this game
+  const M = ui.dadM = ui.dadM || { used: {}, by: -1, down: [0, 0] }, L = DADL[k]; let U = M.used[k] || []; if (U.length >= L.length) U = [];
+  const free = L.map((_, i) => i).filter(i => !U.includes(i)), i = free[Math.floor(Math.random() * free.length)]; M.used[k] = U.concat(i);
+  return L[i].replace(/\{(\w)\}/g, (_, ch) => (f && f[ch] != null ? f[ch] : ''));
+}
+function dadCall(run, pre) {          // after a play: his line for it, or nothing (most plays)
+  ui.dad = null; if (ui.tut || !run || !run.events) return;
+  const M = ui.dadM = ui.dadM || { used: {}, by: -1, down: [0, 0] }, r = run.result, a = advance(pre.los, pre.down, r), ev = t => run.events.find(e => e.type === t), O = i => run.offNames[i], D = i => run.defNames[i];
+  const o = pre.offense, lead = game.score[o] - game.score[1 - o], tdE = ev('td'), cat = ev('catch'), tk = ev('tackle'), sk = ev('sack'), it = ev('int'), bt = ev('brokenTackle'), bu = ev('breakup'), tp = ev('tip'), P = ui.offPlan;
+  if (M.by !== o) { M.by = o; M.drive = 0; M.inc = 0; M.rep = 0; M.sig = null; }
+  M.drive++; M.inc = r.type === 'incomplete' ? M.inc + 1 : 0;
+  { const sig = P ? JSON.stringify([P.playType, P.players.map(q => q.assign)]) : null; M.rep = sig && sig === M.sig ? M.rep + 1 : 1; M.sig = sig; }
+  let k = null, mood = 'yay';
+  if (a.td) { const was = M.down[o]; M.down[1 - o] = Math.max(M.down[1 - o], lead); if (lead >= 0) M.down[o] = 0;
+    k = game.winner != null ? 'win' : was >= 2 && lead >= 0 ? 'back' : lead === 1 ? 'lead' : lead === 0 ? 'tie' : lead >= 3 ? 'rout' : a.gain >= 25 ? 'tdLong' : 'td'; }
+  else if (game.winner != null) k = 'win';
+  else if (a.int) { k = 'int'; mood = 'ugh'; }
+  else if (r.type === 'sack') { k = 'sack'; mood = 'ugh'; }
+  else if (cat && cat.fifty) { k = 'fifty'; mood = 'wow'; }
+  else if (bu && bu.fifty) { k = 'fiftyNo'; mood = 'wow'; }
+  else if (a.downs) k = 'stop';
+  else if (bt && a.gain >= 5) k = 'broke';
+  else if (cat && a.gain >= 15) k = 'pass';
+  else if (!cat && a.gain >= 12) k = 'run';
+  else if (M.rep === 3) { k = 'same'; mood = 'wow'; }
+  else if (M.inc === 3) { k = 'cold'; mood = 'ugh'; }
+  else if (M.drive === 7) k = 'drive';
+  else if (tp && r.type === 'incomplete') k = 'tip';
+  else if (a.first && pre.down >= 3) k = 'first';
+  else if (a.gain <= -3) { k = 'loss'; mood = 'ugh'; }
+  if (!k) return;
+  const by = (k === 'broke' ? bt : it || sk || bu || tp || tk || {}).by, wt = game.winner != null ? game.winner : o;
+  const text = dadLine(k, { S: tdE ? O(tdE.who) : cat ? O(cat.who) : bt ? O(bt.who) : tk ? O(tk.who) : O(0), Q: O(0), D: by != null ? D(by) : 'the defense', T: tn(wt), X: tn(1 - wt), N: Math.abs(a.gain) });
+  ui.dad = { text, mood, who: PLAYER[callerId()].name + ':', t0: performance.now() }; SFX.play('dad');
+}
+function dadTap() { const now = performance.now(); if (ui.dadTap && now - ui.dadTap < 1500) return; ui.dadTap = now; SFX.play('dad'); announce(dadLine('tap'), PLAYER[callerId()].name + ':'); updateUI(); }
+const dadSeat = () => { let yd = clamp((ui.los || 0) + 4, 4, CONFIG.field.length - 2); for (const cy of [45, 26, 7]) if (Math.abs(yd - cy - 1) < 4.5) yd = cy + 6;      // he carries his chair along the sideline, just past the ball (and clear of the other chairs)
+  return { x: Math.round(view.ox + CONFIG.field.width * view.s) - 9, y: Math.round((view.yMax - yd) * view.s) }; };
+function drawDad(c, now) {
+  if (!game.teams) return;
+  const pl = PLAYER[callerId()], { x, y } = dadSeat(), D = ui.dad, hot = D && now - D.t0 < 3400 && ui.phase === 'result', tap = ui.dadTap && now - ui.dadTap < 2600, mood = hot ? D.mood : 'wow';
+  const [img, up] = hot ? [sprite(pl, NEUTRAL, true, 0, mood === 'ugh' ? 3 : 2), mood === 'ugh' ? 0 : Math.round(Math.abs(Math.sin((now - D.t0) / 110)) * 2)] : idleSprite(pl, NEUTRAL, now);
+  shadowOf(c, x + 2, y + 18, 10); chair(c, x, y, PAL.navy, false);
+  c.drawImage(img, 0, 0, 18, 21, x - 2, y - 10 - up, 18, 21);      // head and chest: he is sitting down
+  for (const lx of [x + 3, x + 8]) { R(c, lx, y + 10, 3, 6, PAL.jeans); R(c, lx, y + 16, 3, 2, PAL.k); }
+  if (!hot && !tap) return;
+  const s = mood === 'ugh' ? 'UGH' : mood === 'wow' ? '?!' : '!', bw = tw(s) + 5, bx = x - bw - 1, by = y - 20;
+  R(c, bx - 1, by - 1, bw + 2, 12, PAL.k); R(c, bx, by, bw, 10, PAL.w); R(c, bx + bw, by + 5, 2, 2, PAL.w); ptext(c, s, bx + 3, by + 2, PAL.k);
+}
 
 /* ---------- canvas input: tap to select / assign, drag to draw / adjust ---------- */
 // in the offense's Routes step only teammates can be edited, in its QB step only the quarterback
@@ -3723,8 +3979,8 @@ const yd = px => px / (view.k * view.z * view.s);             // CSS px -> yards
 function camSet(c) { Object.assign(ui.cam, c); camClamp(ui.cam); ui.camMan = true; }
 function pinchOf() { const [a, b] = [...touches.values()]; return { d: Math.max(20, hyp(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 cv.addEventListener('wheel', e => { if (!canView()) return; e.preventDefault(); if (e.ctrlKey) camSet({ z: ui.cam.z * Math.exp(-e.deltaY * CONFIG.cam.wheel * 4) }); else camSet({ y: ui.cam.y - yd(e.deltaY), x: ui.cam.x + yd(e.deltaX) }); }, { passive: false });
-cv.addEventListener('pointerdown', e => { if (liveTapAt(e.offsetX, e.offsetY)) return; if (walkDone()) return; if (!skipPlay() && ui.phase === 'result') stopAuto(); });      // during the play a tap skips it; on the result it stops the auto-advance
-$('cap').addEventListener('click', () => { if (g2Done() || walkDone() || skipPlay()) return; if (ui.phase === 'result' && ui.pb && !ui.pb.playing) { stopAuto(); actions.next(); updateUI(); } });      // tap the result banner to go on
+cv.addEventListener('pointerdown', e => { if (wishTap()) return; if (liveTapAt(e.offsetX, e.offsetY)) return; if (ui.phase === 'play' && !ui.paused && yardEgg(e)) return; if (walkDone()) return; if (!skipPlay() && ui.phase === 'result') stopAuto(); });      // during the play a tap skips it; on the result it stops the auto-advance
+$('cap').addEventListener('click', () => { if (wishTap() || g2Done() || walkDone() || skipPlay()) return; if (ui.phase === 'result' && ui.pb && !ui.pb.playing) { stopAuto(); actions.next(); updateUI(); } });      // tap the result banner to go on
 cv.addEventListener('pointerdown', e => {
   if (!canView()) return;
   cv.setPointerCapture(e.pointerId); touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -3771,6 +4027,7 @@ function pointerEnd(e) {
   touches.delete(e.pointerId); if (touches.size < 2) ui.pinch = null;
   const g = ui.ptr; if (!g || g.id !== e.pointerId) return;
   ui.ptr = null;
+  if (!g.moved && (g.kind === 'pan' || g.kind === 'newZone') && e.type === 'pointerup' && yardEgg(e)) return;      // a plain tap on the scenery
   if (g.kind === 'swap') {             // dropped on a teammate: the two trade spots
     const j = g.moved && g.at ? swapAt(g.at, g.pi, CONFIG.ui.swapR) : -1;
     if (j >= 0) { const off = ui.phase === 'formOff', o = game.order[off ? offId() : defId()][off ? 'off' : 'def']; [o[g.pi], o[j]] = [o[j], o[g.pi]]; SFX.play('lock'); if (!SET.seenSwap) { SET.seenSwap = true; saveSet(); } }
@@ -3929,7 +4186,7 @@ function capHTML() {
   const ph = ui.phase, pb = ui.pb, tag = (s, c) => T(s, { c: c || '#8a7a5c' });
   if (ph === 'play' || ph === 'result') {
     if (ph === 'result' && !pb.playing && pb.t >= ui.run.dur - 0.01)
-      return `<div class="big">${T(ui.result.head, { s: 3, c: PAL.glow })}</div>${ui.credit ? `<div>${TN(stop(ui.credit), '#8fd0a0')}</div>` : ''}<div>${ui.result.sub ? TN(stop(ui.result.sub)) : ''}${TN(stop(ui.an.text), PAL.dim)}</div>`;
+      return `<div class="big">${T(ui.result.head, { s: 3, c: PAL.glow })}</div>${ui.credit ? `<div>${TN(stop(ui.credit), '#8fd0a0')}</div>` : ''}<div>${ui.result.sub ? TN(stop(ui.result.sub)) : ''}${ui.dad ? '' : TN(stop(ui.an.text), PAL.dim)}</div>${ui.dad ? `<div>${T(ui.dad.who, { c: PAL.red })}${TN(ui.dad.text, PAL.glow)}</div>` : ''}`;
     if (pb.hold > 0 || (!pb.playing && Math.abs(pb.t - ui.an.t) < 0.12)) return `<div>${tag('Key moment:', PAL.red)}${TN(stop(ui.an.text), PAL.glow)}</div>`;
     let line = ui.lines[0]; for (const l of ui.lines) if (l.t <= pb.t + 0.01) line = l;
     return `<div>${ph === 'play' ? T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.red : '#5a1a14' }) + tag('Rec', PAL.w) : tag(pb.playing ? 'Play >' : 'Pause ||', PAL.w)}${TN(line.text, PAL.w)}</div>`;
@@ -4025,6 +4282,7 @@ function updateUI() {
     top = lab('Players') + row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign, teamPlayers(defId(), 'def')[i], ['speed', 'coverage'])).join(''), 'chips')
       + lab('Job') + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join(''))) + bookRow('def');
     showTl = ui.pvPlay || ui.scrub > 0.03 || !!ui.tlDrag ? 'float' : false; act = planBar(missing().length);
+  } else if (ph === 'wish') { if (SET.seenWish) barR = btn('wishSkip', 'Skip', { cls: 'go sm' });
   } else if (ph === 'walk' || ph === 'g2') {
     barR = btn(ph === 'g2' ? 'g2Skip' : 'walkSkip', 'Skip', { cls: 'go sm' });
   } else if (ph === 'play' || ph === 'result') {
@@ -4040,7 +4298,7 @@ function updateUI() {
   document.querySelectorAll('.tut').forEach(e => e.classList.remove('tut')); if (ui.tutHi) { const e = document.querySelector(ui.tutHi); if (e) e.classList.add('tut'); }
   $('panel').style.display = top || barL || barR || showTl === 'in' ? '' : 'none';
   $('cap').classList.toggle('steps', !!steps);
-  setHTML($('cap'), ph === 'g2' && ui.g2 ? `<div>${T('Grandma:', { c: PAL.red })}${T(ui.g2.line, { c: PAL.glow })}</div>` : ui.say && !ui.paused ? `<div>${T(ui.say.who || 'Grandma:', { c: PAL.red })}${T(ui.say.lines[ui.say.i], { c: PAL.glow })}</div>` : steps || capHTML());
+  setHTML($('cap'), ph === 'wish' && ui.wish ? (ui.wish.snap ? `<div class="big">${T(tn(game.offense) + ' gets the ball!', { s: 2, c: tcol(game.offense), sh: '#000' })}</div>` : '') : ph === 'g2' && ui.g2 ? `<div>${T('Grandma:', { c: PAL.red })}${T(ui.g2.line, { c: PAL.glow })}</div>` : ui.say && !ui.paused ? `<div>${T(ui.say.who || 'Grandma:', { c: PAL.red })}${T(ui.say.lines[ui.say.i], { c: PAL.glow })}</div>` : steps || capHTML());
   if (showTl) updateTimeline();
   $('pauseBtn').style.visibility = ['title', 'mantel', 'how', 'levels', 'over', 'net', 'netmsg', ...TPH].includes(ph) ? 'hidden' : 'visible';
   const cvr = $('cover'), big = (s, c) => `<div class="box">${T(s, { s: 4, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="box">${T(s, { c: c || PAL.w })}</div>`;
@@ -4235,12 +4493,13 @@ function drawRoom(now) {
   const hand = (ang, len, col) => pline(c, C.x, C.y, Math.round(C.x + Math.sin(ang) * len), Math.round(C.y - Math.cos(ang) * len), col, 0, 0, 1);
   hand(sec / 60 * 6.283, 5, PAL.k); hand(4 / 12 * 6.283, 3, PAL.k);      // twenty to four, and counting
   if (sec !== ui.roomTick) { ui.roomTick = sec; SFX.play('tick'); }
+  eggDraw('mantel', c, now, tcv.width);
   const g = c.createRadialGradient(F.cx, F.fy - 20, 4, F.cx, F.fy - 20, 120 + 8 * fl(5, 0)); g.addColorStop(0, `rgba(255,150,60,${0.28 + 0.06 * fl(9, 1)})`); g.addColorStop(1, 'rgba(255,150,60,0)'); c.fillStyle = g; c.fillRect(0, 0, tcv.width, tcv.height);      // firelight
   c.fillStyle = 'rgba(0,0,0,.08)'; for (let y = 0; y < tcv.height; y += 2) c.fillRect(0, y, tcv.width, 1);
 }
 function drawTitle(now) {
   if (!scene) return; const w = tcv.width, h = tcv.height, o = { shadow: '#000', sx: 1, sy: 1 };
-  tctx.drawImage(scene, 0, 0);
+  tctx.drawImage(scene, 0, 0); eggDraw('title', tctx, now, w);
   const gy = Math.floor(now / 45) % (h + 60) - 20;               // a tracking glitch drifting down the tape
   if (gy > 0 && gy < h - 4) { tctx.drawImage(scene, 0, gy, w, 3, 5, gy, w, 3); for (let i = 0; i < 14; i++) R(tctx, (i * 53 + gy * 7) % w, gy + (i % 4) - 1, 3 + (i * 5) % 7, 1, i % 3 ? PAL.w : '#000'); }
   if (Math.floor(now / 600) % 2) ptext(tctx, 'PLAY >', 8, 7, PAL.w, 1, o);
@@ -4289,7 +4548,10 @@ function autoCam(ph) {
 function camStep(dt) {
   if (!view.h) return;
   const C = CONFIG.cam, c = ui.cam, vc = $('vc'), show = canView() && ui.phase !== 'think' && ui.phase !== 'g2';
-  if (ui.phase === 'g2' && ui.g2) {     // up to the house, hold while Grandma calls it, back down to the line
+  if (ui.phase === 'wish' && ui.wish) {      // up to the house for the wishbone, back down once it has snapped
+    const W = ui.wish, now = performance.now(), e = v => v * v * (3 - 2 * v), out = W.pull ? clamp((now - W.pull - WISH.tug - WISH.show + WISH.back) / WISH.back, 0, 1) : 0;
+    c.z = 1; c.x = CONFIG.field.width / 2; c.y = lerp(W.y0, view.yMax - view.h / view.s / 2, e(clamp((now - W.t0) / 500, 0, 1)) * (1 - e(out)));
+  } else if (ui.phase === 'g2' && ui.g2) {     // up to the house, hold while Grandma calls it, back down to the line
     const u = (performance.now() - ui.g2.t0) / CONFIG.ui.g2Ms, e = v => v * v * (3 - 2 * v), k = u < 0.18 ? e(u / 0.18) : u < 0.86 ? 1 : 1 - e(clamp((u - 0.86) / 0.14, 0, 1));
     c.z = 1; c.x = CONFIG.field.width / 2; c.y = lerp(ui.g2.y0, view.yMax - view.h / view.s / 2, k);
   } else if (!ui.camMan) { const t = camClamp(autoCam(curPh())), k = Math.min(1, dt * C.ease); c.x += (t.x - c.x) * k; c.y += (t.y - c.y) * k; c.z += (t.z - c.z) * Math.min(1, dt * C.zoomEase); if (Math.abs(c.z - t.z) < 0.02) c.z = t.z; }
@@ -4512,6 +4774,7 @@ function draw(now) {
   if (ltg < CONFIG.field.length) { pline(ctx, x0, fy(ltg) + 1, x1, fy(ltg) + 1, PAL.k, 0, 0, 1); pline(ctx, x0, fy(ltg), x1, fy(ltg), PAL.fd, 0, 0, 2); }      // the line to gain: solid yellow
   pline(ctx, x0, fy(ui.los), x1, fy(ui.los), PAL.blue, 4, 3);      // the line of scrimmage: dashed blue
   if (game.final) drawCrowd(now);      // the Turkey Bowl final: the whole family is out watching
+  drawYardLife(now);
   const oI = inPlay() && ui.sides ? ui.sides.o : offId(), dI = inPlay() && ui.sides ? ui.sides.d : defId();
   const oT = TEAMS[oI], dT = TEAMS[dI], oR = teamPlayers(oI, 'off').map((q, i) => i ? q : qbOf(q)), dR = teamPlayers(dI, 'def');      // (whoever is at quarterback wears the white hat)
   const still = (pts, extra) => pts.map((p, i) => ({ x: p.x, y: p.y, o: Object.assign({ idle: true }, extra ? extra(i) : null) }));
@@ -4521,6 +4784,7 @@ function draw(now) {
       return { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), o: { step: moving && leg } }; });
     drawTeam(jog(W.from.def, W.to.def), dR, dT, { face: true }); drawTeam(jog(W.from.off, W.to.off), oR, oT, {});
   }
+  else if (ph === 'wish' && ui.wish) drawWish(now);
   else if (ph === 'g2' && ui.g2) { drawTeam(still(ui.defForms[0].pts), dR, dT, { face: true }); drawTeam(still(ui.offForms[0].pts), oR, oT, {}); drawGrandma(now); }
   else if (ph === 'formOff' || ph === 'formDef') {      // your lineup: drag a player onto a teammate and they trade spots (the first time, two ghosts show how)
     const isO = ph === 'formOff', pts = (isO ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).pts, G = ui.ptr, sw = G && G.kind === 'swap' && G.moved && G.at ? G : null, tg = sw ? swapAt(sw.at, sw.pi, CONFIG.ui.swapR) : -1;
@@ -4674,6 +4938,7 @@ function loop(now) {
   if (ui.card && ui.card.team != null) drawTeamStage(now);
   devTick(now);
   if (ui.phase === 'g2' && ui.g2 && now - ui.g2.t0 >= CONFIG.ui.g2Ms) g2Done();
+  if (ui.phase === 'wish' && ui.wish) wishTick(now);
   camStep(dtR);
   if (ph === 'title') drawTitle(now); else if (ph === 'mantel') drawRoom(now); else draw(now);
   if (ui.phase === 'wait') setHTML($('cap'), capHTML());
