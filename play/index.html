@@ -2530,7 +2530,7 @@ function startMatch(mode) {
 function startTut() {
   RULES.apply(null); newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' } }); SAVE.clear(SAVE.K.game); ui.save = null;
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.tut = { n: 1, r: 0, pvOff: false, pvDef: false };
-  cover('Welcome to the Turkey Bowl!', `Thanksgiving 1994, the annual family game in the backyard: Team ${tn(0)} against Team ${tn(1)}. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`, "Let's play", startDown);
+  cover('Welcome to the Turkey Bowl!', `Thanksgiving 1994, the annual family game in the backyard: Team ${tn(0)} against Team ${tn(1)}. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`, "Let's play", startDown); ui.cover.skip = true;
 }
 /* =====================================================================
    The Turkey Bowl: setup, draft board, bracket, turkey legs, trophy. Its games are ordinary games against the computer
@@ -3378,6 +3378,7 @@ const actions = {
   sound() { SET.sound = !SET.sound; saveSet(); },
   quick(v) { if (LEVELS.indexOf(v) >= (SET.unlocked || 1)) return; ui.level = SET.level = v; saveSet(); startMatch('cpu'); },      // a locked level does nothing
   tutGo() { startTut(); },
+  tutQuit() { const to = ui.tutTo; ui.tut = null; ui.paused = null; SET.tutDone = true; saveSet(); if (to === 'tour') return actions.tour(); if (to === 'levels') { ui.tutTo = null; ui.phase = 'levels'; return; } actions.menu(); },      // out of the tutorial for good, from its welcome or its pause menu
   tutSkip() { SET.tutDone = true; saveSet(); if (ui.tutTo === 'tour') return actions.tour(); ui.phase = 'levels'; },
   tutStep() { ui.tut.r++; },
   tutMan() { ui.tut.manSeen = true; },
@@ -4318,9 +4319,9 @@ function updateUI() {
     : big('No luck') + par(N.msg, PAL.dim) + btn(N.code ? 'netJoinView' : 'netHost', 'Try again', { cls: 'go' }) + btn('netMenu', 'Back to menu'));
   else if (ui.paused === 'confirm') setHTML(cvr, big(ui.tut ? 'Leave the tutorial?' : 'Quit this game?') + par(ui.tut ? 'You can start it again from How to play.' : ui.save ? 'You can continue it from the main menu.' : 'Nothing is saved until the first play is over.', PAL.dim) + btn('quitYes', 'Yes, quit to menu') + btn('quitNo', 'No, go back', { cls: 'go' }));
   else if (ui.paused === 'qb' && game.tour && ui.tour) setHTML(cvr, `<canvas id="qstage" style="width:100%;max-width:360px;image-rendering:pixelated;touch-action:manipulation"></canvas>` + btn('resume', 'Back to the game', { cls: 'go' }));
-  else if (ui.paused) setHTML(cvr, big('Paused') + btn('resume', 'Resume', { cls: 'go' }) + (inPlay() ? btn('restart', 'Restart play') : '') + (game.tour && ui.tour ? btn('qbMenu', 'Change QB') : '') + gear('Settings') + btn('quit', 'Quit to menu'));
+  else if (ui.paused) setHTML(cvr, big('Paused') + btn('resume', 'Resume', { cls: 'go' }) + (ui.tut ? btn('tutQuit', 'Skip tutorial') : '') + (inPlay() ? btn('restart', 'Restart play') : '') + (game.tour && ui.tour ? btn('qbMenu', 'Change QB') : '') + gear('Settings') + btn('quit', 'Quit to menu'));
   else if (ph === 'levels') setHTML(cvr, big('Quick play') + LEVELS.map((l, i) => i < (SET.unlocked || 1) ? btn('quick', l, { v: l, cls: ui.level === l ? 'go' : '' }) : btn('quick', `${l} - win on ${LEVELS[i - 1]} to unlock`, { v: l, dis: true })).join('') + btn('menu', 'Back'));
-  else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }));
+  else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }) + (ui.cover.skip ? btn('tutQuit', 'Skip tutorial') : ''));
   else if (ph === 'over' && game.tour) setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) : '') + big(game.winner === 0 ? 'You win!' : `${tn(game.winner)} win`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
     + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out.', PAL.dim) + btn('tNext', 'Continue', { cls: 'go' }));
   else if (ph === 'over') setHTML(cvr, (ui.unlockedNow ? par(`${ui.unlockedNow[0].toUpperCase() + ui.unlockedNow.slice(1)} unlocked!`, PAL.glow) : '') + (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
