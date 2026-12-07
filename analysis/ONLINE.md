@@ -43,6 +43,10 @@ Offline play, vs. computer, pass-and-play, room codes and the tournament never t
 - **Web push** is sent without a payload (only a signed VAPID header, no encryption library): the service worker shows "Your move in Turkey Bowl" and opens Your games. The VAPID key pair is generated inside the function on first use and never leaves the server; the page asks the function for the public half.
 - **iOS native**: the wrapper calls `window.turkeyBowlPushToken(token)`; the function sends through APNs when the four `APNS_*` secrets exist. Until then that path is skipped.
 
+## Checked
+
+`analysis/14_online.js` plays a whole game through the live function with two accounts (every replay re-run locally and compared; opponent plans unreadable; direct writes refused). Also run by hand: two phones at 390 px through sign-in, name, friend request, challenge and a 40-down game; the queue, Elo, blocks, reminder, time-out and draw rules; deleting an account.
+
 ## Left to configure by hand
 
 Apple sign-in (Services ID, key, Supabase provider), the auth redirect URLs, the email template (to show the code), and the APNs key. Steps are in the hand-off summary.
