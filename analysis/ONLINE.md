@@ -1,0 +1,48 @@
+# Online: accounts, friends, play by turns
+
+One page. What is built, where it lives, and the choices made.
+
+## Shape
+
+- **Client**: `play/index.html` only, no SDK. Auth and data go through Supabase's REST endpoints with `fetch`. One extra file, `play/sw.js`, because a push notification needs a service worker.
+- **Database**: Postgres tables with row-level security. Everything a player changes goes through a checked SQL function (RPC); there are no direct table writes from the phone.
+- **One edge function, `online`**: deals formations, stores plans, runs the play, sends pushes. It loads the sim from the live site's own `play/index.html` (the DOM-free core above the UI section), so the server and the phones run the same code by construction.
+- **A cron job** (every 10 minutes, in SQL): reminders, forfeits on time, pairing the queue.
+
+Offline play, vs. computer, pass-and-play, room codes and the tournament never touch any of this.
+
+## Accounts
+
+- Sign in with Apple (Supabase OAuth redirect) or an emailed magic link. A 6-digit code box sits beside the link for the installed app, where a link opens Safari.
+- `profiles`: username (3-14 letters, digits, underscore; unique ignoring case; word filter), team colours (one of the eight squad colour sets), rating, games, wins. Anyone signed in can read profiles; only `set_profile()` writes one.
+- **Delete account** (Settings): `delete_account()` removes the auth user; every table hangs off it with `on delete cascade`, so profile, friends, blocks, games, plans, plays, queue entry and push subscriptions go with it. An opponent's copy of a shared game goes too.
+- Analytics: once signed in, events carry `account_id` in `data`.
+
+## Friends
+
+`friends(a, b, status)`, `blocks(blocker, blocked)`. RPCs: `friend_request(username)`, `friend_respond`, `friend_remove`, `block_user`, `unblock_user`. An invite link is `?friend=<username>`: opening it signed in sends the request. A block removes the friendship and any open game invites, and a blocked pair can't invite, challenge or be matched; the blocked side just sees "No such player".
+
+## Play by turns
+
+- `games`: two players, status (`invited`, `active`, `done`), the rules it started with, state (score, possession, down, ball, offensive downs used by each side), turn number, the two formations for this turn, when the turn started.
+- `game_plans`: one row per player per turn. RLS lets a player read only their own row; the function writes them. **The opponent's plan is unreadable until the play is resolved**, at which point both plans are copied into `game_plays` (readable by the two players) and the plan rows are deleted.
+- **A turn**: the server deals one offensive and one defensive formation for the down; both players see both lineups and each sends one plan, in any order, whenever they like. When the second arrives the function cleans both plans (positions always come from the dealt formation, numbers clamped), runs `runPlay`, applies the result and deals the next down. Each phone then re-runs the same two plans to replay it and takes the score from the server.
+- **Differs from live play**: no formation pick (it would double the number of turns), no clock, no live throw. The challenger plays the PIE roster, the other GRAVY, shown in each player's colours.
+- **Ends**: first to `asyncTds` touchdowns (2), or when each side has run `asyncDowns` offensive downs (20): most touchdowns wins, level is a draw.
+- **Time**: `asyncTurnHours` (24) per turn. A reminder push goes at `asyncRemindHours` (20). At the limit, whoever has not sent a plan forfeits; if neither has, the game ends a draw.
+- **Limit**: `asyncMaxGames` (10) games or invites at once.
+- All five numbers are admin settings (`game_config`, profile `live`), read when a game starts and kept for that game.
+
+## Matchmaking and rating
+
+"Play someone new" joins `queue`. A join pairs with the longest-waiting player within 200 rating points (anyone, after an hour's wait) who is not blocked either way and not already in a game with you. Matched games are rated: Elo, K = 32, start 1000, a draw counts half. Friend games are unrated.
+
+## Notifications
+
+- `push_subs` holds a browser push subscription or an Apple device token per device. Events that notify: your turn, play resolved, invite, reminder, game over.
+- **Web push** is sent without a payload (only a signed VAPID header, no encryption library): the service worker shows "Your move in Turkey Bowl" and opens Your games. The VAPID key pair is generated inside the function on first use and never leaves the server; the page asks the function for the public half.
+- **iOS native**: the wrapper calls `window.turkeyBowlPushToken(token)`; the function sends through APNs when the four `APNS_*` secrets exist. Until then that path is skipped.
+
+## Left to configure by hand
+
+Apple sign-in (Services ID, key, Supabase provider), the auth redirect URLs, the email template (to show the code), and the APNs key. Steps are in the hand-off summary.
