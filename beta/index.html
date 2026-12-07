@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
 <title>Turkey Bowl</title>
 <style>
 :root{--k:#2a1810;--bg:#150d08;--panel:#1c120b;--btn:#2e1e12;--w:#fff6d8;--dim:#cfc09a;--glow:#ffd76a;--red:#e03a2a}
@@ -290,6 +291,10 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 .tname{position:relative;align-self:center;min-width:240px;padding:8px 10px 6px;background:#efe2bf;border-bottom:4px solid #2a1810;text-align:center;line-height:0;cursor:text}
 .tname input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0}
 .tname .cur{display:inline-block;width:12px;height:21px;margin-left:2px;background:#2a1810;vertical-align:middle;animation:fade 1s steps(1) infinite}
+#cover.on{justify-content:flex-start;overflow-y:auto;gap:10px;padding:16px 10px 28px}#cover.on>*{flex:none}#cover.busy button{opacity:.5;pointer-events:none}
+.oin{width:254px;height:44px;border:2px solid var(--glow);background:#000;color:var(--glow);font:bold 18px monospace;text-align:center;border-radius:0}
+.sws{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;width:254px}#cover .sws button{min-width:0;width:58px;min-height:40px}.sws button.on{outline:3px solid #fff;outline-offset:-3px}
+#cover .orow{width:254px}#cover .orow button,#cover .card .row button{min-width:0;flex:1}
 #code{width:200px;height:56px;border:2px solid var(--glow);background:#000;color:var(--glow);font:bold 34px monospace;letter-spacing:12px;text-align:center;text-transform:uppercase;border-radius:0}
 </style>
 </head>
@@ -2308,7 +2313,7 @@ function unpackRun(p) {
 const offId = () => game.teams[game.offense], defId = () => game.teams[1 - game.offense];
 const tn = i => TEAMS[game.teams[i]].name, tcol = i => TEAMS[game.teams[i]].color;
 const isCpu = side => game.mode === 'cpu' && game.cpu.side === side;
-const isNet = () => game.mode === 'net', isHost = () => isNet() && game.net.role === 'host', mine = () => game.net.side;
+const isNet = () => game.mode === 'net', isHost = () => isNet() && game.net.role === 'host', mine = () => game.net.side, isTurns = () => isNet() && game.net.role === 'turns' && !!ui.turn;      // turns: a game by turns, run by the server (see turnShow)
 const curPh = () => ui.phase === 'wait' ? ui.waitFrom : ui.phase;      // while waiting on the other player, keep showing what you just did
 /* ---------- playbook: every play a side runs on this device, saved under its formation ----------
    Stored so it fits the next time that formation comes up, mirrored or jittered: routes and rush paths relative to each player's
@@ -2432,6 +2437,55 @@ const RULES = (() => {
 const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg'], clockState = () => Object.assign({}, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
 const netGame = () => Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() }, clockState());
 /* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
+/* ---------- accounts, friends, play by turns: this phone's line to the server (design: analysis/ONLINE.md). Nothing here runs until someone signs in ---------- */
+const ON = (() => {
+  const A = CONFIG.analytics, API = A.url.replace(/\/rest\/.*/, ''), K = { s: 'turkeybowl.acct', seen: 'turkeybowl.seen', friend: 'turkeybowl.friend', push: 'turkeybowl.push', apns: 'turkeybowl.apns' };
+  const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  const sub = t => { try { return JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub; } catch (e) { return null; } };
+  let s = ls.get(K.s), me = null;      // s: the session (tokens, account id); me: the profile row
+  const keep = j => { s = j && j.access_token ? { at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000, id: sub(j.access_token) } : null; if (s && !s.id) s = null; ls.set(K.s, s); return s; };
+  const drop = () => { s = me = null; ls.set(K.s, null); };
+  const here = () => location.origin + location.pathname;
+  async function raw(path, body, method, tok) {
+    let r; try { r = await fetch(API + path, { method: method || 'POST', headers: { apikey: A.key, Authorization: 'Bearer ' + (tok || A.key), 'Content-Type': 'application/json' }, body: body == null ? undefined : JSON.stringify(body) }); } catch (e) { throw new Error('No connection. Try again.'); }
+    const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+    if (!r.ok) { const er = new Error((j && (j.message || j.msg || j.error_description || j.error)) || 'The server said no. Try again.'); er.status = r.status; throw er; }
+    return j;
+  }
+  async function call(path, body, method) {      // as the signed-in player; the token is renewed when it is nearly out
+    if (!s) throw new Error('Sign in first');
+    if (Date.now() > s.exp - 60000) try { keep(await raw('/auth/v1/token?grant_type=refresh_token', { refresh_token: s.rt })); } catch (e) { if (e.status) drop(); throw e.status ? new Error('Please sign in again.') : e; }
+    try { return await raw(path, body, method, s.at); } catch (e) { if (e.status === 401) drop(); throw e; }
+  }
+  const O = {
+    get id() { return s ? s.id : null; }, get me() { return me; },
+    rpc: (fn, a) => call('/rest/v1/rpc/' + fn, a || {}), fn: b => call('/functions/v1/online', b),
+    async profile() { me = (await call(`/rest/v1/profiles?id=eq.${s.id}&select=*`, null, 'GET'))[0] || null; return me; },
+    async name(n, c) { me = await O.rpc('set_profile', { p_username: n, p_colors: c }); return me; },
+    link: email => raw('/auth/v1/otp?redirect_to=' + encodeURIComponent(here()), { email, create_user: true }),      // the emailed link comes back to this page with the session in the address
+    async code(email, token) { keep(await raw('/auth/v1/verify', { type: 'email', email, token })); },
+    apple() { location.href = `${API}/auth/v1/authorize?provider=apple&redirect_to=${encodeURIComponent(here())}`; },
+    async appleToken(id_token, nonce) { keep(await raw('/auth/v1/token?grant_type=id_token', { provider: 'apple', id_token, nonce })); },      // the iOS app signs in natively and hands its token over
+    fromUrl() {                      // back from an emailed link or from Apple: the session (or what went wrong) is after the #
+      const h = new URLSearchParams(location.hash.slice(1)); if (!h.get('access_token') && !h.get('error_description')) return null;
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+      if (h.get('access_token')) { keep({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_in: h.get('expires_in') }); me = null; }
+      return s ? {} : { err: h.get('error_description') || 'That link did not work. Ask for a new one.' };
+    },
+    async out(server) { if (server && s) { const e = ls.get(K.push); try { if (e) await O.rpc('push_unregister', { p_endpoint: e }); await raw('/auth/v1/logout', null, 'POST', s.at); } catch (x) {} } drop(); ls.set(K.push, null); },
+    seen(id, turn) { const m = ls.get(K.seen) || {}; if (turn == null) return m[id] | 0; m[id] = turn; const k = Object.keys(m); if (k.length > 60) delete m[k[0]]; ls.set(K.seen, m); },      // the last play of each game this phone has shown
+    pend(v) { if (v === undefined) return ls.get(K.friend); ls.set(K.friend, v); },      // a friend's invite link, kept until they have signed in
+    pushOk: () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window, get pushed() { return !!ls.get(K.push); },
+    async pushOn() {                 // web push: this browser's address goes to the server; the notification itself carries no text
+      if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are off for this site. Turn them on in your browser settings.');
+      const reg = await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready;
+      const key = (await O.fn({ action: 'vapid' })).key, sb = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
+      await O.rpc('push_register', { p_kind: 'web', p_endpoint: sb.endpoint }); ls.set(K.push, sb.endpoint);
+    },
+    apns(t) { if (t) ls.set(K.apns, t); const k = ls.get(K.apns); if (k && s && me && ls.get(K.push) !== k) O.rpc('push_register', { p_kind: 'apns', p_endpoint: k }).then(() => ls.set(K.push, k)).catch(() => {}); },      // the iOS app's device token
+  };
+  return O;
+})();
 const TRACK = (() => {
   const A = CONFIG.analytics, K = { pid: 'turkeybowl.pid', ref: 'turkeybowl.ref', q: 'turkeybowl.q' }, rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
   const ls = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
@@ -2456,11 +2510,12 @@ const TRACK = (() => {
     } catch (e) { busy = 0; }
   }
   function ev(type, data, g) {
-    try { if (ui.dev) data = Object.assign({}, data, { dev: true });      // dev mode: every event says so, and the admin leaves them out by default
+    try { if (ui.dev) data = Object.assign({}, data, { dev: true });
+      if (ON.id) data = Object.assign({}, data, { account_id: ON.id }, game.mode === 'net' && game.net && game.net.role === 'turns' ? { by_turns: true } : {});      // signed in: events say whose they are      // dev mode: every event says so, and the admin leaves them out by default
       q.push({ player_id: pid, session_id: sid, game_id: g === undefined ? gid : g, ref: ls.get(K.ref), platform, type, client_ts: new Date().toISOString(), data: data || {} }); store(); if (q.length >= A.batch) flush(); } catch (e) {}
   }
   setInterval(flush, A.flushMs);
-  addEventListener('pagehide', () => { T.close(); flush(true); });
+  addEventListener('pagehide', () => { if (!isTurns()) T.close(); flush(true); });
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
   const me = () => game.mode === 'net' ? game.net.side : 0;      // vs computer you are side 0; on one phone, player 1 is "me"
   const tourTag = () => game.tour ? { tournament_id: game.tour, tournament_round: game.tround } : {};      // a Turkey Bowl game says which tournament and round
@@ -2490,6 +2545,7 @@ const TRACK = (() => {
       flush();
     },
     close() { if (gid && !ended && ui.phase !== 'title') T.end(false); },
+    drop() { gid = null; ended = true; },      // a game by turns is left open, not ended, when its player steps away
     tour(type, data) { ev(type, data, null); },      // tournament_start, draft_pick, tournament_game, turkey_leg, tournament_end (data carries tournament_id)
   };
   ev('session_start', { screen: [screen.width, screen.height] }, null); flush();
@@ -3198,7 +3254,7 @@ function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && 
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); dadCall(ui.run, pre); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); if (isTurns()) turnAfter(); dadCall(ui.run, pre); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   game.deal = (Math.random() * 2 ** 31) | 0;      // the next down's formation choices, dealt now so a reload shows the same three
@@ -3388,7 +3444,7 @@ const actions = {
   how() { startTut(); },
   menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; probeSaved(); },
   again() { startMatch(game.mode); },
-  pause() { if (ui.paused !== 'lost') ui.paused = isNet() ? 'forfeit' : 'menu'; },
+  pause() { if (ui.paused !== 'lost') ui.paused = isTurns() ? 'turns' : isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
   restart() { const live = ui.phase === 'play'; ui.paused = null; ui.pb = { t: 0, o: 0, playing: true, live, hold: 0, didHold: live }; if (live) SFX.play('snap'); },
   quit() { ui.paused = 'confirm'; },
@@ -3396,6 +3452,41 @@ const actions = {
   quitYes() { ui.tut = null; TRACK.end(false); if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
   // play a friend
   friend() { ui.phase = 'net'; ui.net = { view: 'menu' }; },
+  // accounts, friends, play by turns
+  turns() { onGo(); },
+  acct() { ui.settings = false; onGo('profile'); },
+  onView(v) { const o = ui.on; o.view = v; o.msg = o.err = ''; if (v === 'profile') { o.oname = ON.me.username; o.col = ON.me.colors; } if (v === 'friends') onRun(onFriends); if (v === 'games') onRun(onGames); },
+  onBack() { ui.on = null; ui.phase = 'title'; probeSaved(); },
+  onApple() { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.appleSignIn; if (h) h.postMessage({}); else ON.apple(); },      // the iOS app signs in natively (see turkeyBowlAppleToken)
+  onLink() { const e = ($('oemail').value || '').trim(); if (!/^\S+@\S+\.\S+$/.test(e)) { ui.on.err = 'Type your email address first.'; return; } ui.on.oemail = e; onRun(async () => { await ON.link(e); ui.on.view = 'code'; }, 'Sending...'); },
+  onCode() { const c = ($('ocode').value || '').replace(/\D/g, ''); if (c.length < 6) { ui.on.err = 'Type the 6-digit code from the email.'; return; } onRun(async () => { await ON.code(ui.on.oemail, c); await onIn(); }); },
+  onCol(v) { ui.on.col = v; ui.on.err = ui.on.msg = ''; },
+  onName() { const o = ui.on, n = ($('oname').value || '').trim(); o.oname = n; onRun(async () => { await ON.name(n, o.col | 0); if (o.view === 'name') await onIn(); else o.msg = 'Saved.'; }); },
+  onOut() { onRun(async () => { await ON.out(true); ui.onNote = 0; ui.on.view = 'signin'; }); },
+  onDel() { if (!onArm('onDel|undefined')) return; onRun(async () => { await ON.rpc('delete_account'); await ON.out(); ui.onNote = 0; ui.on.view = 'signin'; ui.on.msg = 'Your account and everything in it has been deleted.'; }, 'Deleting...'); },
+  onAdd() { const n = ($('ofriend').value || '').trim(); if (!n) return; onRun(async () => { const r = await ON.rpc('friend_request', { p_username: n }); $('ofriend').value = ''; ui.on.msg = r === 'accepted' ? `You and ${n} are friends.` : r === 'already' ? `${n} is already on your list.` : `Asked ${n}.`; await onFriends(); }); },
+  onInvite() { const u = `${location.origin}${location.pathname}?friend=${ON.me.username}`; try { navigator.clipboard.writeText(u).catch(() => fallbackCopy(u)); } catch (e) { fallbackCopy(u); } ui.on.msg = 'Invite link copied. Send it to a friend.'; },
+  fDo(v) {                           // a friend's row: play, accept, decline, remove, block, unblock
+    const [k, i] = String(v).split(':'), F = ui.on.fr, f = F && (k === 'unblock' ? F.blocked : F.friends)[+i]; if (!f || ((k === 'block' || k === 'remove') && !onArm('fDo|' + v))) return;
+    onRun(async () => {
+      if (k === 'play') { await ON.rpc('challenge', { p_user: f.id }); ui.on.view = 'games'; ui.on.msg = `Asked ${f.username} for a game.`; return onGames(); }
+      await ON.rpc({ accept: 'friend_respond', decline: 'friend_respond', remove: 'friend_remove', block: 'block_user', unblock: 'unblock_user' }[k], Object.assign({ p_user: f.id }, k === 'accept' || k === 'decline' ? { p_accept: k === 'accept' } : {}));
+      await onFriends();
+    });
+  },
+  gDo(v) {                           // a game's row: open, accept, decline, quit (forfeit, or take an invite back)
+    const [k, i] = String(v).split(':'), g = ui.on.list && ui.on.list.games[+i]; if (!g || (k === 'quit' && !onArm('gDo|' + v))) return;
+    onRun(async () => {
+      if (k === 'open') return turnShow(await ON.fn({ action: 'open', game: g.id }), g.opp);
+      if (k === 'quit') await ON.rpc('game_forfeit', { p_game: g.id }); else await ON.rpc('challenge_respond', { p_game: g.id, p_accept: k === 'accept' });
+      await onGames();
+    }, k === 'open' ? 'Opening the game...' : '');
+  },
+  qJoin() { onRun(async () => { ui.on.msg = (await ON.rpc('queue_join')).game ? 'Found you an opponent!' : ''; await onGames(); }); },
+  qLeave() { onRun(async () => { await ON.rpc('queue_leave'); await onGames(); }); },
+  pushOn() { onRun(async () => { await ON.pushOn(); ui.on.msg = 'Notifications are on.'; }); },
+  turnList() { turnList(); },
+  turnQuit() { if (!onArm('turnQuit|undefined')) return; const id = ui.turn.id; turnList('', () => ON.rpc('game_forfeit', { p_game: id })); },
   netHost() {
     ui.net = { view: 'host', code: null, msg: 'Opening a room...' };
     NET.on(netMsg, netDrop);
@@ -3562,6 +3653,7 @@ const actions = {
         if (form) BOOK.record(sd, off ? ui.offPlan : ui.defPlan, form, off ? ui.defPlan.players : ui.offPlan.players); } }
     if (isNet()) {                     // send only the locked-in plan; the host runs the play when both are in
       const side = ui.phase === 'planOff' ? 'off' : 'def', plan = side === 'off' ? ui.offPlan : ui.defPlan;
+      if (isTurns()) return turnSend(plan);
       waitFor('plan');
       if (isHost()) netPlan(side, plan); else NET.send({ t: 'plan', side, plan });
       return;
@@ -3588,12 +3680,112 @@ const actions = {
       if (ui.tut.n === 1) { ui.tut.n = 2; Object.assign(game, { offense: 1, down: 1, los: CONFIG.field.startYard }); return startDown(); }
       ui.tut = null; SET.tutDone = true; saveSet(); newGame(); ui.run = ui.pb = null; ui.phase = 'tutDone'; return;
     }
+    if (isTurns()) return turnNext();
     if (game.winner != null) { ui.phase = 'over'; ui.rematch = false; return; }
     if (!isNet()) return startDown();
     waitFor('next');
     if (isHost()) netReady('host'); else NET.send({ t: 'ready' });
   },
 };
+/* ---------- accounts, friends, play by turns: the screens, and a game that the server runs one down at a time (design: analysis/ONLINE.md) ---------- */
+const onArm = k => ui.on.arm === k || (ui.on.arm = k, false);      // tap twice for anything that cannot be taken back
+function onRun(f, busy) {              // one errand to the server at a time: say so while it runs, show what went wrong if it fails
+  const o = ui.on; if (!o || o.busy) return; o.err = ''; o.arm = null; o.busy = busy || 'One moment...';
+  Promise.resolve().then(f).catch(e => { if (ui.on === o) o.err = e.message || 'Something went wrong.'; }).then(() => { o.busy = ''; updateUI(); });
+}
+function onGo(want) {                  // Play by turns: sign in, pick a name, then Your games
+  ui.phase = 'on'; ui.turn = null; ui.paused = null; const o = ui.on = ui.on || {}; Object.assign(o, { msg: '', err: '', arm: null, busy: '', want });
+  if (!ON.id) { o.view = 'signin'; const f = ON.pend(); if (f) o.msg = `${f} wants to play. Sign in to add them.`; return; }
+  o.view = 'load'; onRun(onIn);
+}
+async function onIn() {                // signed in: the profile; then a friend's invite link, if one brought them here; then Your games
+  const o = ui.on, me = ON.me || await ON.profile();
+  if (!me) { o.view = 'name'; if (o.col == null) o.col = Math.floor(Math.random() * SQUADS.length); return; }
+  ON.apns(); const f = ON.pend(); ON.pend(null);
+  if (f && f.toLowerCase() !== me.username.toLowerCase()) { o.view = 'friends'; try { const r = await ON.rpc('friend_request', { p_username: f }); o.msg = r === 'accepted' ? `You and ${f} are friends.` : `Asked ${f} to be friends.`; } catch (e) { o.err = e.message; } return onFriends(); }
+  if (o.want === 'profile') { o.want = null; o.view = 'profile'; o.oname = me.username; o.col = me.colors; return; }
+  o.view = 'games'; await onGames();
+}
+async function onGames() { const L = await ON.rpc('my_games'); ui.onNote = L.games.filter(g => gState(g).mine).length; if (ui.on) ui.on.list = L; }
+async function onFriends() { const F = await ON.rpc('my_friends'); if (ui.on) ui.on.fr = F; }
+function gState(g) {                   // one row of Your games: what it says, and whether it is waiting on this player
+  const fresh = g.turn > 1 && g.turn - 1 > ON.seen(g.id), w = g.winner;
+  if (g.status === 'invited') return g.me ? { t: 'Wants a game', mine: true, k: 'invite' } : { t: 'Invite sent', k: 'asked' };
+  if (g.status === 'done') return { t: (w == null ? 'Draw' : w === g.me ? 'You won' : 'You lost') + ({ forfeit: ' by forfeit', timeout: ' on time', expired: ': nobody played' }[g.reason] || ''), mine: fresh, k: fresh ? 'watch' : 'done' };
+  const left = `${Math.max(0, Math.ceil(g.rules.hours - (Date.now() - Date.parse(g.turn_at)) / 3600000))}h left`;
+  return fresh ? { t: 'New play to watch', mine: true, k: 'watch' } : g.sent ? { t: `Their move, ${left}`, k: 'wait' } : { t: `Your move, ${left}`, mine: true, k: 'play' };
+}
+setInterval(() => { const o = ui.on; if (ui.phase === 'on' && o && o.view === 'games' && !o.busy && !o.arm && ON.id && document.visibilityState === 'visible') onGames().then(updateUI, () => {}); }, 20000);      // Your games keeps itself fresh while it is on screen
+function onHTML(big, par, card) {
+  const o = ui.on, me = ON.me, v = o.view, hd = (s, c) => `<div class="hd">${T(s, { c: c || PAL.w })}</div>`, orow = h => row(h, 'orow');
+  const inp = (id, hint, extra) => `<input class="oin" id="${id}" value="${esc($(id) ? $(id).value : o[id] || '')}" placeholder="${hint}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="${hint}" ${extra || ''}>`;
+  const say = (o.busy ? par(o.busy, PAL.dim) : '') + (o.err ? par(o.err, '#ff9a8a') : o.msg ? par(o.msg, PAL.glow) : ''), back = btn('onBack', 'Back to menu');
+  if (v === 'signin') return big('Play by turns') + par('Play a friend a down at a time, whenever you each have a minute. An account keeps your games.', PAL.dim) + say + btn('onApple', 'Sign in with Apple', { cls: 'go' }) + inp('oemail', 'you@email.com', 'type="email" inputmode="email"') + btn('onLink', 'Email me a sign-in link') + back;
+  if (v === 'code') return big('Check your email') + par('Tap the link in the email on this phone. Or type the 6-digit code from it here.', PAL.dim) + say + inp('ocode', '6-digit code', 'inputmode="numeric" maxlength="6"') + btn('onCode', 'Sign in', { cls: 'go' }) + btn('onView', 'Back', { v: 'signin' });
+  if (v === 'name' || (v === 'profile' && me)) { const pf = v === 'profile';
+    return big(pf ? me.username : 'Pick a name') + par(pf ? `Rating ${me.rating}. ${me.wins} won of ${me.games} rated games.` : 'Friends find you by it. 3 to 14 letters and numbers.', PAL.dim) + say + inp('oname', 'Name', 'maxlength="14"')
+      + par('Team colours', PAL.dim) + `<div class="sws">${SQUADS.map((S, i) => `<button data-a="onCol" data-v="${i}" class="${i === (o.col | 0) ? 'on' : ''}" style="background:linear-gradient(${S.beanie} 0 40%,${S.color} 40%)" aria-label="${S.name}"></button>`).join('')}</div>`
+      + btn('onName', 'Save', { cls: 'go' }) + (pf ? btn('onView', 'Back', { v: 'games' }) : '') + btn('onOut', 'Sign out') + (pf ? btn('onDel', o.arm === 'onDel|undefined' ? 'Sure? Everything goes' : 'Delete account', { cls: o.arm === 'onDel|undefined' ? 'warn' : '' }) : ''); }
+  if (v === 'games' && me) { const L = o.list, G = L ? L.games : [];
+    return big('Your games') + par(`${me.username}, rating ${me.rating}`, PAL.dim) + say + (L && !G.length ? par('No games yet. Ask a friend, or play someone new.', PAL.dim) : '')
+      + G.map((g, i) => { const s = gState(g), sc = g.state.score, b = (k, label, go) => { const a = o.arm === `gDo|${k}:${i}`; return btn('gDo', a ? 'Sure?' : label, { v: `${k}:${i}`, cls: go ? 'go' : a ? 'warn' : '' }); };
+          return card(`${g.opp.username} (${g.opp.rating})`, (g.status === 'invited' ? '' : hd(`You ${sc[g.me]} - ${sc[1 - g.me]}${g.rated ? ', rated' : ''}`)) + hd(s.t, s.mine ? PAL.glow : PAL.dim)
+            + (s.k === 'invite' ? row(b('accept', 'Accept', true) + b('decline', 'No thanks')) : s.k === 'asked' ? b('quit', 'Take it back') : s.k === 'watch' ? b('open', 'Watch', true) : s.k === 'play' ? row(b('open', 'Play', true) + b('quit', 'Forfeit')) : s.k === 'wait' ? b('quit', 'Forfeit') : '')); }).join('')
+      + (L && L.queued ? card('Play someone new', hd('Looking for an opponent...', PAL.dim) + btn('qLeave', 'Stop looking')) : btn('qJoin', 'Play someone new')) + btn('onView', 'Friends', { v: 'friends' })
+      + (ON.pushOk() && !ON.pushed ? btn('pushOn', 'Turn alerts on') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Menu')); }
+  if (v === 'friends') { const F = o.fr || { friends: [], blocked: [] };
+    return big('Friends') + say + inp('ofriend', 'A friend\'s name', 'maxlength="14"') + orow(btn('onAdd', 'Add', { cls: 'go' }) + btn('onInvite', 'Copy my link'))
+      + F.friends.map((f, i) => { const b = (k, label, go) => { const a = o.arm === `fDo|${k}:${i}`; return btn('fDo', a ? 'Sure?' : label, { v: `${k}:${i}`, cls: go ? 'go' : a ? 'warn' : '' }); };
+          return card(`${f.username} (${f.rating})`, f.status === 'accepted' ? row(b('play', 'Play', true) + b('remove', 'Remove') + b('block', 'Block')) : f.incoming ? hd('Wants to be friends', PAL.glow) + row(b('accept', 'Accept', true) + b('decline', 'No') + b('block', 'Block')) : hd('Asked', PAL.dim) + b('remove', 'Take it back')); }).join('')
+      + (F.blocked.length ? par('Blocked', PAL.dim) + F.blocked.map((f, i) => card(f.username, btn('fDo', 'Unblock', { v: `unblock:${i}` }))).join('') : '') + btn('onView', 'Back', { v: 'games' }); }
+  return big('Play by turns') + say + (o.busy ? '' : btn('turns', 'Try again', { cls: 'go' })) + back;
+}
+// a game by turns. The server holds it: it deals each down's two formations, takes one plan from each side, runs the play and keeps the score.
+// This phone draws its plan with the usual planning screen, sends it, and replays whatever the server resolved by running the same two plans again
+function turnTeams(v, opp) {           // side 0 plays the PIE roster, side 1 GRAVY, each in its player's colours (side 1 moves along one if they match)
+  const P = v.me ? [opp, ON.me] : [ON.me, opp], sq = [P[0].colors, P[1].colors]; if (sq[0] === sq[1]) sq[1] = (sq[1] + 1) % SQUADS.length;
+  const away = awayKit(sq[0], sq[1]);
+  [0, 1].forEach(i => { const S = SQUADS[sq[i]], id = 'on' + i, kit = i ? away : null;
+    TEAMS[id] = { id, name: P[i].username.toUpperCase(), color: kit || S.color, beanie: S.beanie, brim: S.brim,
+      lineup: TEAMS[i ? 'gravy' : 'pie'].lineup.map((k, j) => { ROSTER[id + j] = Object.assign({}, ROSTER[k], { look: shirt(ROSTER[k].look, sq[i], kit) }); return id + j; }) }; });
+}
+function turnSync() {                  // the score, the ball and the down are always the server's
+  const g = ui.turn.v.game, st = g.state;
+  Object.assign(game, { score: st.score.slice(), offense: st.offense, down: st.down, los: st.los == null ? CONFIG.field.startYard : st.los, winner: g.status === 'done' ? g.winner : null }); ui.los = game.los;
+}
+function turnShow(v, opp) {            // the game as the server has it: replay the last play if this phone has not shown it, then whatever comes next
+  const g = v.game, same = isTurns() && ui.turn.id === g.id; opp = opp || (same && ui.turn.opp); if (!opp) return;
+  ui.turn = { id: g.id, v, opp };
+  if (!same) { TRACK.end(false); turnTeams(v, opp); newGame({ mode: 'net', net: { role: 'turns', side: v.me }, teams: ['on0', 'on1'], win: 'tds' }); TRACK.start(g.id); ui.netCode = null; ui.paused = null; ui.walkPend = ui.say = ui.dad = null; ui.run = ui.pb = null; ui.net = null; }
+  const L = v.last; if (!L || L.turn <= ON.seen(g.id)) { turnSync(); return turnNext(); }
+  const p = L.play, sc = p.after.score.slice(); if (p.result.type === 'td') sc[p.offense]--;      // the play to show: the field as it stood before it
+  Object.assign(game, { score: sc, offense: p.offense, down: p.down, los: p.los, winner: null }); ui.los = p.los; ui.turn.shown = L.turn; ui.downs = L.turn;
+  ui.offForms = [{ name: p.off.form, pts: p.off.players }]; ui.defForms = [{ name: p.def.form, pts: p.def.players }]; ui.offPick = ui.defPick = 0; ui.offPlan = p.off; ui.defPlan = p.def;
+  ui.runOpts = simOpts(); ui.run = runPlay(p.off, p.def, p.los, ui.runOpts); ui.run.result = p.result; ui.run.live = false;      // same plans, same sim, same play; the result on record is the server's
+  showRun();
+}
+function turnAfter() {                 // the replay has ended and been scored here: now take the server's word for where things stand
+  const t = ui.turn, was = game.offense; ON.seen(t.id, t.shown); turnSync();
+  if (t.v.game.status === 'active' && game.offense !== was) ui.result.sub = (ui.result.sub ? ui.result.sub + ' - ' : '') + 'Out of downs';
+}
+function turnNext() {                  // after a play, or on opening a game: it is over, or the plan is already in, or there is a down to plan
+  const t = ui.turn, g = t.v.game;
+  if (g.status === 'done') { ui.phase = 'over'; return; }
+  if (t.v.sent) return turnList(`Your plan is in. Waiting for ${t.opp.username}.`);
+  ui.offForms = [g.forms.off]; ui.defForms = [g.forms.def]; ui.offPick = ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs = g.turn;
+  walkThen(() => netReveal(g.forms.off, g.forms.def));
+}
+function turnSend(plan) {              // Lock In: the plan goes to the server; if it was the second one in, the play comes straight back
+  const t = ui.turn, from = ui.phase; waitFor('plan');
+  ON.fn({ action: 'plan', game: t.id, turn: t.v.game.turn, plan }).then(v => { if (ui.turn === t && ui.phase === 'wait') { turnShow(v); updateUI(); } },
+    e => { if (ui.turn !== t || ui.phase !== 'wait') return; ui.phase = from; ui.miss = { lines: [e.message], hi: [], until: performance.now() + CONFIG.ui.missMs }; updateUI(); });
+}
+function turnList(msg, first) {        // step away to Your games (the game stays where it is)
+  TRACK.drop(); ui.turn = null; ui.paused = null; ui.run = ui.pb = null; ui.phase = 'on'; const o = ui.on = ui.on || {}; Object.assign(o, { view: 'games', msg: msg || '', err: '', busy: '' });
+  onRun(async () => { if (first) await first(); await onGames(); });
+}
+window.turkeyBowlAppleToken = (token, nonce) => { if (ui.phase !== 'on' || !ui.on) onGo(); ui.on.busy = ''; onRun(async () => { await ON.appleToken(token, nonce); await onIn(); }); updateUI(); };      // the iOS app: Sign in with Apple, done natively
+window.turkeyBowlPushToken = token => ON.apns(String(token));      // the iOS app: this device's push token
 /* ---------- remote play: the host owns the game; the guest sends picks and plans, and replays what the host recorded ---------- */
 function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
 function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
@@ -3706,6 +3898,7 @@ document.addEventListener('click', e => {
   if (a !== 'clear') ui.clearArm = false;
   if (a !== 'wipe') ui.wipeArm = false;
   if (a !== 'tAbandon') ui.tAbArm = false;
+  if (ui.on && ui.on.arm !== a + '|' + v) ui.on.arm = null;
   if (a !== 'lock') ui.miss = null;
   ui.demo = false;
   actions[a](v === undefined ? undefined : isNaN(+v) ? v : +v);
@@ -3721,6 +3914,7 @@ tcv.addEventListener('click', e => { const M = ui.mwin; if ((ui.phase !== 'title
 const view = { k: 2, w: 0, h: 0, s: 6, ox: 0, yMax: 70, yMin: -10, camPx: 0, camX: 0, z: 1 };
 let bg = null, ov = null, scene = null, ctx = mctx, wc = null;     // ctx is whatever the scene is being drawn into: the screen, or a bigger off-screen sheet when zoomed
 BB.view = view; BB.toScreen = p => toScreen(p);
+BB.act = actions;      // for tests
 const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const fx = x => Math.round(view.ox + x * view.s) - view.camX, fy = y => Math.round((view.yMax - y) * view.s) - view.camPx;
 const toField = (px, py) => ({ x: (px / view.k / view.z + view.camX - view.ox) / view.s, y: view.yMax - (py / view.k / view.z + view.camPx) / view.s });
@@ -4193,7 +4387,7 @@ function capHTML() {
     let line = ui.lines[0]; for (const l of ui.lines) if (l.t <= pb.t + 0.01) line = l;
     return `<div>${ph === 'play' ? T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.red : '#5a1a14' }) + tag('Rec', PAL.w) : tag(pb.playing ? 'Play >' : 'Pause ||', PAL.w)}${TN(line.text, PAL.w)}</div>`;
   }
-  if (ph === 'wait') return `<div>${T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.glow : '#5a4a1c' })}${T('Waiting for opponent...', { c: PAL.glow })}</div>`;
+  if (ph === 'wait') return `<div>${T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.glow : '#5a4a1c' })}${T(isTurns() ? 'Sending your plan...' : 'Waiting for opponent...', { c: PAL.glow })}</div>`;
   if (ph === 'think') return `<div>${tag('Stby')}${T(`${tn(game.offense)} is drawing up a play...`, { c: PAL.glow })}</div>`;
   return '';
 }
@@ -4213,6 +4407,7 @@ function drawMid() {
     const flash = stopped && now - ui.clkStopAt < CONFIG.ui.stopFlashMs && Math.floor((now - ui.clkStopAt) / 250) % 2 === 1;
     h += `<span class="clk">` + (game.sudden ? T('Sudden death', { c: '#ff9a8a' }) : (stopped ? T('||', { c: flash ? PAL.w : '#ff7a6a' }) : '') + T(clockLabel(ui.clk), { c: stopped ? (flash ? PAL.w : '#ff7a6a') : moving ? '#9fe0a0' : PAL.w })) + '</span>';
   }
+  if (isTurns()) { const g = ui.turn.v.game; h += `<span class="clk">${T(`${Math.max(0, g.rules.downs - g.state.used[game.offense])} downs left`, { c: PAL.w })}</span>`; }      // by turns: no clock, a count of downs
   setHTML($('mid'), h);
 }
 function updateUI() {
@@ -4223,7 +4418,7 @@ function updateUI() {
     setHTML($('t1'), T(game.score[1]) + nm(1) + (off === 1 ? T('@', { c: tcol(1) }) : ''));
     drawMid();
   }
-  setHTML($('pauseBtn'), isNet() ? T('Quit', { s: 1 }) : T('||'));
+  setHTML($('pauseBtn'), isNet() && !isTurns() ? T('Quit', { s: 1 }) : T('||'));
   let top = '', barL = '', barR = '', act = '', steps = '', topCls = '', showTl = false, wide = false;
   // stepper pills: white = the step you're on, green tick = done, blinking = still needs something, dim = not yet
   const SC = { cur: PAL.k, done: '#8fd0a0', need: PAL.glow, fut: PAL.dim };
@@ -4302,17 +4497,19 @@ function updateUI() {
   $('cap').classList.toggle('steps', !!steps);
   setHTML($('cap'), ph === 'wish' && ui.wish ? (ui.wish.snap ? `<div class="big">${T(tn(game.offense) + ' gets the ball!', { s: 2, c: tcol(game.offense), sh: '#000' })}</div>` : '') : ph === 'g2' && ui.g2 ? `<div>${T('Grandma:', { c: PAL.red })}${T(ui.g2.line, { c: PAL.glow })}</div>` : ui.say && !ui.paused ? `<div>${T(ui.say.who || 'Grandma:', { c: PAL.red })}${T(ui.say.lines[ui.say.i], { c: PAL.glow })}</div>` : steps || capHTML());
   if (showTl) updateTimeline();
-  $('pauseBtn').style.visibility = ['title', 'mantel', 'how', 'levels', 'over', 'net', 'netmsg', ...TPH].includes(ph) ? 'hidden' : 'visible';
+  $('pauseBtn').style.visibility = ['title', 'mantel', 'how', 'levels', 'over', 'net', 'netmsg', 'on', ...TPH].includes(ph) ? 'hidden' : 'visible';
   const cvr = $('cover'), big = (s, c) => `<div class="box">${T(s, { s: 4, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="box">${T(s, { c: c || PAL.w })}</div>`;
   const card = (title, body) => `<div class="card"><div class="hd">${T(title, { c: PAL.glow })}</div>${body}</div>`, gear = (label, cls) => btn('settings', label, { cls, raw: I('gear') });
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
   if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
     setHTML(cvr, st ? big(st.name) + par(`${f} ${sd === 'off' ? 'offense' : 'defense'}`, PAL.dim) + btn('pbRename', 'Rename') + btn('pbStar', st.star ? 'Unstar' : 'Star (keeps it first)') + btn('pbDel', ui.pbArm === ui.pbMenu ? 'Sure? Tap to delete' : 'Delete', { cls: ui.pbArm === ui.pbMenu ? 'warn' : '' }) + btn('pbX', 'Done', { cls: 'go' }) : btn('pbX', 'Done', { cls: 'go' })); }
-  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + btn('settingsX', 'Back', { cls: 'go' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
+  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `Sound: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + (ON.id && ph === 'title' ? btn('acct', 'Account') : '') + btn('settingsX', 'Back', { cls: 'go' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
+  else if (ui.paused === 'turns') setHTML(cvr, big('Paused') + par(`Against ${ui.turn.opp.username}. Nothing is lost if you step away.`, PAL.dim) + btn('resume', 'Back to the game', { cls: 'go' }) + btn('turnList', 'Your games') + gear('Settings') + btn('turnQuit', ui.on && ui.on.arm === 'turnQuit|undefined' ? 'Sure? You lose this game' : 'Forfeit', { cls: ui.on && ui.on.arm === 'turnQuit|undefined' ? 'warn' : '' }));
+  else if (ph === 'on') setHTML(cvr, onHTML(big, par, card));
   else if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
   else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));
-  else if (ph === 'net') setHTML(cvr, N.view === 'menu' ? big('Play a friend') + card('Same phone', btn('pvp', 'Pass & play')) + card('Online', btn('netHost', 'Create game') + btn('netJoinView', 'Join game')) + btn('netMenu', 'Back')
+  else if (ph === 'net') setHTML(cvr, N.view === 'menu' ? big('Play a friend') + card('Same phone', btn('pvp', 'Pass & play')) + card('Online, live', btn('netHost', 'Create game') + btn('netJoinView', 'Join game')) + card('Online, by turns', btn('turns', ON.id ? 'Your games' : 'Play by turns')) + btn('netMenu', 'Back')
     : N.view === 'host' ? big('Your room') + (N.code ? code(N.code) + btn('netCopy', N.copied ? 'Link copied!' : 'Copy invite link', { cls: 'go' }) : '') + par(N.msg, PAL.dim) + btn('netCancel', 'Cancel')
     : N.view === 'join' ? big('Join a game') + par('Enter the 4-letter code.', PAL.dim) + `<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">` + (N.msg ? par(N.msg, PAL.glow) : '') + btn('netJoin', 'Join', { cls: 'go' }) + btn('netCancel', 'Back')
     : N.view === 'invite' ? big("You're invited") + code(N.code) + par('Tap to join the game.', PAL.dim) + btn('netJoin', 'Join game', { cls: 'go' }) + btn('netMenu', 'Menu')
@@ -4325,13 +4522,18 @@ function updateUI() {
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }) + (ui.cover.skip ? btn('tutQuit', 'Skip tutorial') : ''));
   else if (ph === 'over' && game.tour) setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) : '') + big(game.winner === 0 ? 'You win!' : `${tn(game.winner)} win`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
     + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out.', PAL.dim) + btn('tNext', 'Continue', { cls: 'go' }));
+  else if (ph === 'over' && isTurns()) { const g = ui.turn.v.game, m = mine(), w = g.winner, d = g.rated && g.delta ? g.delta[m] : null, nm = ui.turn.opp.username;
+    setHTML(cvr, big(w == null ? 'A draw' : w === m ? 'You win!' : `${tn(w)} wins`, w == null ? PAL.glow : tcol(w)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
+      + par(g.reason === 'forfeit' ? (w === m ? `${nm} forfeited.` : 'You forfeited.') : g.reason === 'timeout' ? (w === m ? `${nm} ran out of time.` : 'You ran out of time.') : g.reason === 'expired' ? 'Nobody played in time.' : g.reason === 'downs' ? 'All the downs are played.' : w === m ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim)
+      + (d == null ? '' : par(`Rating ${d < 0 ? '' : '+'}${d}`, PAL.glow)) + btn('turnList', 'Your games', { cls: 'go' }) + btn('menu', 'Menu')); }
   else if (ph === 'over') setHTML(cvr, (ui.unlockedNow ? par(`${ui.unlockedNow[0].toUpperCase() + ui.unlockedNow.slice(1)} unlocked!`, PAL.glow) : '') + (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
   else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + (ui.tutTo === 'tour' ? btn('tour', 'On to the Turkey Bowl', { cls: 'go' }) + btn('menu', 'Main menu') : btn('menu', 'Main menu', { cls: 'go' })));
   $('devBtn').classList.toggle('show', !!ui.dev); $('devp').classList.toggle('show', !!(ui.dev && ui.devOpen)); if (ui.dev && ui.devOpen) setHTML($('devp'), devHTML());
   $('pop').classList.toggle('show', !!ui.card); if (ui.card) { $('pcard').classList.toggle('team', ui.card.team != null); setHTML($('pcard'), cardHTML(ui.card)); }
   { const tv = TPH.includes(ph) && !ui.settings; $('tour').classList.toggle('show', tv); if (tv) setHTML($('tour'), tourHTML()); }
-  cvr.classList.toggle('show', !!ui.paused || !!ui.settings || !!ui.pbMenu || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph));
+  cvr.classList.toggle('show', !!ui.paused || !!ui.settings || !!ui.pbMenu || ['cover', 'over', 'how', 'levels', 'net', 'netmsg', 'on', 'tutAsk', 'tutDone'].includes(ph));
+  { const on = ph === 'on' && !ui.settings && !ui.paused; cvr.classList.toggle('on', on); cvr.classList.toggle('busy', on && !!ui.on.busy); }
   if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
   $('title').classList.toggle('show', (ph === 'title' || ph === 'mantel') && !ui.settings);
   if (ph === 'mantel') { setHTML($('menu'), btn('menu', 'Back to the yard', { cls: 'go' })); room = null; }
@@ -4342,6 +4544,7 @@ function updateUI() {
     setHTML($('menu'), first ? btn('how', 'Play Tutorial', { cls: 'go' }) + `<div class="credit">${T('by JarHead Labs', { c: PAL.dim })}<a href="../privacy/">${T('Privacy', { c: PAL.dim })}</a></div>` : (rj ? card(`Online game ${rj.code}`, line(rj, '') + row(btn('rejoin', 'Rejoin', { cls: 'go' }) + btn('rejoinX', 'Forget'))) : '')
       + (sv ? card(sv.mode === 'cpu' ? 'Quick Game in progress' : 'Game in progress', line(sv.game, sv.mode === 'cpu' ? `vs computer, ${sv.game.cpu.level}` : 'same phone') + row(btn('saveGo', 'Continue', { cls: 'go' }) + btn('saveNew', 'New game'))) : '')
       + (ts ? card('Turkey Bowl in progress', tline(ts) + row(btn('tCont', 'Continue', { cls: 'go' }) + btn('tAbandon', ui.tAbArm ? 'Sure? Tap again' : 'Abandon', { cls: ui.tAbArm ? 'warn' : '' }))) : '')
+      + (ON.id && ui.onNote ? card('Play by turns', `<div class="hd">${T(ui.onNote === 1 ? '1 game is waiting on you' : `${ui.onNote} games are waiting on you`, { c: PAL.dim })}</div>` + btn('turns', 'Your games', { cls: 'go' })) : '')
       + (sv && ts ? '' : row((sv ? '' : btn('levels', 'Quick play', { cls: 'go' })) + (ts ? '' : btn('tour', 'Turkey Bowl', { cls: 'go' }))))
       + btn('friend', 'Play a friend') + row(btn('how', 'How to play') + gear('', 'ic'))
       + `<div class="credit">${T('by JarHead Labs', { c: PAL.dim })}<a href="../privacy/">${T('Privacy', { c: PAL.dim })}</a></div>`);
@@ -4926,7 +5129,7 @@ function placeWarn() {               // popup beside the carrier (above him, or 
 function loop(now) {
   const dtR = Math.min(0.1, (now - last) / 1000); last = now;
   const ph = curPh();
-  if ((ph === 'play' || ph === 'result') && ui.run) { if (!ui.paused || isNet()) tickPlayback(dtR); }
+  if ((ph === 'play' || ph === 'result') && ui.run) { if (!ui.paused || (isNet() && !isTurns())) tickPlayback(dtR); }
   else if ((ph === 'planOff' || ph === 'planDef') && ui.pvPlay && ui.preview && !ui.paused) {
     const end = Math.min(CONFIG.sim.timelineMax, ui.preview.dur);
     ui.scrub = Math.min(end, ui.scrub + dtR); if (ui.scrub >= end) { ui.pvPlay = false; updateUI(); } updateTimeline();
@@ -4949,7 +5152,11 @@ function loop(now) {
 }
 newGame(); resize(); ui.cam = camClamp(autoCam('title'));
 { const z = $('vc').querySelectorAll('[data-a="zoom"]'); z[0].innerHTML = T('-'); z[1].innerHTML = T('+'); $('vcFit').innerHTML = T('Fit') + '<br>' + T('field'); }
-{ const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase(); if (/^[A-Z]{4}$/.test(room)) { ui.phase = 'net'; ui.net = { view: 'invite', code: room }; } else probeSaved(); }
+{ const q = new URLSearchParams(location.search), room = (q.get('room') || '').toUpperCase(), fr = /^[A-Za-z0-9]{3,14}$/.test(q.get('friend') || '') ? q.get('friend') : null, back = ON.fromUrl();
+  if (fr) ON.pend(fr); if (fr || q.has('games')) try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  if (back || fr || q.has('games')) { onGo(); if (back && back.err) ui.on.err = back.err; }      // back from a sign-in link, a friend's invite link, or a tapped notification: straight to Play by turns
+  else if (/^[A-Z]{4}$/.test(room)) { ui.phase = 'net'; ui.net = { view: 'invite', code: room }; }
+  else { probeSaved(); if (ON.id) ON.rpc('my_games').then(L => { ui.onNote = L.games.filter(g => gState(g).mine).length; updateUI(); }, () => {}); } }
 updateUI(); requestAnimationFrame(loop);
 })();
 </script>

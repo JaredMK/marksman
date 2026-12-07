@@ -310,7 +310,7 @@ begin
   return null;
 exception when others then return null;
 end $$;
-create trigger push_outbox_kick after insert on public.push_outbox for each statement execute function private.kick();
+create trigger push_outbox_kick after insert on public.push_outbox for each row execute function private.kick();
 create function private.sweep() returns void language plpgsql security definer set search_path = '' as $$
 declare g public.games; a boolean; b boolean; q record;
 begin

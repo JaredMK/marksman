@@ -14,7 +14,7 @@ Offline play, vs. computer, pass-and-play, room codes and the tournament never t
 ## Accounts
 
 - Sign in with Apple (Supabase OAuth redirect) or an emailed magic link. A 6-digit code box sits beside the link for the installed app, where a link opens Safari.
-- `profiles`: username (3-14 letters, digits, underscore; unique ignoring case; word filter), team colours (one of the eight squad colour sets), rating, games, wins. Anyone signed in can read profiles; only `set_profile()` writes one.
+- `profiles`: username (3-14 letters and digits, the game's pixel font has no underscore; unique ignoring case; word filter), team colours (one of the eight squad colour sets), rating, games, wins. Anyone signed in can read profiles; only `set_profile()` writes one.
 - **Delete account** (Settings): `delete_account()` removes the auth user; every table hangs off it with `on delete cascade`, so profile, friends, blocks, games, plans, plays, queue entry and push subscriptions go with it. An opponent's copy of a shared game goes too.
 - Analytics: once signed in, events carry `account_id` in `data`.
 

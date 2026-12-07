@@ -12,30 +12,41 @@
 <header class="bar"><div class="wrap"><a class="home" href="../">Turkey Bowl '94</a><nav><a href="../play/">Play</a><a href="../support/">Support</a></nav></div></header>
 <main class="wrap doc">
   <h1>Privacy Policy</h1>
-  <p class="date">Last updated: December 1, 2026</p>
+  <p class="date">Last updated: December 7, 2026</p>
 
-  <p>Turkey Bowl '94 is a free game. It has no accounts and no ads, and we do not sell your data.</p>
+  <p>Turkey Bowl '94 is a free game. It has no ads, and we do not sell your data. You can play on your own, against the computer or with a friend on one phone without an account. An account is only needed to play friends by turns.</p>
 
   <h2>Gameplay data</h2>
-  <p>We collect anonymous gameplay data to improve the game: an app-generated random ID, the games you play, the plays you call, scores, your device type, and any referral tag in the link you opened. It is stored with Supabase, a database service. It isn't sold or used for advertising, and it isn't linked to your identity: the random ID is created by the game on your device and is not tied to your name, email or any account.</p>
+  <p>We collect anonymous gameplay data to improve the game: an app-generated random ID, the games you play, the plays you call, scores, your device type, and any referral tag in the link you opened. It is stored with Supabase, a database service. It isn't sold or used for advertising, and unless you sign in, it isn't linked to your identity: the random ID is created by the game on your device and is not tied to your name or email. Once you sign in to an account (below), gameplay data from that device also carries your account ID.</p>
   <p>To have your data deleted, email us (address below) with the player ID shown at the bottom of the game's <b>Settings</b> screen, and we will delete everything recorded under it.</p>
 
+  <h2>Accounts (playing by turns)</h2>
+  <p>If you choose to sign in, we store:</p>
+  <ul>
+    <li><b>How you signed in:</b> your email address, or the Apple ID identifier and email (or private relay address) that Sign in with Apple gives us. It is used only to sign you in. We send you a sign-in email when you ask for one, and nothing else.</li>
+    <li><b>Your profile:</b> the username and team colours you pick, your rating and your count of games and wins. Other signed-in players can see these.</li>
+    <li><b>Your friends:</b> friend requests, your friends list and the players you have blocked.</li>
+    <li><b>Your games:</b> the games you play by turns, the plays you and your opponent call in them, the scores and the results. Your opponent sees your play once the down has been played, not before.</li>
+    <li><b>Notifications, if you turn them on:</b> the address your browser or phone gives us for sending them. Notifications are delivered by your browser's or device's push service (Apple, Google or Mozilla).</li>
+  </ul>
+  <p>This is stored with Supabase, which also handles sign-in. It isn't sold or used for advertising.</p>
+  <p><b>Deleting your account:</b> in the game, open <b>Play a friend &rarr; Your games &rarr; Profile &rarr; Delete account</b> (or <b>Settings &rarr; Account</b> from the main menu). This deletes your sign-in, profile, friends, blocks, games and notification addresses straight away. Games you were playing end, and they are removed from your opponents' lists too. Gameplay data recorded under your random player ID is deleted on request, as described above.</p>
   <h2>What stays on your device</h2>
-  <p>Your settings and saved games are stored only on your device. We never receive them (the gameplay data above is sent separately). You can delete your saved games at any time with <b>Settings &rarr; Reset saved data</b>, and everything (settings included) by deleting the app or clearing this site's data in your browser.</p>
+  <p>Your settings and saved games (other than games by turns) are stored only on your device. We never receive them (the gameplay data above is sent separately). You can delete your saved games at any time with <b>Settings &rarr; Reset saved data</b>, and everything (settings included) by deleting the app or clearing this site's data in your browser.</p>
 
-  <h2>Online play</h2>
-  <p>When you play a friend online, the two devices connect directly to each other using WebRTC. To set up that connection, the game uses the free public PeerJS service:</p>
+  <h2>Live online play</h2>
+  <p>When you play a friend live with a room code, the two devices connect directly to each other using WebRTC. To set up that connection, the game uses the free public PeerJS service:</p>
   <ul>
     <li>The PeerJS signaling server introduces the two devices to each other. Like any server you connect to, it sees your IP address while doing this.</li>
     <li>Helper servers (STUN and TURN, run by Google and PeerJS) let each device find its public address. If your networks block a direct connection, the game traffic between the two players is relayed through a PeerJS TURN server.</li>
   </ul>
-  <p>The only things sent between players are the plays you call and the game's score and state. We do not run these servers and we store no game data. These services are operated by third parties under their own policies.</p>
+  <p>The only things sent between players are the plays you call and the game's score and state. We do not run these servers and we store no game data from live games. These services are operated by third parties under their own policies.</p>
 
   <h2>The browser version</h2>
   <p>This website is hosted on GitHub Pages, and the browser version loads its networking library from unpkg.com. As with any website, those services receive your IP address and basic request information when the pages load. Apart from the gameplay data described above, we add no tracking.</p>
 
   <h2>Children</h2>
-  <p>The game does not ask for or collect personal information such as names or email addresses from anyone, including children.</p>
+  <p>Playing without an account collects no personal information such as names or email addresses from anyone, including children. Accounts are not intended for children under 13.</p>
 
   <h2>Changes</h2>
   <p>If this policy changes, we will update this page and the date above.</p>

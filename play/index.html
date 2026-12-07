@@ -293,7 +293,7 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 #cover.on{justify-content:flex-start;overflow-y:auto;gap:10px;padding:16px 10px 28px}#cover.on>*{flex:none}#cover.busy button{opacity:.5;pointer-events:none}
 .oin{width:254px;height:44px;border:2px solid var(--glow);background:#000;color:var(--glow);font:bold 18px monospace;text-align:center;border-radius:0}
 .sws{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;width:254px}#cover .sws button{min-width:0;width:58px;min-height:40px}.sws button.on{outline:3px solid #fff;outline-offset:-3px}
-#cover .orow{width:254px}#cover .orow button{min-width:0;flex:1}
+#cover .orow{width:254px}#cover .orow button,#cover .card .row button{min-width:0;flex:1}
 #code{width:200px;height:56px;border:2px solid var(--glow);background:#000;color:var(--glow);font:bold 34px monospace;letter-spacing:12px;text-align:center;text-transform:uppercase;border-radius:0}
 </style>
 </head>
@@ -3454,12 +3454,12 @@ const actions = {
   // accounts, friends, play by turns
   turns() { onGo(); },
   acct() { ui.settings = false; onGo('profile'); },
-  onView(v) { const o = ui.on; o.view = v; o.msg = o.err = ''; if (v === 'profile') { o.oname = ON.me.username; o.col = ON.me.colors; } if (v === 'friends') onRun(onFriends); },
+  onView(v) { const o = ui.on; o.view = v; o.msg = o.err = ''; if (v === 'profile') { o.oname = ON.me.username; o.col = ON.me.colors; } if (v === 'friends') onRun(onFriends); if (v === 'games') onRun(onGames); },
   onBack() { ui.on = null; ui.phase = 'title'; probeSaved(); },
   onApple() { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.appleSignIn; if (h) h.postMessage({}); else ON.apple(); },      // the iOS app signs in natively (see turkeyBowlAppleToken)
   onLink() { const e = ($('oemail').value || '').trim(); if (!/^\S+@\S+\.\S+$/.test(e)) { ui.on.err = 'Type your email address first.'; return; } ui.on.oemail = e; onRun(async () => { await ON.link(e); ui.on.view = 'code'; }, 'Sending...'); },
   onCode() { const c = ($('ocode').value || '').replace(/\D/g, ''); if (c.length < 6) { ui.on.err = 'Type the 6-digit code from the email.'; return; } onRun(async () => { await ON.code(ui.on.oemail, c); await onIn(); }); },
-  onCol(v) { ui.on.col = v; },
+  onCol(v) { ui.on.col = v; ui.on.err = ui.on.msg = ''; },
   onName() { const o = ui.on, n = ($('oname').value || '').trim(); o.oname = n; onRun(async () => { await ON.name(n, o.col | 0); if (o.view === 'name') await onIn(); else o.msg = 'Saved.'; }); },
   onOut() { onRun(async () => { await ON.out(true); ui.onNote = 0; ui.on.view = 'signin'; }); },
   onDel() { if (!onArm('onDel|undefined')) return; onRun(async () => { await ON.rpc('delete_account'); await ON.out(); ui.onNote = 0; ui.on.view = 'signin'; ui.on.msg = 'Your account and everything in it has been deleted.'; }, 'Deleting...'); },
@@ -3731,7 +3731,7 @@ function onHTML(big, par, card) {
           return card(`${g.opp.username} (${g.opp.rating})`, (g.status === 'invited' ? '' : hd(`You ${sc[g.me]} - ${sc[1 - g.me]}${g.rated ? ', rated' : ''}`)) + hd(s.t, s.mine ? PAL.glow : PAL.dim)
             + (s.k === 'invite' ? row(b('accept', 'Accept', true) + b('decline', 'No thanks')) : s.k === 'asked' ? b('quit', 'Take it back') : s.k === 'watch' ? b('open', 'Watch', true) : s.k === 'play' ? row(b('open', 'Play', true) + b('quit', 'Forfeit')) : s.k === 'wait' ? b('quit', 'Forfeit') : '')); }).join('')
       + (L && L.queued ? card('Play someone new', hd('Looking for an opponent...', PAL.dim) + btn('qLeave', 'Stop looking')) : btn('qJoin', 'Play someone new')) + btn('onView', 'Friends', { v: 'friends' })
-      + (ON.pushOk() && !ON.pushed ? btn('pushOn', 'Tell me when it is my move') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Menu')); }
+      + (ON.pushOk() && !ON.pushed ? btn('pushOn', 'Turn alerts on') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Menu')); }
   if (v === 'friends') { const F = o.fr || { friends: [], blocked: [] };
     return big('Friends') + say + inp('ofriend', 'A friend\'s name', 'maxlength="14"') + orow(btn('onAdd', 'Add', { cls: 'go' }) + btn('onInvite', 'Copy my link'))
       + F.friends.map((f, i) => { const b = (k, label, go) => { const a = o.arm === `fDo|${k}:${i}`; return btn('fDo', a ? 'Sure?' : label, { v: `${k}:${i}`, cls: go ? 'go' : a ? 'warn' : '' }); };
@@ -3913,6 +3913,7 @@ tcv.addEventListener('click', e => { const M = ui.mwin; if ((ui.phase !== 'title
 const view = { k: 2, w: 0, h: 0, s: 6, ox: 0, yMax: 70, yMin: -10, camPx: 0, camX: 0, z: 1 };
 let bg = null, ov = null, scene = null, ctx = mctx, wc = null;     // ctx is whatever the scene is being drawn into: the screen, or a bigger off-screen sheet when zoomed
 BB.view = view; BB.toScreen = p => toScreen(p);
+BB.act = actions;      // for tests
 const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const fx = x => Math.round(view.ox + x * view.s) - view.camX, fy = y => Math.round((view.yMax - y) * view.s) - view.camPx;
 const toField = (px, py) => ({ x: (px / view.k / view.z + view.camX - view.ox) / view.s, y: view.yMax - (py / view.k / view.z + view.camPx) / view.s });
