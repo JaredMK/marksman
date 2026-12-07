@@ -3915,7 +3915,7 @@ tcv.addEventListener('click', e => { const M = ui.mwin; if ((ui.phase !== 'title
 const view = { k: 2, w: 0, h: 0, s: 6, ox: 0, yMax: 70, yMin: -10, camPx: 0, camX: 0, z: 1 };
 let bg = null, ov = null, scene = null, ctx = mctx, wc = null;     // ctx is whatever the scene is being drawn into: the screen, or a bigger off-screen sheet when zoomed
 BB.view = view; BB.toScreen = p => toScreen(p);
-BB.act = actions;      // for tests
+BB.act = actions; BB.planChanged = planChanged;      // for tests
 const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const fx = x => Math.round(view.ox + x * view.s) - view.camX, fy = y => Math.round((view.yMax - y) * view.s) - view.camPx;
 const toField = (px, py) => ({ x: (px / view.k / view.z + view.camX - view.ox) / view.s, y: view.yMax - (py / view.k / view.z + view.camPx) / view.s });
