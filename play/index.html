@@ -3714,7 +3714,8 @@ function gState(g) {                   // one row of Your games: what it says, a
   const left = `${Math.max(0, Math.ceil(g.rules.hours - (Date.now() - Date.parse(g.turn_at)) / 3600000))}h left`;
   return fresh ? { t: 'New play to watch', mine: true, k: 'watch' } : g.sent ? { t: `Their move, ${left}`, k: 'wait' } : { t: `Your move, ${left}`, mine: true, k: 'play' };
 }
-setInterval(() => { const o = ui.on; if (ui.phase === 'on' && o && o.view === 'games' && !o.busy && !o.arm && ON.id && document.visibilityState === 'visible') onGames().then(updateUI, () => {}); }, 20000);      // Your games keeps itself fresh while it is on screen
+const onTick = () => { const o = ui.on; if (ui.phase === 'on' && o && o.view === 'games' && !o.busy && !o.arm && ON.id && document.visibilityState === 'visible') onGames().then(updateUI, () => {}); };
+setInterval(onTick, 20000); document.addEventListener('visibilitychange', onTick);      // Your games keeps itself fresh while it is on screen
 function onHTML(big, par, card) {
   const o = ui.on, me = ON.me, v = o.view, hd = (s, c) => `<div class="hd">${T(s, { c: c || PAL.w })}</div>`, orow = h => row(h, 'orow');
   const inp = (id, hint, extra) => `<input class="oin" id="${id}" value="${esc($(id) ? $(id).value : o[id] || '')}" placeholder="${hint}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="${hint}" ${extra || ''}>`;
