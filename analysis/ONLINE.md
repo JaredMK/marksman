@@ -6,7 +6,7 @@ One page. What is built, where it lives, and the choices made.
 
 - **Client**: `play/index.html` only, no SDK. Auth and data go through Supabase's REST endpoints with `fetch`. One extra file, `play/sw.js`, because a push notification needs a service worker.
 - **Database**: Postgres tables with row-level security. Everything a player changes goes through a checked SQL function (RPC); there are no direct table writes from the phone.
-- **One edge function, `online`**: deals formations, stores plans, runs the play, sends pushes. It loads the sim from the live site's own `play/index.html` (the DOM-free core above the UI section), so the server and the phones run the same code by construction.
+- **One edge function, `online`**: deals formations, stores plans, runs the play, sends pushes. It loads the sim from `play/index.html` at a pinned commit (`SIM_REF`, raw GitHub; the DOM-free core above the UI section), so the server runs the game's own code and a balance change reaches it only when `SIM_REF` is bumped.
 - **A cron job** (every 10 minutes, in SQL): reminders, forfeits on time, pairing the queue.
 
 Offline play, vs. computer, pass-and-play, room codes and the tournament never touch any of this.

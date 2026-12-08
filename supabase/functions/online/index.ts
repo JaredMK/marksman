@@ -3,6 +3,9 @@
 // deno-lint-ignore-file no-explicit-any
 const API = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const SITE = 'https://jaredmk.github.io/marksman/';
+// The sim is pinned to one commit of play/index.html, so a balance change on main reaches the server only when this is bumped.
+// To ship a balance change: merge it, then set the function secret SIM_REF to the new commit (or change the default here and redeploy).
+const SIM_REF = Deno.env.get('SIM_REF') || '4241f1942a140ab45209a23ba166a9080b9306a0';      // main at 2026-12-08, fingerprint 27f0a385
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const json = (o: any, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -25,12 +28,12 @@ async function who(req: Request): Promise<string | null> {
   return r.ok ? (await r.json()).id || null : null;
 }
 
-/* ---------- the sim: the game's own code, cut from the live page above its UI section (so there is one copy of the rules) ---------- */
+/* ---------- the sim: the game's own code at the pinned commit, cut above its UI section (so there is one copy of the rules) ---------- */
 let BB: any = null, simAt = 0;
 async function sim() {
   if (BB && Date.now() - simAt < 600000) return BB;
   try {
-    const html = await (await fetch(SITE + 'play/index.html')).text();
+    const html = await (await fetch(`https://raw.githubusercontent.com/JaredMK/marksman/${SIM_REF}/play/index.html`)).text();
     const src = html.slice(html.indexOf('<script>') + 8), cut = src.indexOf("(typeof window !== 'undefined' ? window : globalThis).BB = BB;");
     if (cut < 0) throw new Error('sim not found in the page');
     const next = new Function(src.slice(0, cut) + '\nreturn BB;')();
