@@ -579,8 +579,8 @@ function genForms(list, los, rng = Math.random) {
   return idx.slice(0, 3).map(i => placeForm(list[i], los, rng() < 0.5, () => Math.round((rng() - 0.5) * 2) * 0.5));
 }
 const ROUTES = ['go', 'slant', 'out', 'post', 'curl', 'flat'];
-function presetRoute(name, p, los, flip) {
-  const W = CONFIG.field.width, RT = CONFIG.routes, inn = (p.x < W / 2 ? 1 : -1) * (flip ? -1 : 1), out = -inn, up = d => Math.max(p.y + 1.5, los + d);
+function presetRoute(name, p, los, flip, force) {      // force: -1 / 1 sets which way "in" is, for a saved route whose player now stands across the middle
+  const W = CONFIG.field.width, RT = CONFIG.routes, inn = force || (p.x < W / 2 ? 1 : -1) * (flip ? -1 : 1), out = -inn, up = d => Math.max(p.y + 1.5, los + d);
   let pts, smooth = false;
   switch (name) {
     case 'go':     pts = [[p.x + (flip ? out * -2.5 : 0), los + 34]]; break;
@@ -607,6 +607,18 @@ function makeOffPlan(form, names = OFF_LABELS) {
 }
 function makeDefPlan(form, names = DEF_LABELS) {
   return { form: form.name, players: form.pts.map((p, i) => ({ x: p.x, y: p.y, role: names[i], assign: null })) };
+}
+// The route buttons' little pictures, drawn as if the route breaks to the right. routeSide says which way it really goes for this player (-1 left,
+// 1 right, 0 straight up), read off the route itself, so a button can never point the other way from the line on the field.
+const RSHAPE = { custom: [[3, 11], [6, 7], [4, 4], [10, 1]], go: [[7, 11], [7, 1]], fade: [[6, 11], [8, 1]], slant: [[4, 11], [4, 7], [11, 1]], out: [[4, 11], [4, 4], [12, 4]], post: [[5, 11], [5, 7], [8, 1]],
+  curl: [[5, 11], [5, 2], [7, 5]], flat: [[3, 10], [6, 9], [12, 5]], block: [[7, 11], [7, 4], [3, 4], [11, 4]], dive: [[7, 11], [7, 2]], sweep: [[3, 10], [8, 9], [11, 2]] };
+function routeSide(name, p, los, flip) { const q = presetRoute(name, p, los, flip).pts, dx = q[q.length - 1].x - p.x; return Math.abs(dx) < 0.2 ? 0 : Math.sign(dx); }
+function routeGlyph(name, side) { const g = RSHAPE[name === 'go' && side ? 'fade' : name === 'sweepL' || name === 'sweepR' ? 'sweep' : name]; return side < 0 ? g.map(([x, y]) => [14 - x, y]) : g; }
+// a saved preset comes back breaking the way it was saved (side: -1 / 1 in this formation's frame), whichever flip that takes from where the player stands now
+function presetSided(name, p, los, flip, side) {
+  if (!side) return presetRoute(name, p, los, flip);
+  const f = [!!flip, !flip].find(f => routeSide(name, p, los, f) === side);
+  return f == null ? presetRoute(name, p, los, flip, name === 'out' || name === 'flat' ? -side : side) : presetRoute(name, p, los, f);
 }
 function routeLen(p) { return p.assign && p.assign.type === 'route' ? buildPath(resolveRoute(p, p.assign)).len : 0; }
 /* =====================================================================
@@ -1776,7 +1788,7 @@ const AI = (() => {
 })();
 
 const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
-             OFF_FORMS, DEF_FORMS, presetRoute, rngMake, STATS, PLAYERS, PLAYER, SQUADS, simPlayer, squad, DRAFT, TOUR, TEAM_NAMES, shirt };
+             OFF_FORMS, DEF_FORMS, presetRoute, resolveRoute, routeSide, routeGlyph, presetSided, rngMake, STATS, PLAYERS, PLAYER, SQUADS, simPlayer, squad, DRAFT, TOUR, TEAM_NAMES, shirt };
 (typeof window !== 'undefined' ? window : globalThis).BB = BB;
 
 /* =====================================================================
@@ -2329,7 +2341,7 @@ const BOOK = (() => {
   function pack(side, plan, form, other) {      // a plan -> what is stored
     const m = form.mirror ? -1 : 1, P = plan.players;
     const players = P.map((pl, i) => { const a = pl.assign; if (!a) return null;
-      if (a.type === 'route') return a.preset !== 'custom' ? { k: 'preset', name: a.preset, flip: !!a.flip } : { k: 'route', smooth: !!a.smooth, pts: rel(a.pts, pl, m) };
+      if (a.type === 'route') return a.preset !== 'custom' ? { k: 'preset', name: a.preset, flip: !!a.flip, side: routeSide(a.preset, pl, ui.los, a.flip) * m } : { k: 'route', smooth: !!a.smooth, pts: rel(a.pts, pl, m) };
       if (a.type === 'block') return a.target != null && other ? { k: 'hit', at: rel([other[a.target]], pl, m)[0] } : { k: 'protect', who: a.protect || 0 };
       if (a.type === 'zone') return { k: 'zone', x: r1((a.x - W() / 2) * m), y: r1(a.y - ui.los), r: r1(a.r) };
       if (a.type === 'blitz') return { k: 'blitz', smooth: !!a.smooth, pts: rel(a.pts || [], pl, m) };
@@ -2343,7 +2355,7 @@ const BOOK = (() => {
   function unpack(st, plan, form, other) {
     const m = form.mirror ? -1 : 1, P = plan.players, flag = [], why = [];
     st.players.forEach((a, i) => { const pl = P[i]; if (!pl) return; pl.assign = null; if (!a) return;
-      if (a.k === 'preset') { let name = a.name; if (form.mirror !== st.mirror && (name === 'sweepL' || name === 'sweepR')) name = name === 'sweepL' ? 'sweepR' : 'sweepL'; pl.assign = presetRoute(name, pl, ui.los, a.flip); }
+      if (a.k === 'preset') { let name = a.name; if (form.mirror !== st.mirror && (name === 'sweepL' || name === 'sweepR')) name = name === 'sweepL' ? 'sweepR' : 'sweepL'; pl.assign = presetSided(name, pl, ui.los, a.flip, (a.side || 0) * m); }
       else if (a.k === 'route') pl.assign = { type: 'route', preset: 'custom', smooth: a.smooth, pts: abs(a.pts, pl, m) };
       else if (a.k === 'protect') pl.assign = { type: 'block', protect: a.who };
       else if (a.k === 'hit') { const at = abs([a.at], pl, m)[0]; let bi = -1, bd = CONFIG.book.reach; (other || []).forEach((d, k) => { const dd = dist(d, at); if (dd < bd) { bd = dd; bi = k; } });
@@ -2387,6 +2399,7 @@ const BOOK = (() => {
     count: () => Object.values(b.off).reduce((n, L) => n + L.length, 0) + Object.values(b.def).reduce((n, L) => n + L.length, 0),
   };
 })();
+BB.book = BOOK;      // for tests
 /* ---------- live game rules: a few rules the admin can change without a new build ----------
    One row per site in public.game_config (main = 'live', /beta/ = 'beta'). Fetched on launch in the background (never blocks start-up),
    cached on the device, applied only when a game starts, and sent by the online host so both sides play the same rules.
@@ -3412,7 +3425,8 @@ const actions = {
   wipe() {                           // Reset saved data: tap twice. Clears the saved game, the saved room, the playbook and the unlocked levels; settings stay (they only start fresh on a new install)
     clearTimeout(ui.wipeT);
     if (!ui.wipeArm) { ui.wipeArm = true; ui.wipeT = setTimeout(() => { ui.wipeArm = false; updateUI(); }, CONFIG.ui.confirmMs); return; }
-    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); TSAVE.clear(); SET.unlocked = 1; SET.level = ui.level = 'easy'; SET.tourUnlocked = 1; SET.trophies = {}; saveSet(); ui.save = ui.rejoin = ui.tour = null;      // progress goes too: back to Easy only
+    ui.wipeArm = false; ui.wiped = true; SAVE.clear(SAVE.K.game); SAVE.clear(SAVE.K.net); BOOK.wipe(); TSAVE.clear(); SET.unlocked = 1; SET.level = ui.level = 'easy'; SET.tourUnlocked = 1; SET.trophies = {}; saveSet(); const hadTour = ui.tour || game.tour || (TPH.includes(ui.phase) && ui.phase !== 'tSetup'); ui.save = ui.rejoin = ui.tour = null;      // progress goes too: back to Easy only
+    if (hadTour) actions.menu();      // the Turkey Bowl that was on screen is gone: back to the title (settings stays open on top)
   },
   levels() { ui.tutTo = 'levels'; ui.phase = SET.tutDone ? 'levels' : 'tutAsk'; },      // the first Quick Play offers the tutorial before the difficulty
   zoom(v) { const S = CONFIG.cam.zoomStep; camSet({ z: ui.cam.z * (v > 0 ? S : 1 / S) }); },
@@ -3439,7 +3453,7 @@ const actions = {
   tutZone() { ui.tut.zoneSeen = true; },
   pvp() { ui.net = null; startMatch('pvp'); },
   how() { startTut(); },
-  menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; probeSaved(); },
+  menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; ui.card = null; probeSaved(); },
   again() { startMatch(game.mode); },
   pause() { if (ui.paused !== 'lost') ui.paused = isTurns() ? 'turns' : isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
@@ -4341,10 +4355,10 @@ function thumb(f, isOff, col) {
 }
 const row = (h, cls) => `<div class="row ${cls || ''}">${h}</div>`, gapT = (s, c) => `<span class="gap">${T(s, { c: c || PAL.dim })}</span>`;
 const lab = s => `<div class="lab">${T(s, { s: 1, c: PAL.dim })}</div>`, lab2 = (a, b) => b ? `<div class="lab lr"><span>${T(a, { s: 1, c: PAL.dim })}</span><span class="r">${T(b, { s: 1, c: PAL.dim })}</span></div>` : lab(a);      // the small label over a row of the planning panel
-const RSHAPE = { custom: [[3, 11], [6, 7], [4, 4], [10, 1]], go: [[7, 11], [7, 1]], slant: [[4, 11], [4, 7], [11, 1]], out: [[4, 11], [4, 4], [12, 4]], post: [[5, 11], [5, 5], [10, 1]], curl: [[5, 11], [5, 2], [9, 2], [9, 6]], flat: [[4, 11], [4, 8], [12, 8]], block: [[7, 11], [7, 4], [3, 4], [11, 4]], dive: [[7, 11], [7, 2]], sweepL: [[11, 10], [4, 10], [4, 2]], sweepR: [[3, 10], [10, 10], [10, 2]] }, RIMG = new Map();
-function routeIcon(n, col, flip) {      // a route's shape, small, for its button
-  const k = n + col + (flip ? 'f' : ''); let u = RIMG.get(k);
-  if (!u) { const c = mkCanvas(15, 13), x = c.getContext('2d'), P = RSHAPE[n].map(q => [flip ? 14 - q[0] : q[0], q[1]]); for (let i = 1; i < P.length; i++) pline(x, P[i - 1][0], P[i - 1][1], P[i][0], P[i][1], col, n === 'custom' ? 2 : 0, n === 'custom' ? 1 : 0, 1); u = c.toDataURL(); RIMG.set(k, u); }
+const RIMG = new Map();
+function routeIcon(n, col, side) {      // a route's shape, small, for its button; side: which way it breaks for the selected player
+  const k = n + col + (side || 0); let u = RIMG.get(k);
+  if (!u) { const c = mkCanvas(15, 13), x = c.getContext('2d'), P = routeGlyph(n, side || 0); for (let i = 1; i < P.length; i++) pline(x, P[i - 1][0], P[i - 1][1], P[i][0], P[i][1], col, n === 'custom' ? 2 : 0, n === 'custom' ? 1 : 0, 1); u = c.toDataURL(); RIMG.set(k, u); }
   return `<img class="px" alt="" src="${u}" style="width:30px;height:26px">`;
 }
 const pan = (cls, body) => `<div class="pan ${cls}">${body}</div>`;
@@ -4406,6 +4420,7 @@ function drawMid() {
   setHTML($('mid'), h);
 }
 function updateUI() {
+  if (!ui.tour) { if (ui.card && ui.card.team != null) ui.card = null; if (TPH.includes(ui.phase) && ui.phase !== 'tSetup') actions.menu(); }      // no Turkey Bowl in hand: nothing of one may be drawn
   const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
   if (game.teams) {
     const nm = i => T(tn(i), { c: tcol(i), s: tn(i).length > 6 ? 1 : 2 });      // a long Turkey Bowl team name goes small
@@ -4439,7 +4454,7 @@ function updateUI() {
     barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
   } else if (ph === 'planOff') {
     const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = missing().length, need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => jerseyOf(P[i].role);
-    const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n), s: 1, cls: 'rt' + (n === 'custom' && ui.arm ? ' need' : ''), raw: routeIcon(n, isOn(n) ? PAL.k : PAL.w, isOn(n) && !!a.flip) });
+    const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n), s: 1, cls: 'rt' + (n === 'custom' && ui.arm ? ' need' : ''), raw: routeIcon(n, isOn(n) ? PAL.k : PAL.w, n === 'custom' || n === 'block' ? 0 : isOn(n) ? Math.sign(Math.round((a.pts[a.pts.length - 1].x - P[ui.sel].x) * 2)) : routeSide(n, P[ui.sel], ui.los, false)) });      // each picture breaks the way this player would run it
     const drawn = pb('custom', 'Drawn');
     steps = btn('step', '<', { v: 'routes', dis: !qb, cls: 'ic' }) + stepper([pill('Formation', 'done'),
       pill('Routes', !qb ? 'cur' : need.routes ? 'need' : 'done', 'routes'), pill('QB', qb ? 'cur' : !need.qb ? 'done' : need.routes ? 'fut' : 'need', 'qb')]);
