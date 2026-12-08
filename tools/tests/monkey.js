@@ -1,7 +1,7 @@
 // Monkey test: seeded random taps on whatever buttons are showing, plus random taps and drags on the field, then a check that the page threw
-// nothing and still draws. Live online is left out (it needs PeerJS and a second phone).   Run: node tools/tests/monkey.js [seed=7] [taps=600]
+// nothing and still draws. Live online is left out (it needs PeerJS and a second phone), and so is Sign in with Apple (it leaves the page).   Run: node tools/tests/monkey.js [seed=7] [taps=600]
 const L = require('./lib.js');
-const seed = +process.argv[2] || 7, taps = +process.argv[3] || 600, SKIP = /^(net|friend|rejoin)/;
+const seed = +process.argv[2] || 7, taps = +process.argv[3] || 600, SKIP = /^(net|friend|rejoin|onApple)$|^(net|friend|rejoin)/;
 let s = seed >>> 0; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };      // the same seed always makes the same taps
 (async () => {
   const t = await L.open(), { page } = t; let ok = true, msg = '', n = 0; const phases = new Set();
