@@ -246,6 +246,10 @@ const RULESPEC = [
   ['tourLegs', 'Turkey Bowl: turkey legs per win', 0, 5, 3], ['tourShutout', 'Turkey Bowl: extra legs for a shutout', 0, 3, 1],
   ['liveThrow', 'Live throw: offer a Reads / Live choice on each pass play (Live: tap a receiver during the play to throw). Vs computer and same phone only', 'bool', null, 0], ['liveThrowPct', 'Live throw speed: how fast those pass plays run (% of normal)', 50, 100, 75],
   ['devTools', 'Dev tools in the app (7 taps on the title\'s SP corner)', 'bool', null, 0],
+  // games by turns: the server reads these (Live profile only) when a game is made, and that game keeps them (see analysis/ONLINE.md)
+  ['asyncTds', 'By turns: touchdowns to win (Live profile only)', 1, 5, 2], ['asyncDowns', 'By turns: downs each side gets', 4, 40, 20],
+  ['asyncTurnHours', 'By turns: hours to take a turn before it is forfeited', 1, 168, 24], ['asyncRemindHours', 'By turns: hours before the reminder goes out', 0, 167, 20],
+  ['asyncMaxGames', 'By turns: games one player can have going', 1, 20, 10],
 ];
 const WINL = { score: 'First to N touchdowns', timer: 'Dinner bell (timer)', either: 'Whichever comes first' };
 async function rulesTab(v) {
