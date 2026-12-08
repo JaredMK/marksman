@@ -13,7 +13,7 @@ Offline play, vs. computer, pass-and-play, room codes and the tournament never t
 
 ## Accounts
 
-- Sign in with Apple (Supabase OAuth redirect) or an emailed magic link. A 6-digit code box sits beside the link for the installed app, where a link opens Safari.
+- Sign in with Apple only (Supabase OAuth redirect on the web; native sign-in in the iOS app, which hands its token over). No email sign-in, so no mail service is needed; Android and PC players need an Apple ID to play by turns (decided 2026-12-08).
 - `profiles`: username (3-14 letters and digits, the game's pixel font has no underscore; unique ignoring case; word filter), team colours (one of the eight squad colour sets), rating, games, wins. Anyone signed in can read profiles; only `set_profile()` writes one.
 - **Delete account** (Settings): `delete_account()` removes the auth user; every table hangs off it with `on delete cascade`, so profile, friends, blocks, games, plans, plays, queue entry and push subscriptions go with it. An opponent's copy of a shared game goes too.
 - Analytics: once signed in, events carry `account_id` in `data`.
@@ -49,4 +49,4 @@ Offline play, vs. computer, pass-and-play, room codes and the tournament never t
 
 ## Left to configure by hand
 
-Apple sign-in (Services ID, key, Supabase provider), the auth redirect URLs, the email template (to show the code), and the APNs key. Steps are in the hand-off summary.
+Apple sign-in (Services ID, key, Supabase provider), the auth redirect URLs, and the APNs key. Steps are in the hand-off summary.

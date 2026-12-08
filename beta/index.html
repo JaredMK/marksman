@@ -2462,11 +2462,9 @@ const ON = (() => {
     rpc: (fn, a) => call('/rest/v1/rpc/' + fn, a || {}), fn: b => call('/functions/v1/online', b),
     async profile() { me = (await call(`/rest/v1/profiles?id=eq.${s.id}&select=*`, null, 'GET'))[0] || null; return me; },
     async name(n, c) { me = await O.rpc('set_profile', { p_username: n, p_colors: c }); return me; },
-    link: email => raw('/auth/v1/otp?redirect_to=' + encodeURIComponent(here()), { email, create_user: true }),      // the emailed link comes back to this page with the session in the address
-    async code(email, token) { keep(await raw('/auth/v1/verify', { type: 'email', email, token })); },
     apple() { location.href = `${API}/auth/v1/authorize?provider=apple&redirect_to=${encodeURIComponent(here())}`; },
     async appleToken(id_token, nonce) { keep(await raw('/auth/v1/token?grant_type=id_token', { provider: 'apple', id_token, nonce })); },      // the iOS app signs in natively and hands its token over
-    fromUrl() {                      // back from an emailed link or from Apple: the session (or what went wrong) is after the #
+    fromUrl() {                      // back from Apple: the session (or what went wrong) is after the #
       const h = new URLSearchParams(location.hash.slice(1)); if (!h.get('access_token') && !h.get('error_description')) return null;
       try { history.replaceState(null, '', location.pathname); } catch (e) {}
       if (h.get('access_token')) { keep({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_in: h.get('expires_in') }); me = null; }
@@ -3458,8 +3456,6 @@ const actions = {
   onView(v) { const o = ui.on; o.view = v; o.msg = o.err = ''; if (v === 'profile') { o.oname = ON.me.username; o.col = ON.me.colors; } if (v === 'friends') onRun(onFriends); if (v === 'games') onRun(onGames); },
   onBack() { ui.on = null; ui.phase = 'title'; probeSaved(); },
   onApple() { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.appleSignIn; if (h) h.postMessage({}); else ON.apple(); },      // the iOS app signs in natively (see turkeyBowlAppleToken)
-  onLink() { const e = ($('oemail').value || '').trim(); if (!/^\S+@\S+\.\S+$/.test(e)) { ui.on.err = 'Type your email address first.'; return; } ui.on.oemail = e; onRun(async () => { await ON.link(e); ui.on.view = 'code'; }, 'Sending...'); },
-  onCode() { const c = ($('ocode').value || '').replace(/\D/g, ''); if (c.length < 6) { ui.on.err = 'Type the 6-digit code from the email.'; return; } onRun(async () => { await ON.code(ui.on.oemail, c); await onIn(); }); },
   onCol(v) { ui.on.col = v; ui.on.err = ui.on.msg = ''; },
   onName() { const o = ui.on, n = ($('oname').value || '').trim(); o.oname = n; onRun(async () => { await ON.name(n, o.col | 0); if (o.view === 'name') await onIn(); else o.msg = 'Saved.'; }); },
   onOut() { onRun(async () => { await ON.out(true); ui.onNote = 0; ui.on.view = 'signin'; }); },
@@ -3721,8 +3717,7 @@ function onHTML(big, par, card) {
   const o = ui.on, me = ON.me, v = o.view, hd = (s, c) => `<div class="hd">${T(s, { c: c || PAL.w })}</div>`, orow = h => row(h, 'orow');
   const inp = (id, hint, extra) => `<input class="oin" id="${id}" value="${esc($(id) ? $(id).value : o[id] || '')}" placeholder="${hint}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="${hint}" ${extra || ''}>`;
   const say = (o.busy ? par(o.busy, PAL.dim) : '') + (o.err ? par(o.err, '#ff9a8a') : o.msg ? par(o.msg, PAL.glow) : ''), back = btn('onBack', 'Back to menu');
-  if (v === 'signin') return big('Play by turns') + par('Play a friend a down at a time, whenever you each have a minute. An account keeps your games.', PAL.dim) + say + btn('onApple', 'Sign in with Apple', { cls: 'go' }) + inp('oemail', 'you@email.com', 'type="email" inputmode="email"') + btn('onLink', 'Email me a sign-in link') + back;
-  if (v === 'code') return big('Check your email') + par('Tap the link in the email on this phone. Or type the 6-digit code from it here.', PAL.dim) + say + inp('ocode', '6-digit code', 'inputmode="numeric" maxlength="6"') + btn('onCode', 'Sign in', { cls: 'go' }) + btn('onView', 'Back', { v: 'signin' });
+  if (v === 'signin') return big('Play by turns') + par('Play a friend a down at a time, whenever you each have a minute. An account keeps your games.', PAL.dim) + say + btn('onApple', 'Sign in with Apple', { cls: 'go' }) + back;      // Apple only: no email sign-in, so no mail service is needed
   if (v === 'name' || (v === 'profile' && me)) { const pf = v === 'profile';
     return big(pf ? me.username : 'Pick a name') + par(pf ? `Rating ${me.rating}. ${me.wins} won of ${me.games} rated games.` : 'Friends find you by it. 3 to 14 letters and numbers.', PAL.dim) + say + inp('oname', 'Name', 'maxlength="14"')
       + par('Team colours', PAL.dim) + `<div class="sws">${SQUADS.map((S, i) => `<button data-a="onCol" data-v="${i}" class="${i === (o.col | 0) ? 'on' : ''}" style="background:linear-gradient(${S.beanie} 0 40%,${S.color} 40%)" aria-label="${S.name}"></button>`).join('')}</div>`
