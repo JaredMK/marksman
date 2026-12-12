@@ -1,5 +1,5 @@
 // Turkey Bowl '94, play by turns: deals each down's formations, takes the two plans, runs the play with the game's own sim, sends pushes.
-// Design: analysis/ONLINE.md. Deployed with verify_jwt off: the caller's token is checked here (action "flush" needs none: it only sends what is already queued).
+// Design: analysis/ONLINE.md. Deployed with verify_jwt off: the caller's token is checked here (actions "flush" and "expire" need none: they only do what is already due).
 // deno-lint-ignore-file no-explicit-any
 const API = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const SITE = 'https://jaredmk.github.io/marksman/';
@@ -82,20 +82,46 @@ async function deal(g: any) {       // this down's two formations, once
   await rpc('srv_deal', { p_game: g.id, p_turn: g.turn, p_forms: { off: BB.genForms(BB.OFF_FORMS, los)[0], def: BB.genForms(BB.DEF_FORMS, los)[0] }, p_los: los });
   return game(g.id);
 }
-async function resolve(g: any, by: string) {      // both plans are in: run the play, score it, move the game on
-  const plans = await rpc('srv_plans', { p_game: g.id, p_turn: g.turn }); if (!plans[g.p0] || !plans[g.p1]) return;
-  const st = g.state, o = st.offense, off = plans[o ? g.p1 : g.p0], def = plans[o ? g.p0 : g.p1], R = g.rules;
-  const r = BB.runPlay(off, def, st.los, { offTeam: BB.teamPlayers(TEAM[o], 'off'), defTeam: BB.teamPlayers(TEAM[1 - o], 'def') }).result, a = BB.advance(st.los, st.down, r);
-  const score = [...st.score], used = [...st.used]; used[o]++; if (a.td) score[o]++;
+// where a down leaves the game. a: what happened to the drive (BB.advance's shape); count: whether it used one of the offense's downs; miss: the side that missed the turn, if one did
+function settle(g: any, a: any, count: boolean, miss: number | null) {
+  const st = g.state, o = st.offense, R = g.rules, score = [...st.score], used = [...st.used], missed = [...(st.missed || [0, 0])];
+  if (count) used[o]++; if (a.td) score[o]++;
+  if (miss == null) missed[0] = missed[1] = 0; else { missed[miss]++; missed[1 - miss] = 0; }
   let next = a.over ? 1 - o : o, fresh = !!a.over, over = false, winner: number | null = null, reason: string | null = null;
-  if (score[o] >= R.tds) { over = true; winner = o; reason = 'tds'; }
+  if (miss != null && missed[miss] >= 2) { over = true; winner = 1 - miss; reason = 'timeout'; }      // two missed turns in a row: they surrender
+  else if (score[o] >= R.tds) { over = true; winner = o; reason = 'tds'; }
   else {
     if (used[next] >= R.downs) { next = 1 - next; fresh = true; }      // out of downs: the ball goes over
     if (used[next] >= R.downs) { over = true; reason = 'downs'; winner = score[0] === score[1] ? null : score[0] > score[1] ? 0 : 1; }
   }
-  const after = { score, used, offense: next, down: fresh ? 1 : a.down, los: fresh ? BB.CONFIG.field.startYard : a.los };
-  await rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { off, def, los: st.los, down: st.down, offense: o, result: r, after }, p_after: after,
-    p_over: over, p_winner: winner, p_reason: reason, p_tell: by === g.p0 ? g.p1 : g.p0 });
+  return { after: { score, used, missed, both: 0, offense: next, down: fresh ? 1 : a.down, los: fresh ? BB.CONFIG.field.startYard : a.los }, over, winner, reason };
+}
+async function resolve(g: any, by: string) {      // both plans are in: run the play, score it, move the game on
+  const plans = await rpc('srv_plans', { p_game: g.id, p_turn: g.turn }); if (!plans[g.p0] || !plans[g.p1]) return;
+  const st = g.state, o = st.offense, off = plans[o ? g.p1 : g.p0], def = plans[o ? g.p0 : g.p1];
+  const r = BB.runPlay(off, def, st.los, { offTeam: BB.teamPlayers(TEAM[o], 'off'), defTeam: BB.teamPlayers(TEAM[1 - o], 'def') }).result;
+  const s = settle(g, BB.advance(st.los, st.down, r), true, null);
+  await rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { off, def, los: st.los, down: st.down, offense: o, result: r, after: s.after }, p_after: s.after,
+    p_over: s.over, p_winner: s.winner, p_reason: s.reason, p_tell: by ? (by === g.p0 ? g.p1 : g.p0) : null });
+}
+// the turn's time is up. One side missed: offense missing loses the down (no gain); defense missing gives the offense ten yards and the same down again
+// (a first down if that reaches the marker, a touchdown if it reaches the end zone). Two missed in a row by the same player: they surrender.
+// Both missed: the first time nothing happens and the turn gets its time again; the second time in a row the game ends a draw
+async function expire(g: any) {
+  if (!g || g.status !== 'active' || Date.parse(g.turn_at) + g.rules.hours * 3600000 > Date.now()) return;
+  const plans = await rpc('srv_plans', { p_game: g.id, p_turn: g.turn }), sent = [!!plans[g.p0], !!plans[g.p1]], st = g.state;
+  if (sent[0] && sent[1]) return resolve(g, '');
+  if (!sent[0] && !sent[1]) {
+    if ((st.both | 0) >= 1) return rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { missed: 'both', los: st.los, down: st.down, offense: st.offense, after: st }, p_after: st, p_over: true, p_winner: null, p_reason: 'expired', p_tell: null });
+    return rpc('srv_again', { p_game: g.id, p_turn: g.turn, p_state: { ...st, both: 1 } });
+  }
+  const miss = sent[0] ? 1 : 0, o = st.offense, los = st.los ?? BB.CONFIG.field.startYard, F = BB.CONFIG.field, fd = BB.CONFIG.rules.firstDownAt;
+  let a: any;
+  if (miss === o) a = BB.advance(los, st.down, { type: 'incomplete' });
+  else { const nl = Math.min(F.length, los + 10), first = !!(fd && los < fd && nl >= fd); a = nl >= F.length ? { td: true, over: true, los, down: st.down } : { los: nl, down: first ? 1 : st.down, first, over: false }; }
+  const s = settle({ ...g, state: { ...st, los } }, a, miss === o, miss);
+  await rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { missed: miss, los, down: st.down, offense: o, after: s.after, td: !!a.td }, p_after: s.after,
+    p_over: s.over, p_winner: s.winner, p_reason: s.reason, p_tell: null });
 }
 async function view(g: any, uid: string) {      // what a player's phone gets back: the game, whether their plan is in, and the last play to replay
   const [mine, last] = await Promise.all([
@@ -120,7 +146,7 @@ async function vapid() {             // the web-push key pair: made here on firs
   return v;
 }
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
-const TEXT: Record<string, string> = { turn: 'Your move.', remind: 'Your move. Time is nearly up.', invite: 'A friend wants a game.', friend: 'Someone wants to be friends.', over: 'A game has finished.' };
+const TEXT: Record<string, string> = { turn: 'Your move.', remind: 'Your move. 2 hours left.', last: 'Your move. 10 minutes left.', missed: 'A turn was missed.', queue: 'Nobody turned up to play. Try again any time.', invite: 'Someone wants a game.', friend: 'Someone wants to be friends.', over: 'A game has finished.' };
 async function flush() {
   const items: any[] = await rpc('srv_outbox', {}), seen = new Set<string>(); if (!items.length) return 0;
   const now = Math.floor(Date.now() / 1000), E = (k: string) => Deno.env.get(k);
@@ -156,11 +182,17 @@ Deno.serve(async (req) => {
   try {
     const b = await req.json().catch(() => ({})), act = b && b.action;
     if (act === 'flush') return json({ sent: await flush() });
+    if (act === 'expire') {      // the sweep's nudge: turns whose time is up. Needs no sign-in: it only does what the clock already says is due
+      await sim(); let n = 0;
+      for (const id of (await rpc('srv_expired', {})) || []) { try { await expire(await game(id)); n++; } catch (e) { console.error(e); } }
+      return json({ expired: n });
+    }
     const uid = await who(req); if (!uid) return json({ error: 'Sign in first' }, 401);
     if (act === 'vapid') return json({ key: (await vapid()).pub });
     if ((act !== 'open' && act !== 'plan') || !UUID.test(b.game || '')) return json({ error: 'Bad request' }, 400);
     await sim();
     let g = await game(b.game); if (!g || (g.p0 !== uid && g.p1 !== uid)) return json({ error: 'No such game' }, 404);
+    if (g.status === 'active' && Date.parse(g.turn_at) + g.rules.hours * 3600000 <= Date.now()) { await expire(g); g = await game(g.id); }      // time ran out before the sweep got to it
     g = await deal(g);
     if (act === 'plan' && g.status === 'active' && g.forms && g.turn === b.turn) {
       const side = g.p0 === uid ? 0 : 1, off = g.state.offense === side;

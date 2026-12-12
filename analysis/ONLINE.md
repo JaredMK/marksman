@@ -7,7 +7,7 @@ One page. What is built, where it lives, and the choices made.
 - **Client**: `play/index.html` only, no SDK. Auth and data go through Supabase's REST endpoints with `fetch`. One extra file, `play/sw.js`, because a push notification needs a service worker.
 - **Database**: Postgres tables with row-level security. Everything a player changes goes through a checked SQL function (RPC); there are no direct table writes from the phone.
 - **One edge function, `online`**: deals formations, stores plans, runs the play, sends pushes. It loads the sim from `play/index.html` at a pinned commit (`SIM_REF`, raw GitHub; the DOM-free core above the UI section), so the server runs the game's own code and a balance change reaches it only when `SIM_REF` is bumped.
-- **A cron job** (every 10 minutes, in SQL): reminders, forfeits on time, pairing the queue.
+- **A cron job** (every minute, in SQL): reminders, a nudge to the function when a turn's time is up, pairing the queue.
 
 Offline play, vs. computer, pass-and-play, room codes and the tournament never touch any of this.
 
@@ -20,7 +20,7 @@ Offline play, vs. computer, pass-and-play, room codes and the tournament never t
 
 ## Friends
 
-`friends(a, b, status)`, `blocks(blocker, blocked)`. RPCs: `friend_request(username)`, `friend_respond`, `friend_remove`, `block_user`, `unblock_user`. An invite link is `?friend=<username>`: opening it signed in sends the request. A block removes the friendship and any open game invites, and a blocked pair can't invite, challenge or be matched; the blocked side just sees "No such player".
+`friends(a, b, status)`, `blocks(blocker, blocked)`. RPCs: `friend_request(username)`, `friend_respond`, `friend_remove`, `block_user`, `unblock_user`. An invite link is `?friend=<username>`: opening it signed in sends the request. Anyone can be challenged by username (`challenge_name`), friend or not; friends can also be picked from the list. A block removes the friendship and any open game invites, and a blocked pair can't invite, challenge or be matched; the blocked side just sees "No such player".
 
 ## Play by turns
 
@@ -29,13 +29,14 @@ Offline play, vs. computer, pass-and-play, room codes and the tournament never t
 - **A turn**: the server deals one offensive and one defensive formation for the down; both players see both lineups and each sends one plan, in any order, whenever they like. When the second arrives the function cleans both plans (positions always come from the dealt formation, numbers clamped), runs `runPlay`, applies the result and deals the next down. Each phone then re-runs the same two plans to replay it and takes the score from the server.
 - **Differs from live play**: no formation pick (it would double the number of turns), no clock, no live throw. The challenger plays the PIE roster, the other GRAVY, shown in each player's colours.
 - **Ends**: first to `asyncTds` touchdowns (2), or when each side has run `asyncDowns` offensive downs (20): most touchdowns wins, level is a draw.
-- **Time**: `asyncTurnHours` (24) per turn. A reminder push goes at `asyncRemindHours` (20). At the limit, whoever has not sent a plan forfeits; if neither has, the game ends a draw.
+- **Time** (decided 2026-12-12): `asyncTurnHours` (24) per turn. Pushes: "your move" when the turn starts, then with 2 hours left, then with 10 minutes left (to whoever has not sent a plan).
+- **Missed turn**: when the time is up with one plan missing, the function (action `expire`) settles it. Offense missed: the down is used with no gain. Defense missed: the offense gets ten yards and the same down again (a first down if that reaches the marker, a touchdown if it reaches the end zone). Two missed turns in a row by the same player: they surrender (reason `timeout`, rated as a loss). Both missed: the first time nothing happens and the same turn gets 24 more hours; a second time in a row ends the game a draw (reason `expired`, no rating change). Opening a game whose time is up settles it on the spot, so the sweep is not the only way in.
 - **Limit**: `asyncMaxGames` (10) games or invites at once.
-- All five numbers are admin settings (`game_config`, profile `live`), read when a game starts and kept for that game.
+- All four numbers (`asyncRemindHours` is no longer used) are admin settings (`game_config`, profile `live`), read when a game starts and kept for that game.
 
 ## Matchmaking and rating
 
-"Play someone new" joins `queue`. A join pairs with the longest-waiting player within 200 rating points (anyone, after an hour's wait) who is not blocked either way and not already in a game with you. Matched games are rated: Elo, K = 32, start 1000, a draw counts half. Friend games are unrated.
+"Find random opponent" joins `queue`. A join pairs with the longest-waiting player (first come, first served, no rating window; decided 2026-12-12) who is not blocked either way and not already in a game with you. A search gives up after 48 hours (with a push). Matched games are rated: Elo, K = 32, start 1000, a draw counts half. Friend games are unrated.
 
 ## Notifications
 
