@@ -2959,7 +2959,7 @@ function tourHTML() {
       + `<canvas id="dstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas>`
       + (p ? `<div class="dcard"><div class="pic" data-hold="${sel}.-1">${sprImg(p, NEUTRAL, 3)}</div><div class="inf">${T(p.name, { c: INK })}${statsInk(p.stats)}</div></div>` : '') + (done ? '' : row(STATS.map(k => btn('tSort', STAB[k], { v: k, on: S === k })).join(''), 'sorts') + (S ? `<div class="hd">${T(SDESC[S])}</div>` : ''))
       + `<div class="dteam"><div class="lc"><div class="tn">${hatImg(mine.sq)}${T(mine.short, { c: tTeam(me).color })}</div><div class="sl">${[0, 1, 2, 3].map(k => mine.ids[k] ? `<span data-hold="${mine.ids[k]}.${me}">${sprImg(shirtOf(mine.ids[k], me), tTeam(me), 2)}</span>` : '<i></i>').join('')}</div></div><div class="tot" style="border-color:${tTeam(me).color}">${barsImg(areaOf(mine), p && !done ? areaOf(mine, [sel]) : null)}</div></div>`
-      + `<div class="bar">${btn('menu', 'Menu', { cls: 'nar' })}${done ? btn('tSee', 'See the bracket', { cls: 'go' }) : myTurn ? (can ? btn('tPick', 'Draft ' + p.name, { v: sel, cls: 'go' }) : btn('tPick', 'Draft', { cls: 'off', dis: true })) : btn('tSkipPicks', 'Skip ahead')}</div>`;
+      + `<div class="bar">${done ? btn('tSee', 'See the bracket', { cls: 'go' }) : myTurn ? (can ? btn('tPick', 'Draft ' + p.name, { v: sel, cls: 'go' }) : btn('tPick', 'Draft', { cls: 'off', dis: true })) : btn('tSkipPicks', 'Skip ahead')}</div>`;
   }
   if (ph === 'tBracket' || ph === 'tEnd') {      // the bracket is a sheet of paper on Grandma's fridge: this round's games in big letters, your game ringed in crayon, earlier rounds on sticky notes
     const alive = tAlive(t), B = ui.tBusy, N = ui.tNew, champ = t.br[3][0];      // B, N: while the other games play, the match being played and the one whose score just came in
@@ -2973,10 +2973,10 @@ function tourHTML() {
       + Array.from({ length: showR }, (_, q) => showR - 1 - q).map(r => `<div class="sticky">${Array.from({ length: 4 >> r }, (_, m) => mtHTML(r, m, 2)).join('')}</div>`).join('') + '</div>';
     if (ph === 'tEnd') { const place = TOUR.finish(t, me);
       return (champ === me ? big('Champions!') + `<div class="hd">${bigTrophy(t.level)}</div><div class="hd">${TOUR.lineup(mine).map(id => sprImg(shirtOf(id, me), tTeam(me), 2, 2)).join('')}</div>` + par(`${mine.full} win the ${t.level} Turkey Bowl '94!`) + (ui.tUnlocked ? par(`${ui.tUnlocked} Turkey Bowl unlocked!`, PAL.glow) : '')
-        : big({ 2: 'Runner-up', 3: 'Out in the semifinal', 5: 'Out in the first round' }[place], PAL.w) + par(`${t.teams[champ].full} win the Turkey Bowl.`, tTeam(champ).color)) + fridge + `<div class="bar">${btn('tDone', 'Menu')}${btn('tAgain', 'Play again', { cls: 'go' })}</div>`; }
-    if (B) return fridge + `<div class="bar">${btn('menu', 'Menu', { cls: 'nar' })}${btn('tSimSkip', 'Skip', { cls: 'go' })}</div>`;
+        : big({ 2: 'Runner-up', 3: 'Out in the semifinal', 5: 'Out in the first round' }[place], PAL.w) + par(`${t.teams[champ].full} win the Turkey Bowl.`, tTeam(champ).color)) + fridge + `<div class="bar">${btn('tAgain', 'Play again', { cls: 'go' })}</div>`; }
+    if (B) return fridge + `<div class="bar">${btn('tSimSkip', 'Skip', { cls: 'go' })}</div>`;
     const mm = TOUR.myMatch(t), pr = alive && mm >= 0 ? TOUR.matches(t, t.round)[mm] : null, opp = pr ? (pr[0] === me ? pr[1] : pr[0]) : -1;
-    return fridge + `<div class="bar">${btn('menu', 'Menu', { cls: 'nar' })}${opp >= 0 && t.stage === 'bracket' ? btn('tPlay', 'Play ' + t.teams[opp].full, { cls: 'go' }) : ''}</div>`;
+    return fridge + (opp >= 0 && t.stage === 'bracket' ? `<div class="bar">${btn('tPlay', 'Play ' + t.teams[opp].full, { cls: 'go' })}</div>` : '');
   }
   if (ph === 'tQB') return `<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px">${big('Pick quarterback')}<canvas id="qstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas></div><div class="bar">${btn('tKick', 'Kick off', { cls: 'go' })}</div>`;
   if (ph === 'tLegs') {              // a drumstick for each leg still to hand out; tap a stat row (the ones with a +) to feed it one. Rows stay in the order they opened in
@@ -3390,7 +3390,7 @@ const actions = {
     TRACK.start(s.gid || null); if (!s.gid) TRACK.start();
     startDown();
   },
-  saveNew() { SAVE.clear(SAVE.K.game); ui.save = null; },
+  saveNew() { if (ui.svArm) { SAVE.clear(SAVE.K.game); ui.save = null; ui.svArm = false; return; } ui.svArm = true; },      // Discard: tap twice
   slowmo() { SET.slowmo = !SET.slowmo; saveSet(); },
   mode(v) { const p = ui.offPlan; if ((p.mode === 'live') === (v === 'live')) return; pushUndo(); if (v === 'live') p.mode = 'live'; else delete p.mode; },      // this pass: the QB works his reads, or you throw it live
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
@@ -3726,6 +3726,7 @@ document.addEventListener('click', e => {
   if (a !== 'clear') ui.clearArm = false;
   if (a !== 'wipe') ui.wipeArm = false;
   if (a !== 'tAbandon') ui.tAbArm = false;
+  if (a !== 'saveNew') ui.svArm = false;
   if (a !== 'lock') ui.miss = null;
   ui.demo = false;
   actions[a](v === undefined ? undefined : isNaN(+v) ? v : +v);
@@ -4349,8 +4350,8 @@ function updateUI() {
   else if (ph === 'over') setHTML(cvr, (ui.unlockedNow ? par(`${ui.unlockedNow[0].toUpperCase() + ui.unlockedNow.slice(1)} unlocked!`, PAL.glow) : '') + (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
   else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + (ui.tutTo === 'tour' ? btn('tour', 'On to the Turkey Bowl', { cls: 'go' }) + btn('menu', 'Main menu') : btn('menu', 'Main menu', { cls: 'go' })));
-  { const bk = ui.pbMenu ? null : ui.settings ? 'settingsX' : ui.paused ? null : ph === 'levels' ? 'menu' : ph === 'net' ? { menu: 'netMenu', join: 'netCancel' }[N.view] : ph === 'tSetup' ? 'menu' : ph === 'tQB' ? 'tSee' : null, bb = $('backBtn');      // one Back, always top left
-    bb.classList.toggle('show', !!bk); $('app').classList.toggle('hasBack', !!bk); if (bk) { bb.dataset.a = bk; setHTML(bb, I('back') + T('Back')); } }
+  { const bk = ui.pbMenu ? null : ui.settings ? 'settingsX' : ui.paused ? null : ph === 'levels' ? 'menu' : ph === 'net' ? { menu: 'netMenu', join: 'netCancel' }[N.view] : ph === 'tSetup' ? 'menu' : ph === 'tQB' ? 'tSee' : ph === 'tEnd' ? 'tDone' : (ph === 'tDraft' && !(ui.tour && ui.tRev)) || ph === 'tBracket' ? 'menu' : null, bb = $('backBtn');      // one Back (or Menu), always top left
+    bb.classList.toggle('show', !!bk); $('app').classList.toggle('hasBack', !!bk); if (bk) { bb.dataset.a = bk; const lb = ['tEnd', 'tDraft', 'tBracket'].includes(ph) ? 'Menu' : 'Back'; setHTML(bb, I('back') + T(lb)); bb.setAttribute('aria-label', lb); } }
   $('devBtn').classList.toggle('show', !!ui.dev); $('devp').classList.toggle('show', !!(ui.dev && ui.devOpen)); if (ui.dev && ui.devOpen) setHTML($('devp'), devHTML());
   $('pop').classList.toggle('show', !!ui.card); if (ui.card) { $('pcard').classList.toggle('team', ui.card.team != null); setHTML($('pcard'), cardHTML(ui.card)); }
   { const tv = TPH.includes(ph) && !ui.settings; $('tour').classList.toggle('show', tv); if (tv) setHTML($('tour'), tourHTML()); }
@@ -4363,7 +4364,7 @@ function updateUI() {
     const ts = TSAVE.read(), tline = t => { const me = t.teams.findIndex(x => x.human); return `<div class="hd">${T(`${t.teams[me].full}, ${t.level}`)}</div><div class="hd">${T(t.stage === 'draft' ? `Drafting: pick ${t.pick + 1} of 32` : t.stage === 'done' ? 'Finished' : t.stage === 'legs' ? 'Turkey legs to hand out' : `${ROUNDN[t.round] || ''}${t.stage === 'game' && t.cur ? `: ${t.cur.game.score[0]} - ${t.cur.game.score[1]}` : ''}`, { c: PAL.dim })}</div>`; };
     const first = !SET.tutDone && !sv && !ts && !rj && !((SET.unlocked | 0) > 1); $('menu').classList.toggle('first', first);      // first launch: only the tutorial, until it has been finished once
     setHTML($('menu'), first ? btn('how', 'Play Tutorial', { cls: 'go' }) + `<div class="credit">${T('by JarHead Labs', { c: PAL.dim })}<a href="../privacy/">${T('Privacy', { c: PAL.dim })}</a></div>` : (rj ? card(`Online game ${rj.code}`, line(rj, '') + row(btn('rejoin', 'Rejoin', { cls: 'go' }) + btn('rejoinX', 'Forget'))) : '')
-      + (sv ? card(sv.mode === 'cpu' ? 'Quick Game in progress' : 'Game in progress', line(sv.game, sv.mode === 'cpu' ? `vs computer, ${sv.game.cpu.level}` : 'same phone') + row(btn('saveGo', 'Continue', { cls: 'go' }) + btn('saveNew', 'Discard'))) : '')
+      + (sv ? card(sv.mode === 'cpu' ? 'Quick Game in progress' : 'Game in progress', line(sv.game, sv.mode === 'cpu' ? `vs computer, ${sv.game.cpu.level}` : 'same phone') + row(btn('saveGo', 'Continue', { cls: 'go' }) + btn('saveNew', ui.svArm ? 'Sure? Tap again' : 'Discard', { cls: ui.svArm ? 'warn' : '' }))) : '')
       + (ts ? card('Turkey Bowl in progress', tline(ts) + row(btn('tCont', 'Continue', { cls: 'go' }) + btn('tAbandon', ui.tAbArm ? 'Sure? Tap again' : 'Abandon', { cls: ui.tAbArm ? 'warn' : '' }))) : '')
       + (sv && ts ? '' : row((sv ? '' : btn('levels', 'Quick play', { cls: 'go' })) + (ts ? '' : btn('tour', 'Turkey Bowl', { cls: 'go' }))))
       + btn('friend', 'Play a friend') + row(btn('how', 'How to play') + gear('', 'ic'))
