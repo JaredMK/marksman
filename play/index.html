@@ -3560,7 +3560,7 @@ const actions = {
   // accounts, friends, play by turns
   turns() { onGo(); },
   acct() { ui.settings = false; onGo('profile'); },
-  onView(v) { const o = ui.on; o.view = v; o.msg = o.err = ''; if (v === 'profile') { o.oname = ON.me.username; o.col = ON.me.colors; } if (v === 'friends' || v === 'challenge') onRun(onFriends); if (v === 'games') onRun(onGames); },
+  onView(v) { const o = ui.on; o.view = v; o.msg = o.err = ''; if (v === 'profile') { o.oname = ON.me.username; o.col = ON.me.colors; o.stats = null; onRun(onStats); } if (v === 'friends' || v === 'challenge') onRun(onFriends); if (v === 'games') onRun(onGames); },
   onBack() { ui.on = null; actions.friend(); },      // back to Play human
   onChal() { const n = ($('ochal').value || '').trim(); if (!n) return; onRun(async () => { await ON.rpc('challenge_name', { p_username: n }); ui.on.view = 'games'; ui.on.msg = `Asked ${n} for a game.`; await onGames(); }); },
   onApple() { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.appleSignIn; if (h) h.postMessage({}); else ON.apple(); },      // the iOS app signs in natively (see turkeyBowlAppleToken)
@@ -3805,15 +3805,20 @@ function onGo(want) {                  // Play by turns: sign in, pick a name, t
 async function onIn() {                // signed in: the profile; then a friend's invite link, if one brought them here; then Your games
   const o = ui.on, me = ON.me || await ON.profile();
   if (!me) { o.view = 'name'; if (o.col == null) o.col = Math.floor(Math.random() * SQUADS.length); return; }
-  ON.apns(); const f = ON.pend(); ON.pend(null);
+  ON.apns(); linkDevice(); const f = ON.pend(); ON.pend(null);
   if (f && f.toLowerCase() !== me.username.toLowerCase()) { o.view = 'friends'; try { const r = await ON.rpc('friend_request', { p_username: f }); o.msg = r === 'accepted' ? `You and ${f} are friends.` : `Asked ${f} to be friends.`; } catch (e) { o.err = e.message; } return onFriends(); }
-  if (o.want === 'profile') { o.want = null; o.view = 'profile'; o.oname = me.username; o.col = me.colors; return; }
+  if (o.want === 'profile') { o.want = null; o.view = 'profile'; o.oname = me.username; o.col = me.colors; return onStats(); }
   if (o.want === 'challenge') { o.want = null; o.view = 'challenge'; return onFriends(); }
   if (o.want === 'random') { o.want = null; o.view = 'games'; return qJoin(); }
   o.view = 'games'; await onGames();
 }
 async function onGames() { const L = await ON.rpc('my_games'); ui.onNote = L.games.filter(g => gState(g).mine).length; if (ui.on) ui.on.list = L; }
 async function qJoin() { ui.on.msg = (await ON.rpc('queue_join')).game ? 'Found you an opponent!' : "Searching. You'll get the first player who looks next (we stop after 48 hours)."; await onGames(); }
+function linkDevice() {                // this device's games, before and after signing in, count for the account (once per device and account)
+  const k = 'turkeybowl.linked'; let v = null; try { v = localStorage.getItem(k); } catch (e) {}
+  if (v === ON.id) return; ON.rpc('link_device', { p_player_id: TRACK.pid }).then(() => { try { localStorage.setItem(k, ON.id); } catch (e) {} }, () => {});
+}
+async function onStats() { const S = await ON.rpc('my_stats'); if (ui.on) ui.on.stats = S; }
 async function onFriends() { const F = await ON.rpc('my_friends'); if (ui.on) ui.on.fr = F; }
 function gState(g) {                   // one row of Your games: what it says, and whether it is waiting on this player
   const fresh = g.turn > 1 && g.turn - 1 > ON.seen(g.id), w = g.winner;
@@ -3830,7 +3835,8 @@ function onHTML(big, par, card) {
   const say = (o.busy ? par(o.busy, PAL.dim) : '') + (o.err ? par(o.err, '#ff9a8a') : o.msg ? par(o.msg, PAL.glow) : ''), back = btn('onBack', 'Back');
   if (v === 'signin') return big('Play human') + par('Each player has 24 hours to make their play.', PAL.dim) + say + btn('onApple', 'Sign in with Apple', { cls: 'go' }) + back;      // Apple only: no email sign-in, so no mail service is needed
   if (v === 'name' || (v === 'profile' && me)) { const pf = v === 'profile';
-    return big(pf ? me.username : 'Pick a name') + par(pf ? `Rating ${me.rating}. ${me.wins} won of ${me.games} rated games.` : 'Friends find you by it. 3 to 14 letters and numbers.', PAL.dim) + say + inp('oname', 'Name', 'maxlength="14"')
+    return big(pf ? me.username : 'Pick a name') + par(pf ? `Rating ${me.rating}. ${me.wins} won of ${me.games} rated games.` : 'Friends find you by it. 3 to 14 letters and numbers.', PAL.dim)
+      + (pf && o.stats ? par([`Quick play: ${o.stats.quick.won} won of ${o.stats.quick.played}`, `Turkey Bowls won: ${o.stats.bowls}`, `Pass & play games: ${o.stats.pass}`, o.stats.live.played ? `Live games: ${o.stats.live.won} won of ${o.stats.live.played}` : ''].filter(Boolean).join('. ') + '.', PAL.dim) : '') + say + inp('oname', 'Name', 'maxlength="14"')
       + par('Team colours', PAL.dim) + `<div class="sws">${SQUADS.map((S, i) => `<button data-a="onCol" data-v="${i}" class="${i === (o.col | 0) ? 'on' : ''}" style="background:linear-gradient(${S.beanie} 0 40%,${S.color} 40%)" aria-label="${S.name}"></button>`).join('')}</div>`
       + btn('onName', 'Save', { cls: 'go' }) + (pf ? btn('onView', 'Back', { v: 'games' }) : '') + btn('onOut', 'Sign out') + (pf ? btn('onDel', o.arm === 'onDel|undefined' ? 'Sure? Everything goes' : 'Delete account', { cls: o.arm === 'onDel|undefined' ? 'warn' : '' }) : ''); }
   if (v === 'games' && me) { const L = o.list, G = L ? L.games : [];
