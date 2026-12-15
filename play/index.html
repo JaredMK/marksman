@@ -1806,7 +1806,7 @@ const PAL = { fd: '#f8e020', ez: '#557f2e', ez2: '#4b7428', k: '#2a1810', w: '#f
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
 const LEVELS = ['easy', 'medium', 'hard'];
-const SET_DEF = { slowmo: false, sound: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
+const SET_DEF = { slowmo: false, sound: true, music: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {}
   if (!(o.ver >= 2)) { delete o.autoNext; o.ver = 2; }      // settings v2: "Next button" became the default, once, for everyone
   if (!(o.ver >= 3)) { delete o.win; o.ver = 3; }           // v3: the win condition is only a player's choice if they made one
@@ -2200,50 +2200,97 @@ function house(c, x, y, wd) {          // back of the house, seen from the yard:
   R(c, x, y + 44, wd, 9, PAL.wood); for (let i = x; i < x + wd; i += 9) R(c, i, y + 44, 1, 9, PAL.wood2); R(c, x, y + 53, wd, 1, PAL.k);
 }
 
-/* ---------- sound (tiny WebAudio synth) ---------- */
+/* ---------- sound and music ----------
+   Effects are made here with Web Audio; the music is mp3 files. Each has its own bus and its own switch in Settings, and the music drops under the big moments.
+   Nothing sounds until the first tap (a browser rule, iOS above all): that tap starts the engine. */
 const SFX = (() => {
-  let ac = null;
-  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (A) ac = new A(); } if (ac && ac.state !== 'running' && ac.state !== 'closed') ac.resume(); return ac; };   // iOS can also leave it 'interrupted' after a call or a trip to the background
-  // iOS only lets audio start inside a tap: on every tap until it is running (again), resume and play a silent sample
-  const unlock = () => { if (ac && ac.state === 'running') return; const a = ctx(); if (!a) return; try { const s = a.createBufferSource(); s.buffer = a.createBuffer(1, 1, 22050); s.connect(a.destination); s.start(0); } catch (e) {} };
-  ['touchend', 'click', 'keydown'].forEach(t => addEventListener(t, unlock, true));
+  let ac = null, fx = null, mus = null, nbuf = null, el = null, timer = null;
+  function ctx() {
+    if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A();
+      const out = ac.createDynamicsCompressor(); out.connect(ac.destination); fx = ac.createGain(); fx.connect(out); mus = ac.createGain(); mus.gain.value = 0; mus.connect(out);
+      nbuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const ch = nbuf.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1; }
+    if (ac.state !== 'running' && ac.state !== 'closed') ac.resume(); return ac;      // iOS can also leave it 'interrupted' after a call or a trip to the background
+  }
+  const hiss = (t, d, dest) => { const s = ac.createBufferSource(); s.buffer = nbuf; s.loop = true; s.connect(dest); s.start(t, Math.random()); s.stop(t + d + 0.03); };
   function tone(f, d, { type = 'square', vol = 0.1, to = 0, delay = 0 } = {}) {
     const a = ctx(); if (!a || !SET.sound) return;
     const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
-    o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + d + 0.02);
+    o.connect(g); g.connect(fx); o.start(t); o.stop(t + d + 0.02);
   }
-  function noise(d, { vol = 0.2, freq = 800, to = 0, q = 1, delay = 0 } = {}) {
+  function noise(d, { vol = 0.2, freq = 800, to = 0, q = 1, delay = 0, swell = 0 } = {}) {      // swell: seconds to rise to full, for a crowd
     const a = ctx(); if (!a || !SET.sound) return;
-    const t = a.currentTime + delay, n = Math.floor(a.sampleRate * d), buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
-    const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-    src.buffer = buf; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + d);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
-    src.connect(f); f.connect(g); g.connect(a.destination); src.start(t);
+    const t = a.currentTime + delay, f = a.createBiquadFilter(), g = a.createGain();
+    f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(freq, t); if (to) f.frequency.exponentialRampToValueAtTime(to, t + d);
+    g.gain.setValueAtTime(swell ? 0.001 : vol, t); if (swell) g.gain.exponentialRampToValueAtTime(vol, t + swell); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    f.connect(g); g.connect(fx); hiss(t, d, f);
   }
   const S = {
     tap: () => tone(660, 0.04, { vol: 0.04 }),
     dad: () => { tone(330, 0.05, { vol: 0.05 }); tone(440, 0.05, { vol: 0.05, delay: 0.06 }); tone(392, 0.08, { vol: 0.05, delay: 0.13 }); },
     lock: () => { tone(523, 0.07, { vol: 0.07 }); tone(784, 0.1, { vol: 0.07, delay: 0.07 }); },
     snap: () => { tone(180, 0.08, { vol: 0.09 }); tone(240, 0.1, { vol: 0.09, delay: 0.12 }); },
+    step: () => noise(0.04, { freq: 380 + Math.random() * 200, q: 0.9, vol: 0.17 }),      // feet on grass
     throw: () => noise(0.25, { freq: 500, to: 2400, q: 2, vol: 0.18 }),
     handoff: () => noise(0.08, { freq: 900, q: 1, vol: 0.12 }),
     catch: () => { noise(0.06, { freq: 1800, vol: 0.25 }); tone(880, 0.1, { vol: 0.07 }); },
+    drop: () => { noise(0.06, { freq: 2400, vol: 0.22 }); noise(0.08, { freq: 420, q: 0.8, vol: 0.2, delay: 0.05 }); tone(196, 0.14, { type: 'triangle', vol: 0.07, to: 130, delay: 0.05 }); },      // batted away, then the ball on the grass
     block: () => noise(0.09, { freq: 260, q: 0.8, vol: 0.22 }),
     tip: () => noise(0.05, { freq: 2600, vol: 0.25 }),
     tackle: () => { noise(0.18, { freq: 140, q: 0.7, vol: 0.4 }); tone(90, 0.16, { type: 'sine', vol: 0.25, to: 50 }); },
     sack: () => { noise(0.22, { freq: 120, q: 0.7, vol: 0.45 }); tone(220, 0.3, { vol: 0.07, to: 80, delay: 0.05 }); },
     incomplete: () => { tone(330, 0.12, { vol: 0.07 }); tone(247, 0.2, { vol: 0.07, delay: 0.12 }); },
     int: () => { tone(440, 0.12, { vol: 0.07 }); tone(311, 0.12, { vol: 0.07, delay: 0.12 }); tone(220, 0.3, { vol: 0.07, delay: 0.24 }); },
-    td: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.16, { vol: 0.09, delay: i * 0.11 })); noise(1.1, { freq: 1200, q: 0.4, vol: 0.1, delay: 0.1 }); },
+    td: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.16, { vol: 0.09, delay: i * 0.11 })),
+    cheer: () => { noise(1.5, { freq: 900, to: 1800, q: 0.5, vol: 0.16, swell: 0.25 }); [0, 0.1, 0.22, 0.37, 0.5].forEach((d, i) => tone(420 + i * 60, 0.32, { type: 'triangle', vol: 0.045, to: 680 + i * 80, delay: d })); },      // the family on the porch
+    groan: () => { noise(1.2, { freq: 650, to: 260, q: 0.6, vol: 0.12, swell: 0.2 }); [0, 0.07, 0.16].forEach((d, i) => tone(300 - i * 32, 0.8, { type: 'triangle', vol: 0.05, to: 165 - i * 12, delay: d })); },
+    grandma: () => { tone(784, 0.2, { type: 'triangle', vol: 0.09, to: 1047 }); tone(880, 0.42, { type: 'triangle', vol: 0.09, to: 659, delay: 0.24 }); },      // "yoo-hoo!"
+    wish: () => { noise(0.025, { freq: 4200, q: 0.6, vol: 0.34 }); noise(0.09, { freq: 1500, q: 1.2, vol: 0.28, delay: 0.012 }); tone(170, 0.07, { type: 'sine', vol: 0.2, to: 70 }); },      // the wishbone gives
     whistle: () => { tone(2100, 0.28, { vol: 0.04 }); tone(2180, 0.28, { vol: 0.04 }); },
     tick: () => tone(1800, 0.015, { type: 'triangle', vol: 0.025 }),
     bell: () => { [0, 0.28, 0.56].forEach(d => tone(1320, 0.25, { type: 'triangle', vol: 0.08, delay: d })); },
   };
-  return { play(n) { try { S[n] && S[n](); if (SET.sound && window.TB_BUZZ) window.TB_BUZZ(n); } catch (e) {} } };   // TB_BUZZ: the iOS app's haptics (app/src/app.js)
+  const DUCK = { td: 1.6, cheer: 1.8, groan: 1.5, int: 1.2, sack: 0.7, whistle: 0.7, bell: 1.4, grandma: 1.1, wish: 1.2, dad: 0.5 };      // seconds the music steps back for each
+
+  /* ---- music: Kevin MacLeod tracks (incompetech.com, CC BY 4.0; credited in Settings), one <audio> looping through the music bus ----
+     The iOS app can point TB_MUSIC_BASE at its own copy of the folder. */
+    const TRACKS = { title: 'funkorama.mp3', plan: 'funk-game-loop.mp3', tense: 'rocket-power.mp3', draft: 'hustle.mp3', trophy: 'i-got-a-stick.mp3' };
+  const VOL = 0.5, at = {};      // at: where each track was left, so the game tune picks up where it was after a goal-line stand
+  let name = '', playing = '', lvl = 1, duckT = 0, swapAt = 0, direct = false;
+  function tick() {      // ten times a second: fade to the right level, and change tracks behind a short fade
+    if (!ac || !el) return; const now = ac.currentTime, ms = performance.now();
+    const want = SET.music && TRACKS[name] ? name : '';
+    if (want !== playing) {
+      if (!swapAt) { swapAt = ms + (playing && !el.paused ? 350 : 0); mus.gain.setTargetAtTime(0, now, 0.08); if (direct) el.volume = 0; }
+      if (ms < swapAt) return;
+      swapAt = 0; if (playing) at[playing] = el.currentTime; playing = want;
+      if (!want) { el.pause(); return; }
+      el.src = (window.TB_MUSIC_BASE || '../play/music/') + TRACKS[want]; el.loop = true;
+      const t0 = at[want] || 0; if (t0) el.addEventListener('loadedmetadata', () => { try { el.currentTime = t0 % (el.duration || 1e9); } catch (e) {} }, { once: true });
+      el.play().catch(() => {});      // refused before the first tap on iOS: the next tap tries again
+    }
+    const g = want ? VOL * lvl * (now < duckT ? 0.35 : 1) : 0;
+    if (direct) el.volume = Math.min(1, g); else mus.gain.setTargetAtTime(g, now, 0.07);
+  }
+  function unlock() {      // every tap: wake the engine if iOS put it to sleep, and start music it refused before
+    const a = ctx(); if (!a) return;
+    if (!el) { el = new Audio(); el.preload = 'auto'; el.setAttribute('playsinline', '');
+      try { a.createMediaElementSource(el).connect(mus); } catch (e) { direct = true; } }
+    if (!timer) timer = setInterval(tick, 100);
+    if (playing && el.paused && SET.music && !document.hidden) el.play().catch(() => {});
+    if (a.state === 'running') return; try { const s = a.createBufferSource(); s.buffer = a.createBuffer(1, 1, 22050); s.connect(a.destination); s.start(0); } catch (e) {}      // the silent blip is what iOS wants
+  }
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach(k => addEventListener(k, unlock, true));
+  addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { ac.suspend(); if (el) el.pause(); } else { ac.resume(); if (el && playing && SET.music) el.play().catch(() => {}); } });
+  return {
+    play(n) { try { if (!S[n]) return; S[n](); if (ac && SET.sound && DUCK[n]) duckT = Math.max(duckT, ac.currentTime + DUCK[n]); if (SET.sound && window.TB_BUZZ) window.TB_BUZZ(n); } catch (e) {} },      // TB_BUZZ: the iOS app's haptics (app/src/app.js)
+    music(n, level = 1) { name = n; lvl = level; },      // which track should be playing, and how loud; asked every frame
+    get state() { return { name, playing, on: !!el && !el.paused, running: !!ac && ac.state === 'running', level: mus ? mus.gain.value : 0, src: el ? el.src : '' }; },      // for tests
+  };
 })();
+
+BB.sfx = SFX; BB.set = SET;      // for tests
 
 /* ---------- remote play: a thin transport (PeerJS, or BroadcastChannel for local two-tab tests) ---------- */
 const NET = (() => {
@@ -2534,7 +2581,7 @@ const GRANDMA = {
 const pickLine = (k, team) => { const a = GRANDMA[k]; return a[Math.floor(Math.random() * a.length)].replace('{T}', team || ''); };
 function grandma(keys, team) {       // show these lines now, one after another
   const lines = keys.filter(k => k !== 'dinner' && GRANDMA[k]).map(k => pickLine(k, team)); if (!lines.length) return;
-  ui.say = { lines, i: 0, until: performance.now() + CONFIG.ui.sayMs }; clearTimeout(ui.sayT);
+  ui.say = { lines, i: 0, until: performance.now() + CONFIG.ui.sayMs }; clearTimeout(ui.sayT); SFX.play('grandma');
   const next = () => { if (!ui.say) return; if (++ui.say.i >= ui.say.lines.length) ui.say = null; else { ui.say.until = performance.now() + CONFIG.ui.sayMs; ui.sayT = setTimeout(next, CONFIG.ui.sayMs); } updateUI(); };
   ui.sayT = setTimeout(next, CONFIG.ui.sayMs);
 }
@@ -3009,7 +3056,7 @@ function wishDone() { const W = ui.wish; if (!W) return false; ui.wish = null; i
 function wishTap() { const W = ui.wish; if (!W) return false; if (!wishPull() && SET.seenWish && W.snap) wishDone(); return true; }      // a tap pulls; once you have seen one through, a tap after the snap moves on
 function wishTick(now) {
   const W = ui.wish; if (!W.pull) { if (now - W.t0 >= WISH.in + WISH.auto) wishPull(true); return; }
-  if (!W.snap && now - W.pull >= WISH.tug) { W.snap = true; SFX.play('tip'); setTimeout(() => SFX.play('catch'), 160); updateUI(); }
+  if (!W.snap && now - W.pull >= WISH.tug) { W.snap = true; SFX.play('wish'); setTimeout(() => SFX.play('cheer'), 260); updateUI(); }
   if (now - W.pull >= WISH.tug + WISH.show) wishDone();
 }
 function drawWish(now) {
@@ -3217,11 +3264,23 @@ function unlockCheck() {
   const i = LEVELS.indexOf(game.cpu.level); if (i < 0 || i + 1 >= LEVELS.length || (SET.unlocked || 1) > i + 1) return;
   SET.unlocked = i + 2; saveSet(); ui.unlockedNow = LEVELS[i + 1];
 }
+// the family on the porch: a cheer or a groan for a touchdown or an interception. Against the computer or online they are on your side; passing one phone they cheer every score
+function crowdCall(ty, myBall) { if (ty !== 'td' && ty !== 'int') return; const good = game.mode === 'pvp' ? ty === 'td' : (ty === 'td') === myBall; setTimeout(() => SFX.play(good ? 'cheer' : 'groan'), ty === 'td' ? 450 : 250); }
+// the tune for this moment, and how loud: menus the title theme, the tournament's rooms the draft tune, a game its planning loop (the championship theme in the Turkey Bowl final,
+// the tense one after the two-minute warning) turned down while a play runs, and a jingle when it ends
+function tuneNow() {      // [track, level]: menus, the Turkey Bowl draft, the game, goal to go or the two-minute warning, and the trophy
+  const ph = ui.phase, w = game.winner;
+  if (ph === 'over') return w != null && (game.mode === 'pvp' || w === (isNet() ? mine() : 0)) ? ['trophy', 1] : ['title', 0.6];
+  if (ph === 'tEnd') return ui.tour && TOUR.finish(ui.tour, TOUR.human(ui.tour)) === 1 ? ['trophy', 1] : ['draft', 1];
+  if (TPH.includes(ph)) return ['draft', 1];
+  if (['title', 'mantel', 'levels', 'how', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph) || !game.teams) return ['title', 1];
+  return [game.warn2 || lineToGain(game.los) >= CONFIG.field.length ? 'tense' : 'plan', ph === 'play' ? 0.45 : ph === 'wish' || ph === 'g2' ? 0.6 : 1];
+}
 function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); dadCall(ui.run, pre); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   game.deal = (Math.random() * 2 ** 31) | 0;      // the next down's formation choices, dealt now so a reload shows the same three
@@ -3401,6 +3460,7 @@ const actions = {
   autoNext() { SET.autoNext = !SET.autoNext; saveSet(); },
   nextPlayer() { nextPlayer(); },
   sound() { SET.sound = !SET.sound; saveSet(); },
+  music() { SET.music = !SET.music; saveSet(); },
   quick(v) { if (LEVELS.indexOf(v) >= (SET.unlocked || 1)) return; ui.level = SET.level = v; saveSet(); },      // picks the level; a locked one does nothing
   quickGo() { if (LEVELS.indexOf(ui.level) >= (SET.unlocked || 1)) ui.level = 'easy'; startMatch('cpu'); },      // Play
   tutGo() { startTut(); },
@@ -4335,7 +4395,7 @@ function updateUI() {
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
   if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
     setHTML(cvr, st ? big(st.name) + par(`${f} ${sd === 'off' ? 'offense' : 'defense'}`, PAL.dim) + btn('pbRename', 'Rename') + btn('pbStar', st.star ? 'Unstar' : 'Star (keeps it first)') + btn('pbDel', ui.pbArm === ui.pbMenu ? 'Sure? Tap to delete' : 'Delete', { cls: ui.pbArm === ui.pbMenu ? 'warn' : '' }) + btn('pbX', 'Done', { cls: 'go' }) : btn('pbX', 'Done', { cls: 'go' })); }
-  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('sound', `${window.TB_PLATFORM === 'ios' ? 'Sound/haptics' : 'Sound'}: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + par(`Player ID ${TRACK.pid}`, PAL.dim));
+  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('music', `Music: ${SET.music ? 'on' : 'off'}`, { on: SET.music }) + btn('sound', `${window.TB_PLATFORM === 'ios' ? 'Sound/haptics' : 'Sound'}: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + par(`Player ID ${TRACK.pid}`, PAL.dim) + par('Music by Kevin MacLeod (incompetech.com), CC BY 4.0', PAL.dim));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
   else if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
   else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));
@@ -4912,7 +4972,7 @@ function draw(now) {
 }
 
 /* ---------- playback: interpolated, slow-mo around the big moments ---------- */
-const SND = { throw: 'throw', catch: 'catch', handoff: 'handoff', engage: 'block', tip: 'tip', brokenTackle: 'block', tackle: 'tackle', sack: 'sack', td: 'td', int: 'int', breakup: 'tip' };
+const SND = { throw: 'throw', catch: 'catch', handoff: 'handoff', engage: 'block', tip: 'tip', brokenTackle: 'block', tackle: 'tackle', sack: 'sack', td: 'td', int: 'int', breakup: 'drop' };
 function timeScale(run, t) {
   const F = CONFIG.fx; if (!SET.slowmo) return 1;
   for (const e of run.events) if ((e.type === 'catch' || e.type === 'int' || e.type === 'tip' || e.type === 'breakup') && t > e.t - F.slowPre && t < e.t + F.slowPost) return F.slowmo;
@@ -4925,6 +4985,7 @@ function tickPlayback(dtR) {
     const t0 = pb.t; let t1 = t0 + dtR * timeScale(run, t0);
     if (!pb.didHold && ui.an && t0 < ui.an.t && t1 >= ui.an.t) { t1 = ui.an.t; pb.hold = CONFIG.fx.decisiveHold; pb.didHold = true; }
     for (const e of run.events) if (e.t > t0 && e.t <= t1 && SND[e.type]) SFX.play(SND[e.type]);
+    if (Math.floor(t1 / 0.19) > Math.floor(t0 / 0.19)) SFX.play('step');      // feet, all the way through
     if (t1 >= run.dur) { t1 = run.dur; pb.o = 0; const ty = run.result.type; if (ty === 'incomplete') SFX.play('incomplete'); else if (ty !== 'td' && ty !== 'int') SFX.play('whistle'); }
     pb.t = t1;
   } else if ((pb.o += dtR) >= ui.outro.dur + CONFIG.fx.endPause) {    // reactions and celebrations play out, then the result comes up
@@ -4970,7 +5031,7 @@ function loop(now) {
   devTick(now);
   if (ui.phase === 'g2' && ui.g2 && now - ui.g2.t0 >= CONFIG.ui.g2Ms) g2Done();
   if (ui.phase === 'wish' && ui.wish) wishTick(now);
-  camStep(dtR);
+  camStep(dtR); SFX.music(...(ui.devTune || tuneNow()));
   if (ph === 'title') drawTitle(now); else if (ph === 'mantel') drawRoom(now); else draw(now);
   if (ui.phase === 'wait') setHTML($('cap'), capHTML());
   placeWarn();
