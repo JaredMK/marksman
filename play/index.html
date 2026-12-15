@@ -2208,14 +2208,17 @@ function house(c, x, y, wd) {          // back of the house, seen from the yard:
   R(c, x, y + 44, wd, 9, PAL.wood); for (let i = x; i < x + wd; i += 9) R(c, i, y + 44, 1, 9, PAL.wood2); R(c, x, y + 53, wd, 1, PAL.k);
 }
 
-/* ---------- sound and music ----------
-   Effects are made here with Web Audio; the music is mp3 files. Each has its own bus and its own switch in Settings, and the music drops under the big moments.
-   Nothing sounds until the first tap (a browser rule, iOS above all): that tap starts the engine. */
+/* ---------- sound and music: all of it made here with Web Audio, no files ----------
+   Effects play on one bus and music on another, so each has its own switch in Settings and the music can drop under the big moments.
+   A tune is a few voices, each a string of eighth-note steps: a note (c4, f#3, bb2), '-' holds it, '.' rests; drums are k (kick) s (snare) h (hat).
+   Bars ('|') are only there for reading. Nothing sounds until the first tap (a browser rule, iOS above all): that tap starts the engine. */
 const SFX = (() => {
-  let ac = null, fx = null, mus = null, nbuf = null, el = null, timer = null;
+  let ac = null, fx = null, mus = null, musIn = null, nbuf = null, timer = null;
   function ctx() {
     if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A();
       const out = ac.createDynamicsCompressor(); out.connect(ac.destination); fx = ac.createGain(); fx.connect(out); mus = ac.createGain(); mus.gain.value = 0; mus.connect(out);
+      const soft = ac.createBiquadFilter(), d = ac.createDelay(0.5), fb = ac.createGain();      // the music: rounded off, with a short echo, like a 16-bit cartridge
+      soft.type = 'lowpass'; soft.frequency.value = 4200; d.delayTime.value = 0.21; fb.gain.value = 0.2; musIn = soft; soft.connect(mus); soft.connect(d); d.connect(fb); fb.connect(d); fb.connect(mus);
       nbuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const ch = nbuf.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1; }
     if (ac.state !== 'running' && ac.state !== 'closed') ac.resume(); return ac;      // iOS can also leave it 'interrupted' after a call or a trip to the background
   }
@@ -2261,40 +2264,66 @@ const SFX = (() => {
   };
   const DUCK = { td: 1.6, cheer: 1.8, groan: 1.5, int: 1.2, sack: 0.7, whistle: 0.7, bell: 1.4, grandma: 1.1, wish: 1.2, dad: 0.5 };      // seconds the music steps back for each
 
-  /* ---- music: Kevin MacLeod tracks (incompetech.com, CC BY 4.0; credited in Settings), one <audio> looping through the music bus ----
-     The iOS app can point TB_MUSIC_BASE at its own copy of the folder. */
-    const TRACKS = { title: 'funkorama.mp3', plan: 'funk-game-loop.mp3', tense: 'rocket-power.mp3', draft: 'hustle.mp3', trophy: 'i-got-a-stick.mp3' };
-  const VOL = 0.5, at = {};      // at: where each track was left, so the game tune picks up where it was after a goal-line stand
-  let name = '', playing = '', lvl = 1, duckT = 0, swapAt = 0, direct = false;
-  function tick() {      // ten times a second: fade to the right level, and change tracks behind a short fade
-    if (!ac || !el) return; const now = ac.currentTime, ms = performance.now();
-    const want = SET.music && TRACKS[name] ? name : '';
-    if (want !== playing) {
-      if (!swapAt) { swapAt = ms + (playing && !el.paused ? 350 : 0); mus.gain.setTargetAtTime(0, now, 0.08); if (direct) el.volume = 0; }
-      if (ms < swapAt) return;
-      swapAt = 0; if (playing) at[playing] = el.currentTime; playing = want;
-      if (!want) { el.pause(); return; }
-      el.src = (window.TB_MUSIC_BASE || '../play/music/') + TRACKS[want]; el.loop = true;
-      const t0 = at[want] || 0; if (t0) el.addEventListener('loadedmetadata', () => { try { el.currentTime = t0 % (el.duration || 1e9); } catch (e) {} }, { once: true });
-      el.play().catch(() => {});      // refused before the first tap on iOS: the next tap tries again
-    }
-    const g = want ? VOL * lvl * (now < duckT ? 0.35 : 1) : 0;
-    if (direct) el.volume = Math.min(1, g); else mus.gain.setTargetAtTime(g, now, 0.07);
+  /* ---- music ---- */
+  const PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }, VOICE = { lead: ['square', 0.05], soft: ['square', 0.026], brass: ['sawtooth', 0.034], pad: ['triangle', 0.062], bass: ['triangle', 0.13] };
+  function parse(s) { const out = []; let last = null;
+    for (const k of s.split(/[\s|]+/)) { if (!k) continue; if (k === '-' && last) { last[1]++; out.push(null); continue; }
+      const m = /^([a-g])([#b]?)(\d)$/.exec(k); last = m ? [PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12 * (+m[3] + 1), 1] : 'ksh'.includes(k) ? [k, 1] : null; out.push(last); }
+    return out; }
+  const tune = (bpm, v, o) => { const T = Object.assign({ bpm, v: v.map(([w, s, up]) => [w, typeof s === 'string' ? parse(s) : s, up || 0]) }, o); T.len = Math.max(...T.v.map(x => x[1].length)); return T; };
+  const x8 = (...n) => n.map(k => (k + ' ').repeat(8)).join('| ');
+  const TITLE = tune(138, [
+    ['lead', 'e5 . e5 . g5 e5 . c5 | . a4 c5 . f5 - e5 d5 | d5 . d5 . g5 d5 . b4 | . g4 c5 . e5 - - . | e5 . e5 . a5 e5 . c5 | . a4 c5 . f5 - g5 a5 | g5 . g5 . b5 a5 g5 d5 | c5 - - . g4 c5 . .'],
+    ['pad', '. e4 . e4 . e4 . e4 | . f4 . f4 . f4 . f4 | . d4 . d4 . d4 . d4 | . e4 . e4 . e4 . e4 | . e4 . e4 . e4 . e4 | . f4 . f4 . f4 . f4 | . d4 . d4 . d4 . d4 | . e4 . e4 . e4 . .'],
+    ['pad', '. g4 . g4 . g4 . g4 | . a4 . a4 . a4 . a4 | . g4 . g4 . g4 . g4 | . g4 . g4 . g4 . g4 | . a4 . a4 . a4 . a4 | . a4 . a4 . a4 . a4 | . g4 . g4 . g4 . g4 | . g4 . g4 . g4 . .'],
+    ['bass', 'c3 . g2 . c3 . g2 . | f2 . c3 . f2 . c3 . | g2 . d3 . g2 . d3 . | c3 . g2 . c3 . g2 . | a2 . e3 . a2 . e3 . | f2 . c3 . f2 . c3 . | g2 . d3 . g2 . d3 . | c3 . g2 . c3 . g2 b2'],
+    ['drum', 'k h s h k k s h | k h s h k k s h | k h s h k k s h | k h s h k s s s | k h s h k k s h | k h s h k k s h | k h s h k k s h | k h s h k s s s']]);
+  const PLAN = tune(92, [
+    ['pad', 'c4 e4 g4 b4 g4 e4 g4 e4 | b3 d4 g4 b4 g4 d4 g4 d4 | a3 c4 e4 g4 e4 c4 e4 c4 | g3 b3 d4 g4 d4 b3 d4 b3 | c4 e4 g4 b4 g4 e4 g4 e4 | b3 d4 g4 b4 g4 d4 g4 d4 | a3 c4 e4 g4 e4 c4 e4 c4 | d4 f#4 a4 d5 a4 f#4 a4 f#4'],
+    ['soft', '. . e5 - - - d5 - | b4 - - - - - . . | . . c5 - - - b4 - | g4 - - - - - . . | . . e5 - - - g5 - | d5 - - - b4 - - - | c5 - - - e5 - - - | d5 - - - - - . . | '
+           + '. . . . g5 - e5 - | d5 - - - - - . . | . . . . e5 - c5 - | b4 - - - - - . . | . . . . g5 - a5 - | g5 - - - d5 - - - | e5 - - - c5 - - - | a4 - - - - - . .'],
+    ['bass', 'c3 - - - - - - - | b2 - - - - - - - | a2 - - - - - - - | g2 - - - - - - - | c3 - - - - - - - | b2 - - - - - - - | a2 - - - - - - - | d3 - - - - - d3 -'],
+    ['drum', 'k . h . . . h .']], { dv: 0.5 });
+  const DRAFT = tune(108, [
+    ['lead', 'c5 . a4 c5 . a4 f4 . | d5 . a4 d5 . a4 f4 . | d5 . bb4 d5 . bb4 g4 . | e5 . c5 bb4 . g4 e4 . | f5 . . c5 a4 . c5 . | f5 . . d5 a4 . d5 . | g5 . . d5 bb4 . d5 . | g5 . e5 . c5 bb4 g4 .'],
+    ['pad', '. . a3 . . . a3 . | . . f3 . . . f3 . | . . f3 . . . f3 . | . . e3 . . . e3 .'], ['pad', '. . c4 . . . c4 . | . . c4 . . . c4 . | . . bb3 . . . bb3 . | . . bb3 . . . bb3 .'],
+    ['bass', 'f2 . a2 . c3 . a2 . | d3 . c3 . a2 . f2 . | g2 . bb2 . d3 . bb2 . | c3 . e3 . g3 . e3 .'],
+    ['drum', 'k . s . h . s .']], { swing: 0.3, dv: 0.6 });
+  const TUNES = { title: TITLE, plan: PLAN, draft: DRAFT,
+    two: tune(132, [PLAN.v[0], PLAN.v[1], ['bass', x8('c3', 'b2', 'a2', 'g2', 'c3', 'b2', 'a2', 'd3')], ['drum', 'k h h h s h h h']], { minor: 7, dv: 0.8 }),      // the planning tune in a minor key, quicker, over a pulse
+    final: tune(126, [TITLE.v[0], ['brass', TITLE.v[0][1], -12], TITLE.v[1], TITLE.v[2], TITLE.v[3], ['drum', 'k . s s k . s . | k . s s k . s . | k . s s k . s . | k s s s s s s s']], { up: 2 }),      // the title tune a step higher, with brass and a marching snare
+    win: tune(150, [['lead', 'g4 c5 e5 g5 - e5 g5 - | c6 - - - - - - - | . . . .'], ['brass', 'e4 g4 c5 e5 - c5 e5 - | g5 - - - - - - - | . . . .'], ['bass', 'c3 . c3 . g2 . g2 . | c3 - - - - - - - | . . . .'], ['drum', 's s s s k . s . | k . . . . . . . | . . . .']], { once: true }),
+    lose: tune(96, [['brass', 'bb4 - - a4 - - ab4 - | - g4 - - - - - - | . .'], ['bass', 'eb3 - - d3 - - db3 - | - c3 - - - - - - | . .']], { once: true }) };
+  let cur = null, name = '', pos = 0, nextT = 0, tg = null, lvl = 1, duckT = 0;
+  function note(t, m, len, [type, vol]) { const o = ac.createOscillator(), e = ac.createGain(); o.type = type; o.frequency.value = 440 * 2 ** ((m - 69) / 12);
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(vol, t + 0.012); e.gain.setTargetAtTime(vol * 0.55, t + 0.012, 0.12); e.gain.setTargetAtTime(0, t + Math.max(0.05, len - 0.04), 0.02);
+    o.connect(e); e.connect(tg); o.start(t); o.stop(t + len + 0.1); }
+  function drum(t, k, v) { const g = ac.createGain(); g.connect(tg);
+    if (k === 'k') { const o = ac.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.11); g.gain.setValueAtTime(0.32 * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13); o.connect(g); o.start(t); o.stop(t + 0.15); return; }
+    const f = ac.createBiquadFilter(), d = k === 's' ? 0.1 : 0.03; f.type = k === 's' ? 'bandpass' : 'highpass'; f.frequency.value = k === 's' ? 1900 : 7000; f.Q.value = 0.7;
+    g.gain.setValueAtTime((k === 's' ? 0.13 : 0.05) * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); f.connect(g); hiss(t, d, f); }
+  function tick() {      // a few times a second: set the music's level, and write the next quarter-second of notes
+    if (!ac || ac.state !== 'running') return; const now = ac.currentTime;
+    mus.gain.setTargetAtTime(SET.music ? 0.6 * lvl * (now < duckT ? 0.3 : 1) : 0, now, 0.07);
+    if (!cur || !SET.music) { nextT = 0; return; }
+    if (!tg) { tg = ac.createGain(); tg.connect(musIn); } if (nextT < now) nextT = now + 0.06;
+    const st = 30 / cur.bpm;
+    while (cur && nextT < now + 0.3) { const t = nextT + (pos % 2 ? (cur.swing || 0) * st : 0);
+      for (const [w, seq, up] of cur.v) { const n = seq[pos % seq.length]; if (!n) continue;
+        if (w === 'drum') drum(t, n[0], cur.dv || 1); else { let m = n[0] + up + (cur.up || 0); if (cur.minor != null && [4, 9, 11].includes((m - cur.minor) % 12)) m--; note(t, m, n[1] * st, VOICE[w]); } }
+      nextT += st; if (++pos >= cur.len) { pos = 0; if (cur.once) cur = null; } }
   }
-  function unlock() {      // every tap: wake the engine if iOS put it to sleep, and start music it refused before
-    const a = ctx(); if (!a) return;
-    if (!el) { el = new Audio(); el.preload = 'auto'; el.setAttribute('playsinline', '');
-      try { a.createMediaElementSource(el).connect(mus); } catch (e) { direct = true; } }
-    if (!timer) timer = setInterval(tick, 100);
-    if (playing && el.paused && SET.music && !document.hidden) el.play().catch(() => {});
-    if (a.state === 'running') return; try { const s = a.createBufferSource(); s.buffer = a.createBuffer(1, 1, 22050); s.connect(a.destination); s.start(0); } catch (e) {}      // the silent blip is what iOS wants
-  }
+  function unlock() {      // every tap until the engine runs (again): start the music clock, resume, and play the silent blip iOS wants
+    const a = ctx(); if (!a) return; if (!timer) timer = setInterval(tick, 80); if (a.state === 'running') return;
+    try { const s = a.createBufferSource(); s.buffer = a.createBuffer(1, 1, 22050); s.connect(a.destination); s.start(0); } catch (e) {} }
   ['pointerdown', 'touchend', 'click', 'keydown'].forEach(k => addEventListener(k, unlock, true));
-  addEventListener('visibilitychange', () => { if (!ac) return; if (document.hidden) { ac.suspend(); if (el) el.pause(); } else { ac.resume(); if (el && playing && SET.music) el.play().catch(() => {}); } });
+  addEventListener('visibilitychange', () => { if (ac) { if (document.hidden) ac.suspend(); else ac.resume(); } });
   return {
     play(n) { try { if (!S[n]) return; S[n](); if (ac && SET.sound && DUCK[n]) duckT = Math.max(duckT, ac.currentTime + DUCK[n]); if (SET.sound && window.TB_BUZZ) window.TB_BUZZ(n); } catch (e) {} },      // TB_BUZZ: the iOS app's haptics (app/src/app.js)
-    music(n, level = 1) { name = n; lvl = level; },      // which track should be playing, and how loud; asked every frame
-    get state() { return { name, playing, on: !!el && !el.paused, running: !!ac && ac.state === 'running', level: mus ? mus.gain.value : 0, src: el ? el.src : '' }; },      // for tests
+    music(n, level = 1) {      // which tune should be playing, and how loud; asked every frame, acts only on a change
+      lvl = level; if (n === name) return; name = n; cur = TUNES[n] || null; pos = 0; nextT = 0;
+      if (tg) { const old = tg; tg = null; old.gain.setTargetAtTime(0, ac.currentTime, 0.05); setTimeout(() => old.disconnect(), 700); } },
+    get state() { return { name, pos, on: !!cur, running: !!ac && ac.state === 'running', level: mus ? mus.gain.value : 0 }; },      // for tests
   };
 })();
 
@@ -3339,13 +3368,13 @@ function unlockCheck() {
 function crowdCall(ty, myBall) { if (ty !== 'td' && ty !== 'int') return; const good = game.mode === 'pvp' ? ty === 'td' : (ty === 'td') === myBall; setTimeout(() => SFX.play(good ? 'cheer' : 'groan'), ty === 'td' ? 450 : 250); }
 // the tune for this moment, and how loud: menus the title theme, the tournament's rooms the draft tune, a game its planning loop (the championship theme in the Turkey Bowl final,
 // the tense one after the two-minute warning) turned down while a play runs, and a jingle when it ends
-function tuneNow() {      // [track, level]: menus, the Turkey Bowl draft, the game, goal to go or the two-minute warning, and the trophy
+function tuneNow() {      // [tune, level]: menus, the Turkey Bowl draft, the game, goal to go or the two-minute warning, the final, and the end
   const ph = ui.phase, w = game.winner;
-  if (ph === 'over') return w != null && (game.mode === 'pvp' || w === (isNet() ? mine() : 0)) ? ['trophy', 1] : ['title', 0.6];
-  if (ph === 'tEnd') return ui.tour && TOUR.finish(ui.tour, TOUR.human(ui.tour)) === 1 ? ['trophy', 1] : ['draft', 1];
+  if (ph === 'over') return [w == null ? 'title' : game.mode === 'pvp' || w === (isNet() ? mine() : 0) ? 'win' : 'lose', 1];
+  if (ph === 'tEnd') return [ui.tour && TOUR.finish(ui.tour, TOUR.human(ui.tour)) === 1 ? 'final' : 'draft', 1];
   if (TPH.includes(ph)) return ['draft', 1];
   if (['title', 'mantel', 'levels', 'how', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph) || !game.teams) return ['title', 1];
-  return [game.warn2 || lineToGain(game.los) >= CONFIG.field.length ? 'tense' : 'plan', ph === 'play' ? 0.45 : ph === 'wish' || ph === 'g2' ? 0.6 : 1];
+  return [game.warn2 || lineToGain(game.los) >= CONFIG.field.length ? 'two' : game.final ? 'final' : 'plan', ph === 'play' ? 0.45 : ph === 'wish' || ph === 'g2' ? 0.6 : 1];
 }
 function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
@@ -4628,7 +4657,7 @@ function updateUI() {
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
   if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
     setHTML(cvr, st ? big(st.name) + par(`${f} ${sd === 'off' ? 'offense' : 'defense'}`, PAL.dim) + btn('pbRename', 'Rename') + btn('pbStar', st.star ? 'Unstar' : 'Star (keeps it first)') + btn('pbDel', ui.pbArm === ui.pbMenu ? 'Sure? Tap to delete' : 'Delete', { cls: ui.pbArm === ui.pbMenu ? 'warn' : '' }) + btn('pbX', 'Done', { cls: 'go' }) : btn('pbX', 'Done', { cls: 'go' })); }
-  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('music', `Music: ${SET.music ? 'on' : 'off'}`, { on: SET.music }) + btn('sound', `${window.TB_PLATFORM === 'ios' ? 'Sound/haptics' : 'Sound'}: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + (ON.id && ph === 'title' ? btn('acct', 'Account') : '') + par(`Player ID ${TRACK.pid}`, PAL.dim) + par('Music by Kevin MacLeod (incompetech.com), CC BY 4.0', PAL.dim));
+  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('music', `Music: ${SET.music ? 'on' : 'off'}`, { on: SET.music }) + btn('sound', `${window.TB_PLATFORM === 'ios' ? 'Sound/haptics' : 'Sound'}: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + (ON.id && ph === 'title' ? btn('acct', 'Account') : '') + par(`Player ID ${TRACK.pid}`, PAL.dim));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
   else if (ui.paused === 'turns') setHTML(cvr, big('Paused') + par(`Against ${ui.turn.opp.username}. Nothing is lost if you step away.`, PAL.dim) + btn('resume', 'Back to the game', { cls: 'go' }) + btn('turnList', 'Your games') + gear('Settings') + btn('turnQuit', ui.on && ui.on.arm === 'turnQuit|undefined' ? 'Sure? You lose this game' : 'Forfeit', { cls: ui.on && ui.on.arm === 'turnQuit|undefined' ? 'warn' : '' }));
   else if (ph === 'on') setHTML(cvr, onHTML(big, par, card));
