@@ -1,0 +1,4 @@
+/* The iOS app's additions to the game's own styles (app/scripts/build.js links this after them) */
+html, body { -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+/* the web view runs under the notch / Dynamic Island: keep the scorebug below it (the title art still fills the screen) */
+#app { padding-top: env(safe-area-inset-top); }
