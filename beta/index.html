@@ -3829,7 +3829,7 @@ function onHTML(big, par, card) {
   const o = ui.on, me = ON.me, v = o.view, hd = (s, c) => `<div class="hd">${T(s, { c: c || PAL.w })}</div>`, orow = h => row(h, 'orow');
   const inp = (id, hint, extra) => `<input class="oin" id="${id}" value="${esc($(id) ? $(id).value : o[id] || '')}" placeholder="${hint}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="${hint}" ${extra || ''}>`;
   const say = (o.busy ? par(o.busy, PAL.dim) : '') + (o.err ? par(o.err, '#ff9a8a') : o.msg ? par(o.msg, PAL.glow) : ''), back = btn('onBack', 'Back');
-  if (v === 'signin') return big('Play human') + par('Online games go a down at a time, 24 hours a turn, whenever you each have a minute. An account keeps your games.', PAL.dim) + say + btn('onApple', 'Sign in with Apple', { cls: 'go' }) + back;      // Apple only: no email sign-in, so no mail service is needed
+  if (v === 'signin') return big('Play human') + par('Each player has 24 hours to make their play.', PAL.dim) + say + btn('onApple', 'Sign in with Apple', { cls: 'go' }) + back;      // Apple only: no email sign-in, so no mail service is needed
   if (v === 'name' || (v === 'profile' && me)) { const pf = v === 'profile';
     return big(pf ? me.username : 'Pick a name') + par(pf ? `Rating ${me.rating}. ${me.wins} won of ${me.games} rated games.` : 'Friends find you by it. 3 to 14 letters and numbers.', PAL.dim) + say + inp('oname', 'Name', 'maxlength="14"')
       + par('Team colours', PAL.dim) + `<div class="sws">${SQUADS.map((S, i) => `<button data-a="onCol" data-v="${i}" class="${i === (o.col | 0) ? 'on' : ''}" style="background:linear-gradient(${S.beanie} 0 40%,${S.color} 40%)" aria-label="${S.name}"></button>`).join('')}</div>`
