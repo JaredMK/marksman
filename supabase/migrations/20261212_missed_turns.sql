@@ -102,3 +102,4 @@ revoke execute on function private.try_match, private.sweep, private.expire_kick
 revoke execute on function public.challenge, public.challenge_name from public, anon;
 grant execute on function public.challenge, public.challenge_name to authenticated;
 revoke execute on function public.srv_again, public.srv_expired, public.srv_resolve from public, anon, authenticated;
+grant execute on function public.srv_again, public.srv_expired, public.srv_resolve to service_role;
