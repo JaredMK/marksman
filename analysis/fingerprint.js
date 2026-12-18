@@ -1,7 +1,46 @@
-// Sim fingerprint. Must print `12800 plays 27f0a385a0e1364e8f3011813e7eadbd9c37af73` unless balance is changed on purpose.
-// Run from the repo root: node analysis/fingerprint.js
-const dir = process.argv[2] || __dirname + '/..', L = require(dir + '/analysis/lib.js'), { A, B } = L, crypto = require('crypto'), h = crypto.createHash('sha1'); let n = 0;
-for (const oF of B.OFF_FORMS) for (const dF of B.DEF_FORMS) { const of = L.offForm(oF.name), df = L.defForm(dF.name);
-  A.OFF_PLAYS.forEach((pl, oi) => { const op = A.offPlan(oi, of, df.pts, L.LOS, L.ON); if (!op) return;
-    A.DEF_PLAYS.forEach((dl, di) => { const r = L.run(op, A.defPlan(di, df, of.pts, L.LOS, L.DN), 1, L.LOS, false); h.update(JSON.stringify([r.result, r.events.map(e => [e.type, Math.round(e.t * 1000)]), r.frames.length])); n++; }); }); }
-console.log(n, 'plays', h.digest('hex'));
+// Hash the results, event times, and frame counts for the standard plan pairs.
+// Run: node analysis/fingerprint.js [--check] [checkout]
+'use strict';
+
+const { createHash } = require('node:crypto');
+const path = require('node:path');
+
+const args = process.argv.slice(2);
+const check = args[0] === '--check';
+const checkout = args[check ? 1 : 0];
+if (args.length > (check ? 2 : 1) || checkout?.startsWith('--')) {
+  console.error('Usage: node analysis/fingerprint.js [--check] [checkout]');
+  process.exit(1);
+}
+
+const root = checkout ? path.resolve(checkout) : path.resolve(__dirname, '..');
+const L = require(path.join(root, 'analysis', 'lib.js'));
+const { A, B } = L;
+const hash = createHash('sha1');
+let plays = 0;
+
+for (const offense of B.OFF_FORMS) {
+  for (const defense of B.DEF_FORMS) {
+    const off = L.offForm(offense.name);
+    const def = L.defForm(defense.name);
+    for (const [offIndex] of A.OFF_PLAYS.entries()) {
+      const offPlan = A.offPlan(offIndex, off, def.pts, L.LOS, L.ON);
+      if (!offPlan) continue;
+      for (const [defIndex] of A.DEF_PLAYS.entries()) {
+        const defPlan = A.defPlan(defIndex, def, off.pts, L.LOS, L.DN);
+        const run = L.run(offPlan, defPlan, 1, L.LOS, false);
+        const events = run.events.map(event => [event.type, Math.round(event.t * 1000)]);
+        hash.update(JSON.stringify([run.result, events, run.frames.length]));
+        plays++;
+      }
+    }
+  }
+}
+
+const result = `${plays} plays ${hash.digest('hex')}`;
+const expected = '12800 plays 27f0a385a0e1364e8f3011813e7eadbd9c37af73';
+console.log(result);
+if (check && result !== expected) {
+  console.error(`Expected ${expected}`);
+  process.exitCode = 1;
+}
