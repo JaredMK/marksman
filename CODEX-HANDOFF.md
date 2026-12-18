@@ -116,3 +116,10 @@ Append one entry per session or PR, newest last. Format:
 - Prod changes: none.
 - Checks: original fingerprint OK, clock fixture PASS in all three modes, mocked online game and project restrictions PASS.
 - Open: Run the online suite on an isolated Supabase project. GitHub rejected adding a new Actions workflow because the credential lacks workflow scope, so the checks run locally.
+
+### 2026-12-18: Review controls and notification handoffs
+- Asked: Implement the code review recommendations.
+- Done: Added a paused key moment, a result auto-advance setting, frame-coalesced drag previews, and web/native game notification handoffs. PR #15 (open).
+- Prod changes: none.
+- Checks: JavaScript and service-worker syntax OK. See the integrated checks on the gameplay PR for the browser suites.
+- Open: Verify alert permission, delivery, and tap-to-open on an iPhone.
