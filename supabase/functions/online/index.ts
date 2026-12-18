@@ -5,7 +5,7 @@ const API = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_
 const SITE = 'https://jaredmk.github.io/marksman/';
 // The sim is pinned to one commit of play/index.html, so a balance change on main reaches the server only when this is bumped.
 // To ship a balance change: merge it, then set the function secret SIM_REF to the new commit (or change the default here and redeploy).
-const SIM_REF = Deno.env.get('SIM_REF') || '4241f1942a140ab45209a23ba166a9080b9306a0';      // main at 2026-12-08, fingerprint 27f0a385
+const SIM_REF = Deno.env.get('SIM_REF') || '25d9a5d62b840f18e2e14adeb7f3de841f26fdf2';      // goal-line and drive rules, fingerprint fbb8f4c
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const json = (o: any, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -29,20 +29,20 @@ async function who(req: Request): Promise<string | null> {
 }
 
 /* ---------- the sim: the game's own code at the pinned commit, cut above its UI section (so there is one copy of the rules) ---------- */
-let BB: any = null, simAt = 0;
+let BB: any = null;
+let loading: Promise<void> | null = null;
+async function loadSim() {
+  const response = await fetch(`https://raw.githubusercontent.com/JaredMK/marksman/${SIM_REF}/play/index.html`);
+  if (!response.ok) throw new Error('Could not load the pinned sim');
+  const html = await response.text();
+  const src = html.slice(html.indexOf('<script>') + 8), cut = src.indexOf("(typeof window !== 'undefined' ? window : globalThis).BB = BB;");
+  if (cut < 0) throw new Error('sim not found in the page');
+  BB = new Function(src.slice(0, cut) + '\nreturn BB;')();
+}
 async function sim() {
-  if (BB && Date.now() - simAt < 600000) return BB;
-  try {
-    const html = await (await fetch(`https://raw.githubusercontent.com/JaredMK/marksman/${SIM_REF}/play/index.html`)).text();
-    const src = html.slice(html.indexOf('<script>') + 8), cut = src.indexOf("(typeof window !== 'undefined' ? window : globalThis).BB = BB;");
-    if (cut < 0) throw new Error('sim not found in the page');
-    const next = new Function(src.slice(0, cut) + '\nreturn BB;')();
-    const cfg = await row('game_config', 'profile=eq.live&select=settings'), s = (cfg && cfg.settings) || {};      // the two admin rules that change a drive
-    if (Number.isInteger(s.downs) && s.downs >= 3 && s.downs <= 5) next.CONFIG.rules.downs = s.downs;
-    if (Number.isInteger(s.startYard) && s.startYard >= 5 && s.startYard <= 30) next.CONFIG.field.startYard = s.startYard;
-    BB = next; simAt = Date.now();
-  } catch (e) { if (!BB) throw e; }      // the site is unreachable: keep playing on the copy already loaded
-  return BB;
+  if (BB) return;
+  if (!loading) loading = loadSim().finally(() => { loading = null; });
+  await loading;
 }
 const TEAM = ['pie', 'gravy'];      // side 0 plays the PIE roster, side 1 GRAVY
 
@@ -78,9 +78,23 @@ function clean(raw: any, form: any, names: string[], off: boolean) {
 const game = (id: string) => row('games', `id=eq.${id}&select=*`);
 async function deal(g: any) {       // this down's two formations, once
   if (!g || g.status !== 'active' || g.forms) return g;
-  const los = g.state.los ?? BB.CONFIG.field.startYard;
+  const los = g.state.los ?? g.rules.startYard ?? BB.CONFIG.field.startYard;
   await rpc('srv_deal', { p_game: g.id, p_turn: g.turn, p_forms: { off: BB.genForms(BB.OFF_FORMS, los)[0], def: BB.genForms(BB.DEF_FORMS, los)[0] }, p_los: los });
   return game(g.id);
+}
+function firstDownEarned(g: any) {
+  return BB.driveRulesVersion >= 2 && g.rules.oncePerDrive && !!g.state.firstDownEarned;
+}
+function advance(g: any, result: any) {
+  const driveDowns = g.rules.driveDowns ?? BB.CONFIG.rules.downs;
+  const los = g.state.los ?? g.rules.startYard ?? BB.CONFIG.field.startYard;
+  const next = BB.advance(los, g.state.down, result, { firstDownEarned: firstDownEarned(g), driveDowns });
+  // The original pinned sim only accepts three arguments. Preserve its result,
+  // applying the saved down limit without mutating shared config across games.
+  if (!(BB.driveRulesVersion >= 2) && !next.td && !next.int) {
+    next.over = next.downs = next.down > driveDowns;
+  }
+  return next;
 }
 // where a down leaves the game. a: what happened to the drive (BB.advance's shape); count: whether it used one of the offense's downs; miss: the side that missed the turn, if one did
 function settle(g: any, a: any, count: boolean, miss: number | null) {
@@ -94,40 +108,50 @@ function settle(g: any, a: any, count: boolean, miss: number | null) {
     if (used[next] >= R.downs) { next = 1 - next; fresh = true; }      // out of downs: the ball goes over
     if (used[next] >= R.downs) { over = true; reason = 'downs'; winner = score[0] === score[1] ? null : score[0] > score[1] ? 0 : 1; }
   }
-  return { after: { score, used, missed, both: 0, offense: next, down: fresh ? 1 : a.down, los: fresh ? BB.CONFIG.field.startYard : a.los }, over, winner, reason };
+  const first = !fresh && !!(firstDownEarned(g) || a.first);
+  const startYard = R.startYard ?? BB.CONFIG.field.startYard;
+  return { after: { score, used, missed, both: 0, offense: next, firstDownEarned: first,
+    down: fresh ? 1 : a.down, los: fresh ? startYard : a.los }, over, winner, reason };
 }
 async function resolve(g: any, by: string) {      // both plans are in: run the play, score it, move the game on
   const plans = await rpc('srv_plans', { p_game: g.id, p_turn: g.turn }); if (!plans[g.p0] || !plans[g.p1]) return;
   const st = g.state, o = st.offense, off = plans[o ? g.p1 : g.p0], def = plans[o ? g.p0 : g.p1];
-  const r = BB.runPlay(off, def, st.los, { offTeam: BB.teamPlayers(TEAM[o], 'off'), defTeam: BB.teamPlayers(TEAM[1 - o], 'def') }).result;
-  const s = settle(g, BB.advance(st.los, st.down, r), true, null);
-  await rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { off, def, los: st.los, down: st.down, offense: o, result: r, after: s.after }, p_after: s.after,
+  const r = BB.runPlay(off, def, st.los, {
+    lite: true, legacyGoalLine: !g.rules.oncePerDrive,
+    offTeam: BB.teamPlayers(TEAM[o], 'off'), defTeam: BB.teamPlayers(TEAM[1 - o], 'def')
+  }).result;
+  const s = settle(g, advance(g, r), true, null);
+  await rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { off, def, los: st.los, down: st.down, offense: o, firstDownEarned: firstDownEarned(g), result: r, after: s.after }, p_after: s.after,
     p_over: s.over, p_winner: s.winner, p_reason: s.reason, p_tell: by ? (by === g.p0 ? g.p1 : g.p0) : null });
 }
 // the turn's time is up. One side missed: offense missing loses the down (no gain); defense missing gives the offense ten yards and the same down again
 // (a first down if that reaches the marker, a touchdown if it reaches the end zone). Two missed in a row by the same player: they surrender.
 // Both missed: the first time nothing happens and the turn gets its time again; the second time in a row the game ends a draw
 async function expire(g: any) {
-  if (!g || g.status !== 'active' || Date.parse(g.turn_at) + g.rules.hours * 3600000 > Date.now()) return;
+  if (!g || g.status !== 'active') return;
+  if (g.resolving) return resolve(g, '');
+  if (Date.parse(g.turn_at) + g.rules.hours * 3600000 > Date.now()) return;
   const plans = await rpc('srv_plans', { p_game: g.id, p_turn: g.turn }), sent = [!!plans[g.p0], !!plans[g.p1]], st = g.state;
   if (sent[0] && sent[1]) return resolve(g, '');
   if (!sent[0] && !sent[1]) {
     if ((st.both | 0) >= 1) return rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { missed: 'both', los: st.los, down: st.down, offense: st.offense, after: st }, p_after: st, p_over: true, p_winner: null, p_reason: 'expired', p_tell: null });
     return rpc('srv_again', { p_game: g.id, p_turn: g.turn, p_state: { ...st, both: 1 } });
   }
-  const miss = sent[0] ? 1 : 0, o = st.offense, los = st.los ?? BB.CONFIG.field.startYard, F = BB.CONFIG.field, fd = BB.CONFIG.rules.firstDownAt;
+  const miss = sent[0] ? 1 : 0, o = st.offense, los = st.los ?? g.rules.startYard ?? BB.CONFIG.field.startYard, F = BB.CONFIG.field, fd = BB.CONFIG.rules.firstDownAt;
   let a: any;
-  if (miss === o) a = BB.advance(los, st.down, { type: 'incomplete' });
-  else { const nl = Math.min(F.length, los + 10), first = !!(fd && los < fd && nl >= fd); a = nl >= F.length ? { td: true, over: true, los, down: st.down } : { los: nl, down: first ? 1 : st.down, first, over: false }; }
+  if (miss === o) a = advance(g, { type: 'incomplete' });
+  else { const nl = Math.min(F.length, los + 10), first = !!(fd && !firstDownEarned(g) && los < fd && nl >= fd); a = nl >= F.length ? { td: true, over: true, los, down: st.down } : { los: nl, down: first ? 1 : st.down, first, over: false }; }
   const s = settle({ ...g, state: { ...st, los } }, a, miss === o, miss);
   await rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { missed: miss, los, down: st.down, offense: o, after: s.after, td: !!a.td }, p_after: s.after,
     p_over: s.over, p_winner: s.winner, p_reason: s.reason, p_tell: null });
 }
-async function view(g: any, uid: string) {      // what a player's phone gets back: the game, whether their plan is in, and the last play to replay
-  const [mine, last] = await Promise.all([
-    g.status === 'active' ? row('game_plans', `game_id=eq.${g.id}&turn=eq.${g.turn}&user_id=eq.${uid}&select=turn`) : null,
-    g.turn > 1 ? row('game_plays', `game_id=eq.${g.id}&turn=eq.${g.turn - 1}&select=turn,play`) : null]);
-  return { game: g, me: g.p0 === uid ? 0 : 1, sent: !!mine, last };
+async function view(id: string, uid: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await rpc('srv_player_view', { p_game: id, p_user: uid });
+    if (!snapshot || snapshot.game.status !== 'active' || snapshot.game.forms) return snapshot;
+    await deal(snapshot.game);
+  }
+  throw new Error('Game advanced while preparing the view');
 }
 
 /* ---------- pushes: web push with no payload (a signed header is all it needs), Apple's service when its four secrets are set ---------- */
@@ -148,31 +172,38 @@ async function vapid() {             // the web-push key pair: made here on firs
 const PUSH_HOSTS = /(^|\.)(fcm\.googleapis\.com|push\.apple\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
 const TEXT: Record<string, string> = { turn: 'Your move.', remind: 'Your move. 2 hours left.', last: 'Your move. 10 minutes left.', missed: 'A turn was missed.', queue: 'Nobody turned up to play. Try again any time.', invite: 'Someone wants a game.', friend: 'Someone wants to be friends.', over: 'A game has finished.' };
 async function flush() {
-  const items: any[] = await rpc('srv_outbox', {}), seen = new Set<string>(); if (!items.length) return 0;
+  const items: any[] = await rpc('srv_outbox', {}); if (!items.length) return 0;
   const now = Math.floor(Date.now() / 1000), E = (k: string) => Deno.env.get(k);
   let web: any = null, webKey: CryptoKey | null = null, apns: string | null = null, n = 0;
   for (const it of items) {
-    if (seen.has(it.endpoint)) continue; seen.add(it.endpoint);
+    let outcome = 'retry';
+    const signal = AbortSignal.timeout(7000);
     try {
       let res: Response;
       if (it.sub === 'web') {
-        const u = new URL(it.endpoint); if (u.protocol !== 'https:' || !PUSH_HOSTS.test(u.hostname)) { await rpc('srv_drop_sub', { p_endpoint: it.endpoint }); continue; }
+        const u = new URL(it.endpoint); if (u.protocol !== 'https:' || !PUSH_HOSTS.test(u.hostname)) { outcome = 'invalid'; continue; }
         if (!web) { web = await vapid(); webKey = await crypto.subtle.importKey('jwk', web.jwk, EC, false, ['sign']); }
         const t = await jwt(webKey!, { typ: 'JWT', alg: 'ES256' }, { aud: u.origin, exp: now + 43200, sub: SITE });
-        res = await fetch(it.endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'high', Authorization: `vapid t=${t}, k=${web.pub}` } });
+        res = await fetch(it.endpoint, { method: 'POST', signal, redirect: 'error', headers: { TTL: '86400', Urgency: 'high', Authorization: `vapid t=${t}, k=${web.pub}` } });
       } else {
         if (!E('APNS_KEY') || !E('APNS_KEY_ID') || !E('APNS_TEAM_ID') || !E('APNS_TOPIC') || !/^[0-9a-f]{32,200}$/i.test(it.endpoint)) continue;      // not set up yet
         if (!apns) {
           const der = Uint8Array.from(atob(E('APNS_KEY')!.replace(/-----[A-Z ]+-----|\s/g, '')), c => c.charCodeAt(0));
           apns = await jwt(await crypto.subtle.importKey('pkcs8', der, EC, false, ['sign']), { alg: 'ES256', kid: E('APNS_KEY_ID') }, { iss: E('APNS_TEAM_ID'), iat: now });
         }
-        res = await fetch(`https://${E('APNS_HOST') || 'api.push.apple.com'}/3/device/${it.endpoint}`, { method: 'POST',
+        res = await fetch(`https://${E('APNS_HOST') || 'api.push.apple.com'}/3/device/${it.endpoint}`, { method: 'POST', signal, redirect: 'error',
           headers: { authorization: 'bearer ' + apns, 'apns-topic': E('APNS_TOPIC')!, 'apns-push-type': 'alert' },
           body: JSON.stringify({ aps: { alert: { title: "Turkey Bowl '94", body: TEXT[it.kind] || 'News from the backyard.' }, sound: 'default' }, game: it.game }) });
       }
-      if (res.status === 404 || res.status === 410) await rpc('srv_drop_sub', { p_endpoint: it.endpoint }); else if (res.ok) n++;
+      if (res.ok) { outcome = 'sent'; n++; }
+      else if (res.status === 404 || res.status === 410) outcome = 'invalid';
       await res.body?.cancel();
-    } catch (_) { /* one bad address must not stop the rest */ }
+    } catch (_) {
+      // A temporary provider failure retries only this delivery.
+    } finally {
+      try { await rpc('srv_ack_push', { p_id: it.id, p_attempt: it.attempt, p_outcome: outcome }); }
+      catch (_) { console.error('Push acknowledgement failed; lease will expire', it.id); }
+    }
   }
   return n;
 }
@@ -192,14 +223,29 @@ Deno.serve(async (req) => {
     if ((act !== 'open' && act !== 'plan') || !UUID.test(b.game || '')) return json({ error: 'Bad request' }, 400);
     await sim();
     let g = await game(b.game); if (!g || (g.p0 !== uid && g.p1 !== uid)) return json({ error: 'No such game' }, 404);
-    if (g.status === 'active' && Date.parse(g.turn_at) + g.rules.hours * 3600000 <= Date.now()) { await expire(g); g = await game(g.id); }      // time ran out before the sweep got to it
+    if (g.status === 'active' && (g.resolving || Date.parse(g.turn_at) + g.rules.hours * 3600000 <= Date.now())) {
+      if (g.resolving) {
+        try { await expire(g); }
+        catch (_) { console.error('Play pending resolution', g.id, g.turn); }
+      } else await expire(g);
+      g = await game(g.id);
+    }
     g = await deal(g);
+    if (!g) return json({ error: 'No such game' }, 404);
     if (act === 'plan' && g.status === 'active' && g.forms && g.turn === b.turn) {
       const side = g.p0 === uid ? 0 : 1, off = g.state.offense === side;
       const plan = clean(b.plan, off ? g.forms.off : g.forms.def, BB.teamNames(TEAM[side], off ? 'off' : 'def'), off);
-      if (await rpc('srv_plan', { p_game: g.id, p_turn: g.turn, p_user: uid, p_plan: plan }) >= 2) await resolve(g, uid);
+      const submitted = await rpc('srv_plan', { p_game: g.id, p_turn: g.turn, p_user: uid, p_plan: plan });
+      if (submitted >= 2) {
+        try { await resolve(g, uid); }
+        catch (_) { console.error('Play queued for resolution', g.id, g.turn); }
+      } else if (submitted === 0) {
+        // The deadline may have passed while the plan was being prepared.
+        await expire(await game(g.id));
+      }
       g = await deal(await game(g.id));
     }
-    return json(await view(g, uid));
+    const snapshot = g && await view(g.id, uid);
+    return snapshot ? json(snapshot) : json({ error: 'No such game' }, 404);
   } catch (e) { console.error(e); return json({ error: 'Something went wrong. Try again.' }, 500); }
 });
