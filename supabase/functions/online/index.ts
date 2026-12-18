@@ -5,7 +5,7 @@ const API = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_
 const SITE = 'https://jaredmk.github.io/marksman/';
 // The sim is pinned to one commit of play/index.html, so a balance change on main reaches the server only when this is bumped.
 // To ship a balance change: merge it, then set the function secret SIM_REF to the new commit (or change the default here and redeploy).
-const SIM_REF = Deno.env.get('SIM_REF') || '4241f1942a140ab45209a23ba166a9080b9306a0';      // main at 2026-12-08, fingerprint 27f0a385
+const SIM_REF = Deno.env.get('SIM_REF') || '25d9a5d62b840f18e2e14adeb7f3de841f26fdf2';      // goal-line and drive rules, fingerprint fbb8f4c
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const json = (o: any, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });

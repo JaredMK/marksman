@@ -60,6 +60,19 @@ Each push has a separate outbox row per subscription. Workers claim eight delive
 
 Run `supabase/tests/online_reliability.sql` against a disposable database with the migrations applied and empty online tables. It rolls back test data, including simulated deadlines and account cleanup. The private activity table keeps last-play timestamps after game history expires. Backfill uses surviving games.
 
+## Activating the revised gameplay rules
+
+After the web game and the function with a compatible simulation are live, verify the function's effective `SIM_REF`. If an environment override exists, set it to the merged commit containing `driveRulesVersion: 2`. Run the isolated online suite against that same pin before enabling the flag.
+
+Once approved, enable the new behavior for newly created games:
+
+```sql
+insert into private.kv (key, value) values ('once_per_drive', 'true'::jsonb)
+on conflict (key) do update set value = excluded.value;
+```
+
+Existing games retain the previous goal-line and midfield rules for both simulation and playback. Turning the flag off applies to future games. Keep a compatible simulation pinned while any game uses the new rules.
+
 ## Checked
 
 Use the isolated online runner from the review-checks changes with two disposable accounts to replay a full game. See tools/tests/README.md for setup. Previous manual checks covered two phones at 390 px, sign-in, usernames, friend requests, challenges, a 40-down game, matchmaking, Elo, blocks, reminders, timeout and draw rules, and account deletion.

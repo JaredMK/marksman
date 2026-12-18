@@ -10,6 +10,8 @@ node --check play/sw.js
 node --check beta/sw.js
 sed '/<meta name="robots" content="noindex">/d' beta/index.html | diff -u play/index.html -
 node analysis/fingerprint.js --check
+node tools/tests/gameplay-rules.js
+node tools/tests/online-list.js
 node tools/tests/save-and-analytics.js
 node tools/tests/tutorial.js
 node tools/tests/monkey.js

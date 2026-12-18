@@ -9,7 +9,7 @@ Turkey Bowl '94 (repo `JaredMK/marksman`). Owner: Jared. Read `CODEX-HANDOFF.md`
 - Keep his personal details (email, home paths, keys) out of commits, PRs and anything sent to outside services.
 
 ## Hard rules
-1. **Don't change the simulation** unless Jared asks. `node analysis/fingerprint.js` must print `12800 plays 27f0a385a0e1364e8f3011813e7eadbd9c37af73` (about 70 s).
+1. **Don't change the simulation** unless Jared asks. `node analysis/fingerprint.js` must print `12800 plays fbb8f4cae13ffe3a1f83cc1e568a93b3154484d6` (about 70 s).
 2. **Nothing goes to `main` directly.** Work on a branch named `codex/<topic>`, push it, and open a PR. Jared merges, or says "merge" and then you merge. Merging `main` deploys the live site (GitHub Pages).
 3. **Production is Jared's call.** Supabase project `uksgncqhstamacsyynim` (migrations, edge function `online`, auth, cron), App Store Connect and the Apple Developer account: describe the change, wait for his yes, then do it. Record every prod change in `CODEX-HANDOFF.md`.
 4. **Never commit secrets.** No `.p8` keys, service-role keys, APNs secrets. The publishable key in `CONFIG.analytics` is public by design.

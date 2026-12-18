@@ -38,7 +38,7 @@ for (const offense of B.OFF_FORMS) {
 }
 
 const result = `${plays} plays ${hash.digest('hex')}`;
-const expected = '12800 plays 27f0a385a0e1364e8f3011813e7eadbd9c37af73';
+const expected = '12800 plays fbb8f4cae13ffe3a1f83cc1e568a93b3154484d6';
 console.log(result);
 if (check && result !== expected) {
   console.error(`Expected ${expected}`);
