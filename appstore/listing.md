@@ -31,14 +31,15 @@ It's Thanksgiving 1994, the turkey's in the oven, and the whole family is out in
 PLAY YOUR WAY
 - Vs. the computer, at three levels. On Hard it watches what you call and starts taking your favorites away, so mix it up.
 - Pass and play on one phone with a friend.
-- Online with a friend: share a four-letter code and play from anywhere, including against the web version.
+- Play live online with a friend using a four-letter room code.
+- Play by turns on your own schedule. Sign in with Apple to challenge a friend or match with another player.
 - Works offline against the computer and on one phone.
 
 A REAL PLAYBOOK
-- Every play you run is saved to your playbook, so your best calls are one tap away next time.
+- Save and reuse your plays, so your best calls are one tap away next time.
 - Watch the replay in slow motion and see exactly why it worked (or didn't).
 - First to three touchdowns, or race Grandma's dinner bell in a timed game.
 
 PURE '94
 - Chunky pixel art straight off a home-video tape, chiptune sound and haptics on every big hit.
-- No ads, no accounts, no in-app purchases.
+- Free, with no ads or in-app purchases. Solo and Pass & play need no account.

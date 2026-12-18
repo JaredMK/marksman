@@ -1,9 +1,9 @@
 'use strict';
 // The iOS app's web files, into app/www (Capacitor's webDir), from the game at /play/:
 //   index.html  the game's page, with PeerJS from vendor/ instead of unpkg, app.css linked, and app.js in place of the game's script
-//   game.js     the game's own script, unchanged (app.js loads it once saved data is restored)
+//   game.js     the game script with a public privacy link (app.js loads it after storage hydration)
 //   app.js, app.css, vendor/peerjs.min.js
-// Nothing is loaded from the website. Remote config and analytics still go to Supabase, as on the web.
+// Game assets are bundled locally. The privacy link opens in the system browser.
 //   node scripts/build.js        (npm run sync: this, then `npx cap sync ios`)
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,7 +16,8 @@ html = html.replace(PEER, '<script src="vendor/peerjs.min.js" async></script>');
 
 const open = '<script>\n', start = html.indexOf(open), end = html.lastIndexOf('</script>');
 if (start < 0 || end < start || html.indexOf(open, start + 1) >= 0) throw new Error('expected exactly one inline <script> in play/index.html');
-const game = html.slice(start + open.length, end);
+const game = html.slice(start + open.length, end)
+  .replaceAll('href="../privacy/"', 'href="https://jaredmk.github.io/marksman/privacy/"');
 html = html.slice(0, start) + '<script src="app.js"></script>' + html.slice(end + '</script>'.length);
 html = html.replace('</head>', '<link rel="stylesheet" href="app.css">\n</head>').replace(/<title>[^<]*<\/title>/, "<title>Turkey Bowl '94</title>");
 

@@ -1,16 +1,16 @@
 # Age rating answers (App Store Connect > App Information > Age Rating)
 
-Expected result: **4+**
+Check the age rating App Store Connect calculates from the shipped build and the answers below.
 
 | Question | Answer |
 |---|---|
 | Parental Controls | No |
 | Age Assurance | No |
 | Unrestricted Web Access | No |
-| User-Generated Content | No (plays are only seen by the opponent in that game; no profiles, posts or sharing) |
-| Messaging and Chat | No (online play sends only play calls and the score; there is no chat) |
+| User-Generated Content | Review for submission. Players choose usernames visible to other signed-in players. Play calls are shared within each game. |
+| Messaging and Chat | No (there is no chat or free-text messaging) |
 | Advertising | No |
-| Profanity or Crude Humor | None |
+| Profanity or Crude Humor | Infrequent (one bathroom humor line) |
 | Horror/Fear Themes | None |
 | Alcohol, Tobacco, or Drug Use or References | None |
 | Mature or Suggestive Themes | None |
@@ -26,6 +26,6 @@ Expected result: **4+**
 | Contests | None |
 | Gambling (real money) | No |
 | Loot Boxes | No |
-| Made for Kids | No (leave unchecked: it is a general-audience game, and Kids category rules forbid third-party analytics) |
+| Made for Kids | No (general audience) |
 
-Note: the only borderline line is Grandma's bathroom-break quip "Too much cider" (a family Thanksgiving, no drinking shown). "None" for Alcohol keeps 4+; answering "Infrequent/Mild" would move the app to 13+.
+For username filtering, reporting, and blocking, verify the account flow against [App Review Guideline 1.2](https://developer.apple.com/app-store/review/guidelines/#user-generated-content). Check the category definitions in the [age ratings reference](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions/).
