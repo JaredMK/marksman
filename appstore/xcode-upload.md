@@ -37,6 +37,6 @@ For TestFlight and App Store builds, expect `aps-environment` to be `production`
 ## Prepare the submission
 
 1. Review [listing.md](listing.md), [age-rating.md](age-rating.md), and [app-privacy.md](app-privacy.md) against the archive being submitted.
-2. The five reference images in `screenshots/` are 1320 × 2868 RGB captures from an iPhone 16 Pro Max simulator running the app shell with web commit `6ee6c33`. Check them against the submission build and recapture any screens that changed. [Apple’s screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+2. The five reference images in `screenshots/` are 1320 × 2868 RGB captures from an iPhone 16 Pro Max simulator running the integrated build at `b0d0da0` with network access disabled. Check them against the submission build and recapture any screens that changed. [Apple’s screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 3. In the review notes, explain that Quick play, Turkey Bowl, and Pass & play are available without a sign-in. Include how to reach live rooms and the Apple sign-in flow for play by turns.
 4. Verify the release build is selected and review all submission details before sending it to App Review.
