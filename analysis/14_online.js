@@ -1,52 +1,220 @@
-// Play by turns, end to end against the live server (see analysis/ONLINE.md): friends, a challenge, a whole game through the edge function,
-// each replay re-run here with the game's own sim and compared, and the privacy rules (an opponent's plan is unreadable, direct writes refused).
-// Needs two throwaway email/password users in the turkey-bowl project (create them in the dashboard):  tbtest1@example.com, tbtest2@example.com, password below.
-// Run:  node analysis/14_online.js [path to play/index.html]   Delete the two users (and their rows) afterwards.
-// end-to-end server test: two accounts, friends, challenge, play a whole game by turns through the edge function
-const API = 'https://uksgncqhstamacsyynim.supabase.co', KEY = 'sb_publishable_jBpfVLGpxx66gsnJGEnl-g_D6AtfJ6m', PW = 'tb-Test-94-pw!';
-const fs = require('fs'), path = require('path');
-const html = fs.readFileSync(process.argv[2] || require('path').join(__dirname, '..', 'play', 'index.html'), 'utf8'), src = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const BB = new Function(src.slice(0, src.indexOf("(typeof window !== 'undefined' ? window : globalThis).BB = BB;")) + '\nreturn BB;')();
-async function call(url, tok, body, method = 'POST') { const r = await fetch(API + url, { method, headers: { apikey: KEY, Authorization: 'Bearer ' + (tok || KEY), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }), t = await r.text(); let j; try { j = t ? JSON.parse(t) : null; } catch (e) { j = t; } if (!r.ok) throw new Error(url + ' ' + r.status + ' ' + t.slice(0, 300)); return j; }
-const login = async e => (await call('/auth/v1/token?grant_type=password', null, { email: e, password: PW })).access_token;
-const rpc = (tok, fn, a = {}) => call('/rest/v1/rpc/' + fn, tok, a), fnc = (tok, b) => call('/functions/v1/online', tok, b);
-(async () => {
-  const t = [await login('tbtest1@example.com'), await login('tbtest2@example.com')];
-  console.log('profiles', (await rpc(t[0], 'set_profile', { p_username: 'TestOne', p_colors: 0 })).username, (await rpc(t[1], 'set_profile', { p_username: 'Test_Two', p_colors: 4 })).username);
-  for (const bad of ['sh1t_head', 'ab', 'TESTONE']) try { await rpc(t[1], 'set_profile', { p_username: bad, p_colors: 1 }); console.log('!! accepted', bad); } catch (e) { console.log('refused', bad, '->', JSON.parse(e.message.slice(e.message.indexOf('{'))).message); }
-  console.log('request', await rpc(t[0], 'friend_request', { p_username: 'test_two' }));
-  const f1 = await rpc(t[1], 'my_friends'); console.log('incoming', f1.friends.map(f => [f.username, f.status, f.incoming]));
-  await rpc(t[1], 'friend_respond', { p_user: f1.friends[0].id, p_accept: true });
-  const f0 = await rpc(t[0], 'my_friends'); console.log('friends', f0.friends.map(f => [f.username, f.status]));
-  // clear any earlier game
-  for (const k of [0, 1]) for (const g of (await rpc(t[k], 'my_games')).games) if (g.status !== 'done') await rpc(t[k], 'game_forfeit', { p_game: g.id });
-  const gid = await rpc(t[0], 'challenge', { p_user: f0.friends[0].id }); console.log('challenge', gid);
-  await rpc(t[1], 'challenge_respond', { p_game: gid, p_accept: true });
-  // the opponent's plan must not be readable
-  let n = 0, t0 = Date.now(), secret = 'ok';
-  for (;;) {
-    const v = [await fnc(t[0], { action: 'open', game: gid }), await fnc(t[1], { action: 'open', game: gid })], g = v[0].game;
-    if (g.status !== 'active') { console.log('OVER', g.status, 'winner', g.winner, g.reason, JSON.stringify(g.state), 'turns', g.turn - 1, 'delta', JSON.stringify(g.delta)); break; }
-    const st = g.state, o = st.offense, ids = ['pie', 'gravy'];
-    const ctx = { los: st.los, down: st.down, level: 'hard', mem: BB.AI.newMemory ? BB.AI.newMemory() : null };
-    const offP = BB.makeOffPlan(g.forms.off, BB.teamNames(ids[o], 'off')), defP = BB.makeDefPlan(g.forms.def, BB.teamNames(ids[1 - o], 'def'));
-    // simple plans: everyone runs a go/slant, QB reads all; defense mans up
-    offP.players.forEach((p, i) => { if (i) p.assign = BB.presetRoute(['go', 'slant', 'out', 'post'][(i + n) % 4], p, st.los, false); }); offP.reads = [1, 2, 3];
-    defP.players.forEach((p, i) => { p.assign = i < 3 ? { type: 'man', target: i + 1 } : { type: 'zone', x: 13, y: st.los + 12, r: 5 }; });
-    const first = n % 2, second = 1 - first, planOf = k => k === o ? offP : defP;
-    const a = await fnc(t[first], { action: 'plan', game: gid, turn: g.turn, plan: planOf(first) });
-    if (a.game.turn !== g.turn || !a.sent) { console.log('!! first plan resolved early', a.game.turn, a.sent); }
-    // privacy: the second player tries to read the first one's plan
-    const peek = await call(`/rest/v1/game_plans?game_id=eq.${gid}&select=*`, t[second], null, 'GET'); if (peek.length) secret = 'LEAK';
-    const own = await call(`/rest/v1/game_plans?game_id=eq.${gid}&select=turn`, t[first], null, 'GET'); if (own.length !== 1) secret = 'own plan not visible';
-    const b = await fnc(t[second], { action: 'plan', game: gid, turn: g.turn, plan: planOf(second) });
-    const pl = b.last.play, local = BB.runPlay(pl.off, pl.def, pl.los, { offTeam: BB.teamPlayers(ids[pl.offense], 'off'), defTeam: BB.teamPlayers(ids[1 - pl.offense], 'def') }).result;
-    const norm = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]])), same = norm(local) === norm(pl.result); if (!same) console.log(norm(local), norm(pl.result));
-    n++; if (n <= 2 || !same) console.log(`turn ${g.turn} off=${o} ${st.down}&${st.los} -> ${pl.result.type} y=${pl.result.y == null ? '' : pl.result.y.toFixed(1)} after=${JSON.stringify(pl.after)} replay=${same ? 'same' : 'DIFFERENT'}`);
-    if (n > 60) { console.log('too long'); break; }
+// Play-by-turns integration checks for two dedicated accounts on an isolated Supabase project.
+// See tools/tests/README.md for configuration.
+'use strict';
+
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+
+const productionRef = 'uksgncqhstamacsyynim';
+const teams = ['pie', 'gravy'];
+
+function testOrigin(env) {
+  if (!env.TB_TEST_API_URL) throw new Error('Set TB_TEST_API_URL to an isolated test Supabase URL.');
+  const url = new URL(env.TB_TEST_API_URL);
+  const stagingRef = env.TB_TEST_STAGING_REF;
+  if (url.hostname.startsWith(productionRef + '.') || stagingRef === productionRef) {
+    throw new Error('Refusing to test against production.');
   }
-  console.log('plans private:', secret, '| turns', n, '| ms/turn', Math.round((Date.now() - t0) / n));
-  try { await call(`/rest/v1/rpc/srv_plans`, t[0], { p_game: gid, p_turn: 1 }); console.log('!! srv_plans callable'); } catch (e) { console.log('srv door closed:', e.message.slice(0, 60)); }
-  try { await call('/rest/v1/games?id=eq.' + gid, t[0], { winner: 0 }, 'PATCH'); const g = (await call('/rest/v1/games?id=eq.' + gid + '&select=winner,status', t[0], null, 'GET'))[0]; console.log('direct write ->', JSON.stringify(g)); } catch (e) { console.log('direct write refused:', e.message.slice(0, 80)); }
-  console.log('anon reads profiles:', (await call('/rest/v1/profiles?select=username', null, null, 'GET')).length);
-})().catch(e => { console.error('FAIL', e.message); process.exit(1); });
+  const loopback = ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
+  const staging = /^[a-z0-9]{20}$/.test(stagingRef || '') &&
+    url.hostname === `${stagingRef}.supabase.co` && url.protocol === 'https:' && !url.port;
+  if (!(loopback && ['http:', 'https:'].includes(url.protocol)) && !staging) {
+    throw new Error('Use loopback or an explicitly named Supabase staging project.');
+  }
+  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('TB_TEST_API_URL must contain just the origin.');
+  }
+  return url.origin;
+}
+
+function loadGame(file) {
+  const source = fs.readFileSync(file, 'utf8').match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  const marker = "(typeof window !== 'undefined' ? window : globalThis).BB = BB;";
+  const cut = source?.indexOf(marker);
+  if (cut == null || cut < 0) throw new Error('Game simulation source not found.');
+  return new Function(source.slice(0, cut) + '\nreturn BB;')();
+}
+
+function apiClient(origin, key) {
+  return async (endpoint, token, body, method = 'POST') => {
+    const response = await fetch(origin + endpoint, {
+      method,
+      headers: {
+        apikey: key,
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        'Content-Type': 'application/json',
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = new Error(`${method} ${endpoint.split('?')[0]} returned ${response.status}`);
+      error.status = response.status;
+      error.rpcMessage = result?.message;
+      throw error;
+    }
+    return result;
+  };
+}
+
+function makePlans(BB, game, n) {
+  const { los, offense } = game.state;
+  const off = BB.makeOffPlan(game.forms.off, BB.teamNames(teams[offense], 'off'));
+  const def = BB.makeDefPlan(game.forms.def, BB.teamNames(teams[1 - offense], 'def'));
+  const presets = ['go', 'slant', 'out', 'post'];
+  for (const [i, player] of off.players.entries()) {
+    if (!i) continue;
+    player.assign = BB.presetRoute(presets[(i + n) % presets.length], player, los, false);
+    off.reads.push(i);
+  }
+  for (const [i, player] of def.players.entries()) {
+    player.assign = i < off.players.length - 1
+      ? { type: 'man', target: i + 1 }
+      : { type: 'zone', x: BB.CONFIG.field.width / 2, y: los + 12, r: 5 };
+  }
+  return [off, def];
+}
+
+async function playGame(BB, call, gameId, tokens) {
+  const gameCall = (i, action, data = {}) =>
+    call('/functions/v1/online', tokens[i], { action, game: gameId, ...data });
+  const open = i => gameCall(i, 'open');
+  const submit = (i, turn, plan) => gameCall(i, 'plan', { turn, plan });
+  let views = await Promise.all([open(0), open(1)]);
+  assert.equal(views[0].game.status, 'active', 'Accepted challenge did not start');
+  assert.deepEqual(views.map(view => view.me), [0, 1]);
+  const budget = views[0].game.rules.downs;
+  assert.ok(Number.isInteger(budget) && budget > 0, 'Invalid turn budget');
+
+  let sequential = false;
+  let simultaneous = false;
+  for (let n = 0; n < 2 * budget; n++) {
+    const { game } = views[0];
+    const { turn } = game;
+    const [off, def] = makePlans(BB, game, n);
+    const plans = game.state.offense === 0 ? [off, def] : [def, off];
+    const first = n % 2;
+    const second = 1 - first;
+    if (n % 3 === 1) {
+      await Promise.all([submit(0, turn, plans[0]), submit(1, turn, plans[1])]);
+      simultaneous = true;
+    } else {
+      const reply = await submit(first, turn, plans[first]);
+      assert.equal(reply.game.turn, turn, 'The first plan advanced the turn');
+      assert.equal(reply.sent, true, 'The first plan was not saved');
+      const query = `/rest/v1/game_plans?game_id=eq.${encodeURIComponent(gameId)}&turn=eq.${turn}&select=turn`;
+      const [own, other] = await Promise.all([
+        call(query, tokens[first], undefined, 'GET'),
+        call(query, tokens[second], undefined, 'GET'),
+      ]);
+      assert.deepEqual(own, [{ turn }], 'A player must see their submitted turn');
+      assert.deepEqual(other, [], 'The other player must not see a submitted turn');
+      await submit(second, turn, plans[second]);
+      sequential = true;
+    }
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      views = await Promise.all([open(0), open(1)]);
+      if (views.every(view => view.game.turn > turn)) break;
+      await delay(500);
+    }
+    for (const view of views) {
+      assert.equal(view.game.turn, turn + 1, 'Both plans must advance exactly one turn');
+      assert.equal(view.last?.turn, turn, 'The resolved play must be visible to both players');
+    }
+    assert.deepEqual(views[0].last, views[1].last, 'Both players must see the same replay');
+    assert.deepEqual(views[0].game.state, views[1].game.state, 'Both players must see the same game state');
+    const play = views[0].last.play;
+    const { result } = BB.runPlay(play.off, play.def, play.los, {
+      lite: true,
+      offTeam: BB.teamPlayers(teams[play.offense], 'off'),
+      defTeam: BB.teamPlayers(teams[1 - play.offense], 'def'),
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), play.result, 'The local replay differs from the server result');
+    if (views[0].game.status === 'done') {
+      assert.equal(views[1].game.status, 'done');
+      assert.ok(sequential && simultaneous, 'The game ended before both submission paths ran');
+      return n + 1;
+    }
+    assert.equal(views[0].game.status, 'active');
+  }
+  assert.fail('The game exceeded both players’ turn budgets');
+}
+
+async function main() {
+  const origin = testOrigin(process.env);
+  const { TB_TEST_API_KEY: key } = process.env;
+  const emails = [process.env.TB_TEST_EMAIL_A, process.env.TB_TEST_EMAIL_B];
+  const passwords = [process.env.TB_TEST_PASSWORD_A, process.env.TB_TEST_PASSWORD_B];
+  if (!key || emails.some(email => !email) || passwords.some(password => !passwords) ||
+      emails[0].toLowerCase() === emails[1].toLowerCase()) {
+    throw new Error('Set TB_TEST_API_KEY and distinct TB_TEST_EMAIL_A/B with TB_TEST_PASSWORD_A/B.');
+  }
+  const BB = loadGame(process.argv[2] || path.join(__dirname, '..', 'play', 'index.html'));
+  const call = apiClient(origin, key);
+  const sessions = await Promise.all(emails.map((email, i) =>
+    call('/auth/v1/token?grant_type=password', null, { email, password: passwords[i] })));
+  assert.ok(sessions.every(session => session?.access_token && session.user?.id), 'Test account sign-in failed');
+  const ids = sessions.map(session => session.user.id);
+  assert.notEqual(ids[0], ids[1], 'Two separate test accounts are required');
+  const tokens = sessions.map(session => session.access_token);
+  const rpc = (i, fn, args = {}) => call('/rest/v1/rpc/' + fn, tokens[i], args);
+  const suffix = randomBytes(3).toString('hex');
+  const names = [`TestA${suffix}`, `TestB${suffix}`];
+  for (const [i, name] of names.entries()) {
+    const profile = await rpc(i, 'set_profile', { p_username: name, p_colors: i });
+    assert.equal(profile.username, name);
+  }
+  await assert.rejects(rpc(1, 'set_profile', { p_username: 'A_B', p_colors: 1 }), {
+    status: 400, rpcMessage: 'Names are 3 to 14 letters and numbers',
+  });
+
+  let gameId;
+  let blocked = false;
+  try {
+    assert.equal(await rpc(0, 'friend_request', { p_username: names[1] }), 'sent');
+    const pending = (await rpc(1, 'my_friends')).friends.find(friend => friend.id === ids[0]);
+    assert.ok(pending?.incoming && pending.status === 'pending', 'Friend request was not received');
+    await rpc(1, 'friend_respond', { p_user: ids[0], p_accept: true });
+    const accepted = (await rpc(0, 'my_friends')).friends.find(friend => friend.id === ids[1]);
+    assert.equal(accepted?.status, 'accepted');
+    gameId = await rpc(0, 'challenge', { p_user: ids[1] });
+    assert.ok(typeof gameId === 'string' && gameId.length, 'Challenge did not return a game ID');
+    await rpc(1, 'challenge_respond', { p_game: gameId, p_accept: true });
+    const turns = await playGame(BB, call, gameId, tokens);
+
+    await rpc(1, 'block_user', { p_user: ids[0] });
+    blocked = true;
+    const friends = await rpc(1, 'my_friends');
+    assert.ok(friends.blocked.some(player => player.id === ids[0]));
+    assert.ok(!friends.friends.some(player => player.id === ids[0]));
+    await assert.rejects(rpc(0, 'challenge_name', { p_username: names[1] }), {
+      status: 400, rpcMessage: 'No such player',
+    });
+    await assert.rejects(rpc(0, 'friend_request', { p_username: names[1] }), {
+      status: 400, rpcMessage: 'No such player',
+    });
+    console.log(`PASS online: ${turns} turns, simultaneous submission, replay parity, private plans and blocks`);
+  } finally {
+    const cleanup = [
+      rpc(0, 'friend_remove', { p_user: ids[1] }),
+      ...(blocked ? [rpc(1, 'unblock_user', { p_user: ids[0] })] : []),
+      ...(gameId ? [rpc(0, 'game_forfeit', { p_game: gameId })] : []),
+    ];
+    const failures = (await Promise.allSettled(cleanup)).filter(result => result.status === 'rejected');
+    if (failures.length) {
+      console.error('Cleanup failed. Remove the dedicated test accounts in the test project.');
+      process.exitCode = 1;
+    }
+  }
+}
+
+main().catch(error => {
+  console.error('FAIL online:', error.message);
+  process.exitCode = 1;
+});

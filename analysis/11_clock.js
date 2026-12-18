@@ -4,12 +4,11 @@
 'use strict';
 const L = require('./lib.js'), { B, A, C } = L;
 function playGame(level, win, rng, first) {
-  const g = B.game, mem = [A.newMemory(), A.newMemory()], st = { plays: 0, oob: 0, hurry: 0, hurryOob: 0, kill: 0, wentOut: 0, wentOutCalled: 0, breaks: [0, 0], breakAt: [], said: [] };
+  const g = B.game, mem = [A.newMemory(), A.newMemory()], st = { plays: 0, oob: 0, hurry: 0, hurryOob: 0, kill: 0, wentOut: 0, wentOutCalled: 0 };
   B.newGame({ offense: first, win }); let downs = 0;
   while (g.winner == null && downs < 900) {
     const o = g.offense, d = 1 - o, los = g.los, down = g.down;
-    const ck = side => B.timed() ? { left: B.huddle(true), diff: g.score[side] - g.score[1 - side], running: g.pend, breaks: g.breaks[side] } : null;
-    for (const side of [d, o]) if (false) { st.breaks[side]++; st.breakAt.push(g.clock); }      // either side may call it while planning
+    const ck = side => B.timed() ? { left: B.huddle(true), diff: g.score[side] - g.score[1 - side], running: g.pend } : null;
     const oF = B.genForms(B.OFF_FORMS, los, rng), dF = B.genForms(B.DEF_FORMS, los, rng);
     const of = oF[A.pickFormation('off', level, los, down, oF, rng)], df = dF[A.pickFormation('def', level, los, down, dF, rng)];
     const base = { level, los, down, rng, offTeam: B.teamPlayers(g.teams[o]), defTeam: B.teamPlayers(g.teams[d]) };
@@ -20,7 +19,7 @@ function playGame(level, win, rng, first) {
     A.observe(mem[d], 'off', op, { los, down, run }); A.observe(mem[o], 'def', dp, { los, down });
     st.plays++; if (oob) st.oob++; if (mode === 'hurry') { st.hurry++; if (oob) st.hurryOob++; } if (mode === 'kill') st.kill++;
     if (run.result.type === 'oob') { st.wentOut++; if (oob) st.wentOutCalled++; }
-    B.applyResult(run.result); st.said.push(...g.say); downs++;
+    B.applyResult(run.result); downs++;
   }
   return { winner: g.winner, dinner: g.dinner, sudden: g.sudden, score: g.score.slice(), st };
 }
@@ -31,7 +30,7 @@ exports.work = ({ level, win, games, seed, runoff }) => {
 if (require.main === module) (async () => {
   const N = +process.argv[2] || 60, W = +process.argv[3] || 4, runoff = process.argv[4] != null ? +process.argv[4] : null, jobs = [], per = 10;
   const LV = (process.argv[5] || 'medium,hard').split(',');
-  for (const level of LV) for (const win of ['tds', 'clock', 'either']) for (let k = 0; k < N / per; k++) jobs.push({ level, win, games: per, seed: 7000 + k * 13 + (level === 'hard') * 500 + ['tds', 'clock', 'either'].indexOf(win) * 50, runoff });
+  for (const level of LV) for (const win of ['tds', 'clock', 'either']) for (let k = 0; k < N / per; k++) jobs.push({ level, win, games: Math.min(per, N - k * per), seed: 7000 + k * 13 + (level === 'hard') * 500 + ['tds', 'clock', 'either'].indexOf(win) * 50, runoff });
   const res = await require('./par.js').pool(__filename, jobs, W), pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-';
   const rows = [], ai = [];
   for (const level of LV) for (const win of ['tds', 'clock', 'either']) {
@@ -39,11 +38,10 @@ if (require.main === module) (async () => {
     const sd = Math.sqrt(L.mean(plays.map(p => (p - mean) ** 2)));
     rows.push([level, { tds: 'First to 3', clock: 'Dinner bell', either: 'Whichever first' }[win], n, mean.toFixed(1), sd.toFixed(1), pct(G.filter(x => x.dinner).length, n), pct(G.filter(x => x.sudden).length, n), (L.mean(G.map(x => x.score[0] + x.score[1]))).toFixed(1)]);
     if (win !== 'tds') { const P = G.reduce((a, x) => a + x.st.plays, 0), o = G.reduce((a, x) => a + x.st.oob, 0), h = G.reduce((a, x) => a + x.st.hurry, 0), ho = G.reduce((a, x) => a + x.st.hurryOob, 0), kl = G.reduce((a, x) => a + x.st.kill, 0);
-      const br = G.reduce((a, x) => a + x.st.breaks[0] + x.st.breaks[1], 0), at = [].concat(...G.map(x => x.st.breakAt));
       const wc = G.reduce((a, x) => a + x.st.wentOutCalled, 0);
-      ai.push([level, { clock: 'Dinner bell', either: 'Whichever first' }[win], pct(o, P), pct(wc, o), pct(h, P), pct(ho, h), pct(kl, P), `${br} in ${n} games (${(br / n / 2 * 100).toFixed(0)}% of breaks)`, at.length ? `${Math.round(L.mean(at))} s left` : '-']); }
+      ai.push([level, { clock: 'Dinner bell', either: 'Whichever first' }[win], pct(o, P), pct(wc, o), pct(h, P), pct(ho, h), pct(kl, P)]); }
   }
   L.out('11_clock.md', `## 11. Timed games (runoff ${res[0].runoff} s between plays while the clock runs)\n\nThe trained AI against itself, ${N} games per level and win condition.\n\n` +
-    L.table(['Level', 'Win condition', 'Games', 'Plays per game', 'SD', 'Reached 4:00', 'Sudden death', 'Touchdowns per game'], rows) +
-    `\n\n### How the AI manages the clock\n\n` + L.table(['Level', 'Win condition', 'Plays called Stop the clock', '...that ended out of bounds', 'Plays late and trailing', '...of which Stop the clock', 'Plays late and leading (runs)', 'Bathroom breaks used', 'Average time left when used'], ai) + '\n');
+    L.table(['Level', 'Win condition', 'Games', 'Plays per game', 'SD', 'Reached dinner bell', 'Sudden death', 'Touchdowns per game'], rows) +
+    `\n\n### How the AI manages the clock\n\n` + L.table(['Level', 'Win condition', 'Plays called Stop the clock', '...that ended out of bounds', 'Plays late and trailing', '...of which Stop the clock', 'Plays late and leading (runs)'], ai) + '\n');
 })();
