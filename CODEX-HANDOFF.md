@@ -123,3 +123,17 @@ Append one entry per session or PR, newest last. Format:
 - Prod changes: none.
 - Checks: JavaScript and service-worker syntax OK. See the integrated checks on the gameplay PR for the browser suites.
 - Open: Verify alert permission, delivery, and tap-to-open on an iPhone.
+
+### 2026-12-18: Recover online turns and notifications
+- Asked: Implement the code review recommendations.
+- Done: Preserved durable account activity, made turn and push processing retriable, stabilized game actions, and added username reports and an admin view. PR #16 (open).
+- Prod changes: none.
+- Checks: disposable PostgreSQL migration and regression fixtures PASS, Deno typing and stubbed requests PASS, offline game-list regression PASS.
+- Open: Set this project's callback URL and apply the migration before deploying the matching edge function, only with Jared's approval. Verify on isolated Supabase first.
+
+### 2026-12-18: Fix scoring, the clock, and drive markers
+- Asked: Implement the code review recommendations.
+- Done: Secured end-zone possession scores before contact, pending runoff can end a game before the next snap, midfield earns one first down per possession, and CPU zones follow the same limit as the editor. PR #17 (open).
+- Prod changes: none.
+- Checks: new fingerprint fbb8f4cae13ffe3a1f83cc1e568a93b3154484d6 OK, syntax and beta parity OK, gameplay rules PASS, tutorial PASS, monkey PASS, save and analytics PASS, online-list PASS, key-moment replay smoke test PASS, pinned online rule compatibility PASS with stubbed requests.
+- Open: Keep existing online games on their saved rules. Enable the new rules for future online games only after the web release and compatible function pin are live and Jared has approved the production change.
