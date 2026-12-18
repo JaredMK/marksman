@@ -105,7 +105,14 @@ Append one entry per session or PR, newest last. Format:
 
 ### 2026-12-18: Preserve saves and back off analytics
 - Asked: Implement the code review recommendations.
-- Done: Tutorial preserves saves, Pass & play confirms replacement, and analytics backs off with a bounded queue. PR #13 (open), stacked on PR #12.
+- Done: Tutorial preserves saves, Pass & play confirms replacement, saved TD limits survive reloads, and analytics backs off with a bounded queue. PR #13 (open), stacked on PR #12.
 - Prod changes: none.
 - Checks: syntax and beta parity OK, original fingerprint OK, tutorial PASS, monkey PASS, save and analytics regression PASS.
 - Open: Jared's review and merge approval.
+
+### 2026-12-18: Make game checks repeatable
+- Asked: Implement the code review recommendations.
+- Done: Added a full offline check command, fingerprint assertion, fixed clock analysis, and isolated online test runner. PR #14 (open).
+- Prod changes: none.
+- Checks: original fingerprint OK, clock fixture PASS in all three modes, mocked online game and project restrictions PASS.
+- Open: Run the online suite on an isolated Supabase project. GitHub rejected adding a new Actions workflow because the credential lacks workflow scope, so the checks run locally.

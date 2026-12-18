@@ -1831,13 +1831,15 @@ const SAVE = {
   game() {                            // a local game worth continuing, or null
     const s = SAVE.read(SAVE.K.game), g = s && s.game, F = CONFIG.field; if (s && s.pp && s.pp.sq && s.pp.nm) ppTeams(s.pp);      // a Pass & play game's own two teams
     const num = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
-    const ok = g && (s.mode === 'pvp' || (s.mode === 'cpu' && g.cpu && CONFIG.ai[g.cpu.level])) && Array.isArray(g.score) && g.score.length === 2 && g.score.every(v => num(v, 0, CONFIG.rules.tdsToWin - 1))
+    const savedTarget = RULES.clean(g?.cfg?.settings).tdsToWin ?? RULES.SPEC.tdsToWin[2];
+    const maxScore = g?.win === 'clock' ? Number.MAX_SAFE_INTEGER : savedTarget - 1;
+    const ok = g && (s.mode === 'pvp' || (s.mode === 'cpu' && g.cpu && CONFIG.ai[g.cpu.level])) && Array.isArray(g.score) && g.score.length === 2 && g.score.every(v => num(v, 0, maxScore))
       && num(g.down, 1, 5) && num(g.los, F.minLos, F.length - 1) && num(g.offense, 0, 1) && Array.isArray(g.teams) && g.teams.every(t => TEAMS[t]);
     return ok ? s : null;
   },
   net() { const s = SAVE.read(SAVE.K.net); return s && /^[A-Z]{4}$/.test(s.code) && Date.now() - s.at < CONFIG.save.netMaxAgeMs ? s : null; },
 };
-const ui = { phase: 'title', sel: 1, scrub: 0, cam: { x: 13, y: 20, z: 1 }, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null, level: LEVELS.indexOf(SET.level) < (SET.unlocked | 0 || 1) ? SET.level : 'easy', downs: 0, mem: AI.newMemory(), paused: null, save: SAVE.game() };
+const ui = { phase: 'title', sel: 1, scrub: 0, cam: { x: 13, y: 20, z: 1 }, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null, level: LEVELS.indexOf(SET.level) < (SET.unlocked | 0 || 1) ? SET.level : 'easy', downs: 0, mem: AI.newMemory(), paused: null, save: null };
 BB.ui = ui; BB.tourDbg = { credit: r => credit(r), edge: i => edgeIdx(i), needs: ids => needs(ids) };      // for tests
 
 /* ---------- pixel font: 5x7 capitals for text, 3x5 digits for jersey numbers ---------- */
@@ -5383,7 +5385,7 @@ function loop(now) {
   placeWarn();
   requestAnimationFrame(loop);
 }
-newGame(); resize(); ui.cam = camClamp(autoCam('title'));
+newGame(); ui.save = SAVE.game(); resize(); ui.cam = camClamp(autoCam('title'));
 { const z = $('vc').querySelectorAll('[data-a="zoom"]'); z[0].innerHTML = T('-'); z[1].innerHTML = T('+'); $('vcFit').innerHTML = T('Fit') + '<br>' + T('field'); }
 { const q = new URLSearchParams(location.search), room = (q.get('room') || '').toUpperCase(), fr = /^[A-Za-z0-9]{3,14}$/.test(q.get('friend') || '') ? q.get('friend') : null, back = ON.fromUrl();
   if (fr) ON.pend(fr); if (fr || q.has('games')) try { history.replaceState(null, '', location.pathname); } catch (e) {}
