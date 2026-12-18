@@ -58,6 +58,7 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:
 .tut{outline:3px solid var(--glow);outline-offset:2px;animation:tutp 1s steps(1) infinite}
 @keyframes tutp{50%{outline-color:transparent}}
 #pTop:empty{display:none}
+.previewCoach{max-width:100%;margin-top:4px;padding:3px 4px;border-top:1px solid #695746}
 .row{display:flex;gap:4px;align-items:stretch}
 button{flex:1;min-width:0;min-height:40px;border:2px solid var(--dim);border-radius:0;background:var(--btn);padding:2px;touch-action:manipulation;box-shadow:2px 2px 0 #000;line-height:1;font:inherit}
 button:active{transform:translate(2px,2px);box-shadow:none}
@@ -143,6 +144,10 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 #pAct button.ic{width:36px}
 #pAct button img.px{margin:2px}
 #pBar{align-items:center}
+#pBar.previewPlayback{flex-wrap:wrap}
+#pBar.previewPlayback #tlWrap{order:-1;flex:0 0 100%}
+#pBar.previewPlayback #barL{flex:1}
+#pBar.previewPlayback #barR{flex:none}
 #barL,#barR{display:flex;gap:4px;align-self:stretch}
 #barL:empty,#barR:empty,#pAct:empty{display:none}
 #pAct .sm.st{min-width:0}
@@ -1830,6 +1835,7 @@ const BB = { driveRulesVersion: 2, ROSTER, TEAMS, teamPlayers, teamNames, AI, li
    ===================================================================== */
 if (typeof document !== 'undefined') (function initUI() {
 const $ = id => document.getElementById(id);
+const QUICK_PREVIEW = document.documentElement.hasAttribute('data-quick-preview');
 const PAL = { fd: '#f8e020', ez: '#557f2e', ez2: '#4b7428', k: '#2a1810', w: '#fff6d8', dim: '#cfc09a', glow: '#ffd76a', red: '#e03a2a', blue: '#8fe0ff', rush: '#ff6a4a',
   g1: '#7da33c', g2: '#6f9636', g3: '#567c2c', gl: '#a6c452', dirt: '#b58a4e', dirt2: '#96703c', roof: '#8a4a32', roof2: '#6d3826', side: '#e8d8b0', side2: '#cdbb90',
   door: '#8a2a2e', wood: '#a87848', wood2: '#86603a', must: '#e0a82e', cran: '#b0263a', cran2: '#861a2a', forest: '#2f6e4a', forest2: '#22523a', navy: '#2a3f7a',
@@ -1837,7 +1843,7 @@ const PAL = { fd: '#f8e020', ez: '#557f2e', ez2: '#4b7428', k: '#2a1810', w: '#f
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
 const LEVELS = ['easy', 'medium', 'hard'];
-const SET_DEF = { slowmo: false, sound: true, music: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
+const SET_DEF = { slowmo: false, sound: true, music: true, level: 'easy', autoNext: false, autoResult: QUICK_PREVIEW ? false : undefined, win: null, unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {}
   if (!(o.ver >= 2)) { delete o.autoNext; o.ver = 2; }      // settings v2: "Next button" became the default, once, for everyone
   if (!(o.ver >= 3)) { delete o.win; o.ver = 3; }           // v3: the win condition is only a player's choice if they made one
@@ -2542,7 +2548,7 @@ const RULES = (() => {
   const rd = () => { try { const o = JSON.parse(localStorage.getItem(K.cfg) || 'null'); return o && o.profile === profile && o.settings ? { profile, version: o.version | 0, settings: clean(o.settings) } : null; } catch (e) { return null; } };
   let pending = rd();             // last good config (the cache), until a fresher one arrives
   function fetchCfg() {
-    if (typeof fetch !== 'function') return;
+    if (QUICK_PREVIEW || typeof fetch !== 'function') return;
     const A = CONFIG.analytics, ctl = typeof AbortController === 'function' ? new AbortController() : null, t = setTimeout(() => ctl && ctl.abort(), 3000);
     try { fetch(`${A.url.replace('/events', '/game_config')}?profile=eq.${profile}&select=profile,settings,version`, { headers: { apikey: A.key }, signal: ctl ? ctl.signal : undefined })
       .then(r => r.ok ? r.json() : null).then(rows => { const r = rows && rows[0]; if (!r || r.profile !== profile) return; pending = { profile, version: r.version | 0, settings: clean(r.settings) };
@@ -2635,7 +2641,7 @@ const TRACK = (() => {
   const store = () => ls.set(K.q, JSON.stringify(q));
   const sent = r => r.ok || (r.status >= 400 && r.status < 500 && ![408, 425, 429].includes(r.status));
   async function flush(closing = false) {
-    if (!q.length || typeof fetch !== 'function' || Date.now() < retryAt || (!closing && inFlight.size)) return;
+    if (QUICK_PREVIEW || !q.length || typeof fetch !== 'function' || Date.now() < retryAt || (!closing && inFlight.size)) return;
     const out = q.filter(e => !inFlight.has(e)).slice(0, closing ? 50 : A.batch);
     if (!out.length) return;
     out.forEach(e => inFlight.add(e));
@@ -2664,6 +2670,7 @@ const TRACK = (() => {
     }
   }
   function ev(type, data, g) {
+    if (QUICK_PREVIEW) return;
     try { if (ui.dev) data = Object.assign({}, data, { dev: true });
       if (ON.id) data = Object.assign({}, data, { account_id: ON.id }, game.mode === 'net' && game.net && game.net.role === 'turns' ? { by_turns: true } : {});      // signed in: events say whose they are      // dev mode: every event says so, and the admin leaves them out by default
       q.push({ player_id: pid, session_id: sid, game_id: g === undefined ? gid : g, ref: ls.get(K.ref), platform, type, client_ts: new Date().toISOString(), data: data || {} }); if (q.length > A.keep) q.shift(); store(); if (q.length >= A.batch) flush(); } catch (e) {}
@@ -2735,6 +2742,57 @@ function startMatch(mode) {
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null;
   TRACK.start();
   wishThen(startDown);
+}
+// Standalone preview: use the standard match, plans and playback with a shorter end condition.
+const PREVIEW_CALLS = {
+  off: [['slants', 'Quick slant'], ['qbSweep', 'QB sweep'], ['deepShot', 'Deep shot']],
+  def: [['manFree', 'Man free'], ['cover2', 'Two deep'], ['blitz2', 'Blitz two']]
+};
+function startQuickPreview(length) {
+  if (!QUICK_PREVIEW) return;
+  const short = length === 'short';
+  RULES.apply(null);
+  newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' }, win: short ? 'tds' : 'either', offense: 0 });
+  ui.quickPreview = { short, possessions: 0, done: false, edit: false, call: '', advice: '' };
+  ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.walkPend = null;
+  ui.unlockedNow = null; ui.dinLine = null; ui.resultAt = null;
+  startDown();
+}
+function loadPreviewCall(side, id) {
+  const off = side === 'off';
+  const calls = off ? AI.OFF_PLAYS : AI.DEF_PLAYS;
+  const index = calls.findIndex(call => call.id === id);
+  if (index < 0 || !PREVIEW_CALLS[side].some(([choice]) => choice === id)) return false;
+  const of = ui.offForms[ui.offPick], df = ui.defForms[ui.defPick];
+  const plan = off ? AI.offPlan(index, of, df.pts, ui.los, teamNames(offId(), 'off'))
+    : AI.defPlan(index, df, of.pts, ui.los, teamNames(defId(), 'def'));
+  if (!plan) return false;
+  if (off) ui.offPlan = plan;
+  else ui.defPlan = plan;
+  ui.quickPreview.call = id;
+  return true;
+}
+function previewAdvice(pre, run) {
+  const r = run.result, th = run.events.find(e => e.type === 'throw');
+  const catchEvent = run.events.find(e => e.type === 'catch');
+  if (pre.offense === 0) {
+    if (r.type === 'sack') return 'Pressure got there. Try a quick slant to get the ball out earlier.';
+    if ((r.type === 'int' || r.why === 'breakup') && r.how === 'zone')
+      return "The zone defender broke on the throw. Try sending a receiver to the flat.";
+    if (r.type === 'int' || r.why === 'breakup')
+      return 'The defender beat your receiver to the ball. Change the first read or break the route outside.';
+    if (r.type === 'td') return '';
+    if (r.type === 'incomplete') return 'Try shortening your first route so the quarterback has an earlier target.';
+    if (catchEvent) return 'That route got a catch. Try changing one other route and keep this one as your first read.';
+    return r.y >= pre.los + 4 ? 'The run found space. Try a pass from the same formation.' : 'The run was crowded. Try a quick pass to make the defense cover more ground.';
+  }
+  if (r.type === 'sack') return 'Your rush got home. If they throw quicker next time, keep a defender underneath.';
+  if (r.type === 'int' || r.why === 'breakup') return 'Your coverage closed the window. Try the same call from another formation.';
+  if (th && catchEvent) return th.y > pre.los + 10
+    ? 'They found room deep. Try Two deep or drag a zone farther back.'
+    : 'They got the ball out short. Try moving one defender into the underneath lane.';
+  if (r.type === 'incomplete') return 'The pass fell incomplete. Keep a deep defender if you send extra rushers.';
+  return 'They kept it on the ground. Try moving a zone closer to where the runner went.';
 }
 // Pass & play: each side picks a colour team and a name. Side 0 plays the PIE roster and side 1 GRAVY, in the colours picked (an away shirt if the two clash)
 const ppName = v => String(v || '').toUpperCase().replace(/[^A-Z0-9 ]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
@@ -3360,6 +3418,11 @@ function nextDown() {
 function reveal() {                    // both formations are locked: show them, then the defense draws first
   const o = game.offense, of = ui.offForms[ui.offPick], df = ui.defForms[ui.defPick];
   ui.offPlan = makeOffPlan(of, teamNames(offId(), 'off')); ui.defPlan = makeDefPlan(df, teamNames(defId(), 'def'));
+  if (ui.quickPreview) {
+    const side = isCpu(o) ? 'def' : 'off';
+    ui.quickPreview.edit = false;
+    loadPreviewCall(side, PREVIEW_CALLS[side][0][0]);
+  }
   if (isCpu(1 - o)) { ui.defPlan = AI.planDefense(aiCtx({ form: df, offForm: of, names: teamNames(defId(), 'def'), offNames: teamNames(offId(), 'off') })); setPhase('planOff'); }
   else setPhase('planDef');
 }
@@ -3423,7 +3486,7 @@ function walkThen(then) {
 }
 function walkDone() { const w = ui.walk; if (!w) return false; ui.walk = null; w.then(); updateUI(); return true; }
 function unlockCheck() {
-  ui.unlockedNow = null; if (game.mode !== 'cpu' || game.winner !== 0 || ui.tut || !game.cpu || game.tour) return;      // Turkey Bowl games don't open Quick Play levels
+  ui.unlockedNow = null; if (QUICK_PREVIEW || game.mode !== 'cpu' || game.winner !== 0 || ui.tut || !game.cpu || game.tour) return;      // Turkey Bowl games don't open Quick Play levels
   const i = LEVELS.indexOf(game.cpu.level); if (i < 0 || i + 1 >= LEVELS.length || (SET.unlocked || 1) > i + 1) return;
   SET.unlocked = i + 2; saveSet(); ui.unlockedNow = LEVELS[i + 1];
 }
@@ -3443,9 +3506,15 @@ function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && 
   const pre = { los: ui.los, down: game.down, offense: game.offense, firstDownEarned: game.firstDownEarned, driveDowns: game.driveDowns, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); if (isTurns()) turnAfter(); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); if (isTurns()) turnAfter();
+  const match = ui.quickPreview;
+  if (match) {
+    if (match.short && game.offense !== pre.offense && ++match.possessions === 2) match.done = true;
+    match.advice = match.done || game.winner != null ? '' : previewAdvice(pre, ui.run);
+  }
+  dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
-  if (ui.tut) return;                  // tutorial downs are never saved
+  if (ui.tut || QUICK_PREVIEW) return; // tutorial and prototype downs are never saved
   game.deal = (Math.random() * 2 ** 31) | 0;      // the next down's formation choices, dealt now so a reload shows the same three
   if (game.tour) { if (ui.tour && ui.tour.id === game.tour) { ui.tour.cur = { gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: Object.assign({ deal: game.deal, score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu, winner: game.winner, order: game.order }, clockState()) }; tsave(); } return; }      // a Turkey Bowl game lives in the tournament's save
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
@@ -3646,14 +3715,26 @@ const actions = {
   hChal() { onGo('challenge'); },
   hRand() { onGo('random'); },
   how() { startTut(); },
-  menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; ui.card = null; probeSaved(); },
-  again() { startMatch(game.mode); },
+  menu() { ui.quickPreview = null; if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; ui.card = null; probeSaved(); },
+  again() { if (ui.quickPreview) return startQuickPreview(ui.quickPreview.short ? 'short' : 'full'); startMatch(game.mode); },
+  quickPreview(v) { startQuickPreview(v); },
+  previewCall(id) {
+    const off = ui.phase === 'planOff';
+    if (!ui.quickPreview || (!off && ui.phase !== 'planDef')) return;
+    if (loadPreviewCall(off ? 'off' : 'def', id)) {
+      ui.undo = []; ui.step = 'routes'; ui.arm = false; ui.blockPick = -1;
+      planChanged(true);
+    }
+  },
+  previewEdit() {
+    if (ui.quickPreview) ui.quickPreview.edit = !ui.quickPreview.edit;
+  },
   pause() { if (ui.paused !== 'lost') ui.paused = isTurns() ? 'turns' : isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
   restart() { const live = ui.phase === 'play'; ui.paused = null; ui.pb = { t: 0, o: 0, playing: true, live, hold: 0, didHold: live }; if (live) SFX.play('snap'); },
   quit() { ui.paused = 'confirm'; },
   quitNo() { ui.paused = isNet() ? null : 'menu'; },
-  quitYes() { ui.tut = null; TRACK.end(false); if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
+  quitYes() { ui.quickPreview = null; ui.tut = null; TRACK.end(false); if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
   // play a friend
   friend() { ui.phase = 'net'; ui.net = { view: 'menu' }; },
   // accounts, friends, play by turns
@@ -3867,7 +3948,7 @@ const actions = {
     if (m.length) { ui.miss = { lines: m.map(x => x.text), hi: [].concat(...m.map(x => x.who)), until: performance.now() + CONFIG.ui.missMs }; return SFX.play('tap'); }   // not ready: say exactly why
     SFX.play('lock');
     { const sd = ui.phase === 'planOff' ? 'off' : 'def'; planDone(sd);      // the play goes in this device's playbook under its formation (not the tutorial's)
-      if (!ui.tut) { const off = sd === 'off', form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
+      if (!ui.tut && !QUICK_PREVIEW) { const off = sd === 'off', form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
         if (form) BOOK.record(sd, off ? ui.offPlan : ui.defPlan, form, off ? ui.defPlan.players : ui.offPlan.players); } }
     if (isNet()) {                     // send only the locked-in plan; the host runs the play when both are in
       const side = ui.phase === 'planOff' ? 'off' : 'def', plan = side === 'off' ? ui.offPlan : ui.defPlan;
@@ -3905,7 +3986,7 @@ const actions = {
       ui.tut = null; SET.tutDone = true; saveSet(); newGame(); ui.run = ui.pb = null; ui.phase = 'tutDone'; return;
     }
     if (isTurns()) return turnNext();
-    if (game.winner != null) { ui.phase = 'over'; ui.rematch = false; return; }
+    if (ui.quickPreview?.done || game.winner != null) { ui.phase = 'over'; ui.rematch = false; return; }
     if (!isNet()) return startDown();
     waitFor('next');
     if (isHost()) netReady('host'); else NET.send({ t: 'ready' });
@@ -4053,7 +4134,7 @@ function openGamesFromNotification() {
   updateUI();
 }
 window.turkeyBowlOpenGames = openGamesFromNotification;
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+if (!QUICK_PREVIEW && 'serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
   if (e.data && e.data.type === 'open-games') openGamesFromNotification();
 });
 /* ---------- remote play: the host owns the game; the guest sends picks and plans, and replays what the host recorded ---------- */
@@ -4097,7 +4178,7 @@ function netReady(who) {
 // rejoin: the guest remembers the room code and score; the host waits with the room open. Whoever comes back restarts the current down.
 const netForget = () => { SAVE.clear(SAVE.K.net); ui.rejoin = null; };
 function probeSaved() {                // on the main menu: offer Rejoin only if the saved room still answers and has a seat free
-  ui.rejoin = null; const s = SAVE.net(); if (!s || NET.up) return;
+  ui.rejoin = null; if (QUICK_PREVIEW) return; const s = SAVE.net(); if (!s || NET.up) return;
   NET.probe(s.code, free => { if (free && !NET.up) { ui.rejoin = s; updateUI(); } });
 }
 function netResync() {                 // host: the guest is back
@@ -4652,9 +4733,13 @@ const stop = s => /[.!?]$/.test(s) ? s : s + '.';
 function capHTML() {
   const ph = ui.phase, pb = ui.pb, tag = (s, c) => T(s, { c: c || '#8a7a5c' });
   if (ph === 'play' || ph === 'result') {
-    if (pb.key) return `<div>${tag('Key moment:', PAL.red)}${TN(stop(ui.an.text), PAL.glow)}</div>`;
-    if (ph === 'result' && !pb.playing && pb.t >= ui.run.dur - 0.01)
+    const advice = ui.quickPreview?.advice;
+    const cue = advice ? `<div class="previewCoach">${T('Coach', { s: 1, c: PAL.blue })}${T(advice, { s: 1 })}</div>` : '';
+    if (pb.key) return `<div>${tag('Key moment:', PAL.red)}${TN(stop(ui.an.text), PAL.glow)}</div>` + cue;
+    if (ph === 'result' && !pb.playing && pb.t >= ui.run.dur - 0.01) {
+      if (ui.quickPreview) return `<div class="big">${T(ui.result.head, { s: 3, c: PAL.glow })}</div><div>${ui.result.sub ? TN(stop(ui.result.sub)) : ''}</div>` + cue;
       return `<div class="big">${T(ui.result.head, { s: 3, c: PAL.glow })}</div>${ui.credit ? `<div>${TN(stop(ui.credit), '#8fd0a0')}</div>` : ''}<div>${ui.result.sub ? TN(stop(ui.result.sub)) : ''}${ui.dad ? '' : TN(stop(ui.an.text), PAL.dim)}</div>${ui.dad ? `<div>${T(ui.dad.who, { c: PAL.red })}${TN(ui.dad.text, PAL.glow)}</div>` : ''}`;
+    }
     if (pb.hold > 0 || (!pb.playing && Math.abs(pb.t - ui.an.t) < 0.12)) return `<div>${tag('Key moment:', PAL.red)}${TN(stop(ui.an.text), PAL.glow)}</div>`;
     let line = ui.lines[0]; for (const l of ui.lines) if (l.t <= pb.t + 0.01) line = l;
     return `<div>${ph === 'play' ? T('@', { c: Math.floor(performance.now() / 500) % 2 ? PAL.red : '#5a1a14' }) + tag('Rec', PAL.w) : tag(pb.playing ? 'Play >' : 'Pause ||', PAL.w)}${TN(line.text, PAL.w)}</div>`;
@@ -4679,6 +4764,8 @@ function drawMid() {
     const flash = stopped && now - ui.clkStopAt < CONFIG.ui.stopFlashMs && Math.floor((now - ui.clkStopAt) / 250) % 2 === 1;
     h += `<span class="clk">` + (game.sudden ? T('Sudden death', { c: '#ff9a8a' }) : (stopped ? T('||', { c: flash ? PAL.w : '#ff7a6a' }) : '') + T(clockLabel(ui.clk), { c: stopped ? (flash ? PAL.w : '#ff7a6a') : moving ? '#9fe0a0' : PAL.w })) + '</span>';
   }
+  if (ui.quickPreview?.short && !ui.quickPreview.done)
+    h += `<br>${T(game.offense === 0 ? 'Your drive' : 'CPU drive', { s: 1, c: PAL.dim })}`;
   if (isTurns()) { const g = ui.turn.v.game; h += `<span class="clk">${T(`${Math.max(0, g.rules.downs - g.state.used[game.offense])} downs left`, { c: PAL.w })}</span>`; }      // by turns: no clock, a count of downs
   setHTML($('mid'), h);
 }
@@ -4707,7 +4794,9 @@ function updateUI() {
   };
   const blockRow = a => '';      // who can be picked blinks on the field
   const afterBtn = p => !timed() ? '' : btn('after', p.after === 'clock' ? 'Stop the clock' : 'Go for yards', { v: p.after === 'clock' ? 'yards' : 'clock', cls: 'aft', s: 1 });      // timed games: yards, or the sideline. One button, tap to switch
-  const lockBtn = miss => { const t = nextTarget(); if (t && !t.lock) return btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis });      // until the play is ready, it shows the next step
+  const lockBtn = miss => {
+    if (ui.quickPreview && !miss) return btn('lock', ph === 'planOff' ? 'Snap' : 'Lock', { cls: 'go' });
+    const t = nextTarget(); if (t && !t.lock) return btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis });      // until the play is ready, it shows the next step
     return btn('lock', ui.phase === 'planOff' ? 'Hike!' : 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') }); };
   const planBar = miss => btn('undo', '', { cls: 'ic', dis: !ui.undo.length, raw: I('undo', { c: ui.undo.length ? PAL.w : PAL.dim }) })
     + btn('clear', ui.clearArm ? 'Sure?' : 'Clear', { cls: 'sm' + (ui.clearArm ? ' warn' : ''), s: 1 }) + btn('pv', ui.pvPlay ? 'Pause' : 'Preview', { cls: 'sm', on: !!ui.pvPlay }) + lockBtn(miss);
@@ -4716,6 +4805,14 @@ function updateUI() {
     steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
     top = row(opts.map((f, i) => btn('form', f.name, { s: f.name.length > 7 && innerWidth < 360 ? 1 : 2, v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
     barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
+  } else if (ui.quickPreview && !ui.quickPreview.edit && (ph === 'planOff' || ph === 'planDef')) {
+    const off = ph === 'planOff', calls = PREVIEW_CALLS[off ? 'off' : 'def'];
+    steps = T(off ? 'Pick a play or edit a route' : 'Pick coverage or edit a job', { c: PAL.glow, s: 1 });
+    top = row(calls.map(([id, label]) => btn('previewCall', label, { v: id, on: ui.quickPreview.call === id })).join(''));
+    act = btn('previewEdit', 'Edit plan', { cls: 'sm' }) + btn('pv', ui.pvPlay ? 'Pause' : 'Preview', { cls: 'sm', on: ui.pvPlay })
+      + btn('lock', off ? 'Snap' : 'Lock defense', { cls: 'go' });
+    topCls = off ? 'off' : 'def';
+    showTl = ui.pvPlay || ui.scrub > 0.03 || !!ui.tlDrag ? 'float' : false;
   } else if (ph === 'planOff') {
     const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = missing().length, need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => jerseyOf(P[i].role);
     const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n), s: 1, cls: 'rt' + (n === 'custom' && ui.arm ? ' need' : ''), raw: routeIcon(n, isOn(n) ? PAL.k : PAL.w, n === 'custom' || n === 'block' ? 0 : isOn(n) ? Math.sign(Math.round((a.pts[a.pts.length - 1].x - P[ui.sel].x) * 2)) : routeSide(n, P[ui.sel], ui.los, false)) });      // each picture breaks the way this player would run it
@@ -4760,13 +4857,16 @@ function updateUI() {
     showTl = true;
     barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' })
       + (!ui.tut && ph === 'result' ? btn('keyMoment', 'Key moment', { cls: 'sm', on: ui.pb.key }) : '');
-    barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm' + (ui.autoAt && ph === 'result' ? ' auto' : ''), dis: ph === 'play' });
+    barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : ui.quickPreview?.done || game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm' + (ui.autoAt && ph === 'result' ? ' auto' : ''), dis: ph === 'play' });
+  }
+  if (ui.quickPreview?.edit && (ph === 'planOff' || ph === 'planDef')) {
+    act = btn('previewEdit', 'Calls', { cls: 'sm', s: 1 }) + act;
   }
   { const t = ui.tut && !ui.paused ? tutTip() : null, tip = $('tip');
     const words = t && t[0] ? t[0].split(/\s+/).map(w => /\*/.test(w) ? `<span class="em">${T(w.replace(/\*/g, ''), { c: '#fff' })}</span>` : T(w, { c: PAL.k })).join('') : '';      // *word* = a key word, on a purple tag
     setHTML(tip, words && words + (t[2] ? btn(t[2][0], t[2][1], { cls: 'sm' }) : '')); tip.classList.toggle('show', !!words); ui.tutHi = t && t[1]; }
   setHTML($('pTop'), top); $('pTop').className = topCls; setHTML($('barL'), barL); setHTML($('barR'), barR); setHTML($('pAct'), act); $('barR').classList.toggle('wide', wide);
-  $('tlWrap').classList.toggle('show', !!showTl); { const pl = ph === 'planOff' || ph === 'planDef', fl = showTl === 'float', bar = $('pBar'); $('tlWrap').classList.toggle('plan', pl); bar.classList.toggle('float', fl); bar.style.bottom = fl ? $('main').clientHeight - $('cap').offsetTop + 'px' : ''; }
+  $('tlWrap').classList.toggle('show', !!showTl); { const pl = ph === 'planOff' || ph === 'planDef', fl = showTl === 'float', bar = $('pBar'); $('tlWrap').classList.toggle('plan', pl); bar.classList.toggle('float', fl); bar.classList.toggle('previewPlayback', !!ui.quickPreview && (ph === 'play' || ph === 'result')); bar.style.bottom = fl ? $('main').clientHeight - $('cap').offsetTop + 'px' : ''; }
   $('panel').classList.toggle('tutorial', !!ui.tut);
   document.querySelectorAll('.tut').forEach(e => e.classList.remove('tut')); if (ui.tutHi) { const e = document.querySelector(ui.tutHi); if (e) e.classList.add('tut'); }
   $('panel').style.display = top || barL || barR || showTl === 'in' ? '' : 'none';
@@ -4798,6 +4898,11 @@ function updateUI() {
   else if (ui.paused) setHTML(cvr, big('Paused') + btn('resume', 'Resume', { cls: 'go' }) + (ui.tut ? btn('tutQuit', 'Skip tutorial') : '') + (inPlay() ? btn('restart', 'Restart play') : '') + (game.tour && ui.tour ? btn('qbMenu', 'Change QB') : '') + gear('Settings') + btn('quit', 'Quit to menu'));
   else if (ph === 'levels') setHTML(cvr, big('Quick play') + LEVELS.map((l, i) => i < (SET.unlocked || 1) ? btn('quick', l, { v: l, on: ui.level === l }) : btn('quick', `${l} - win on ${LEVELS[i - 1]} to unlock`, { v: l, dis: true })).join('') + btn('quickGo', 'Play', { cls: 'go' }));
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }) + (ui.cover.skip ? btn('tutQuit', 'Skip tutorial') : ''));
+  else if (ph === 'over' && ui.quickPreview) {
+    const [you, cpu] = game.score;
+    setHTML(cvr, big(you === cpu ? 'Draw' : you > cpu ? 'You win!' : 'CPU wins')
+      + par(`You ${you} - ${cpu} CPU`) + btn('again', 'Rematch', { cls: 'go' }) + btn('menu', 'Menu'));
+  }
   else if (ph === 'over' && game.tour) setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) : '') + big(game.winner === 0 ? 'You win!' : `${tn(game.winner)} win`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
     + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out.', PAL.dim) + btn('tNext', 'Continue', { cls: 'go' }));
   else if (ph === 'over' && isTurns()) { const g = ui.turn.v.game, m = mine(), w = g.winner, d = g.rated && g.delta ? g.delta[m] : null, nm = ui.turn.opp.username;
@@ -4820,8 +4925,11 @@ function updateUI() {
   if (ph === 'title') {
     const sv = ui.save, rj = ui.rejoin, line = (g, extra) => `<div class="hd">${T(`${TEAMS[g.teams[0]].name} ${g.score[0]} - ${g.score[1]} ${TEAMS[g.teams[1]].name}`)}</div>` + (extra ? `<div class="hd">${T(extra, { c: PAL.dim })}</div>` : '');
     const ts = TSAVE.read(), tline = t => { const me = t.teams.findIndex(x => x.human); return `<div class="hd">${T(`${t.teams[me].full}, ${t.level}`)}</div><div class="hd">${T(t.stage === 'draft' ? `Drafting: pick ${t.pick + 1} of 32` : t.stage === 'done' ? 'Finished' : t.stage === 'legs' ? 'Turkey legs to hand out' : `${ROUNDN[t.round] || ''}${t.stage === 'game' && t.cur ? `: ${t.cur.game.score[0]} - ${t.cur.game.score[1]}` : ''}`, { c: PAL.dim })}</div>`; };
-    const first = !SET.tutDone && !sv && !ts && !rj && !((SET.unlocked | 0) > 1); $('menu').classList.toggle('first', first);      // first launch: only the tutorial, until it has been finished once
-    setHTML($('menu'), first ? btn('how', 'Play Tutorial', { cls: 'go' }) + `<div class="credit">${T('by JarHead Labs', { c: PAL.dim })}<a href="../privacy/">${T('Privacy', { c: PAL.dim })}</a></div>` : (rj ? card(`Online game ${rj.code}`, line(rj, '') + row(btn('rejoin', 'Rejoin', { cls: 'go' }) + btn('rejoinX', 'Forget'))) : '')
+    const first = !QUICK_PREVIEW && !SET.tutDone && !sv && !ts && !rj && !((SET.unlocked | 0) > 1); $('menu').classList.toggle('first', first);      // first launch: only the tutorial, until it has been finished once
+    setHTML($('menu'), QUICK_PREVIEW ? card('Quick play preview',
+      par('One drive each. Score on offense, then hold on defense.', PAL.dim)
+      + btn('quickPreview', 'Short match', { v: 'short', cls: 'go' }) + btn('quickPreview', 'Full match', { v: 'full' }))
+      : first ? btn('how', 'Play Tutorial', { cls: 'go' }) + `<div class="credit">${T('by JarHead Labs', { c: PAL.dim })}<a href="../privacy/">${T('Privacy', { c: PAL.dim })}</a></div>` : (rj ? card(`Online game ${rj.code}`, line(rj, '') + row(btn('rejoin', 'Rejoin', { cls: 'go' }) + btn('rejoinX', 'Forget'))) : '')
       + (sv ? card(sv.mode === 'cpu' ? 'Quick Game in progress' : 'Game in progress', line(sv.game, sv.mode === 'cpu' ? `vs computer, ${sv.game.cpu.level}` : 'same phone') + row(btn('saveGo', 'Continue', { cls: 'go' }) + btn('saveNew', ui.svArm ? 'Sure? Tap again' : 'Discard', { cls: ui.svArm ? 'warn' : '' }))) : '')
       + (ts ? card('Turkey Bowl in progress', tline(ts) + row(btn('tCont', 'Continue', { cls: 'go' }) + btn('tAbandon', ui.tAbArm ? 'Sure? Tap again' : 'Abandon', { cls: ui.tAbArm ? 'warn' : '' }))) : '')
       + (ON.id && ui.onNote ? card('Play by turns', `<div class="hd">${T(ui.onNote === 1 ? '1 game is waiting on you' : `${ui.onNote} games are waiting on you`, { c: PAL.dim })}</div>` + btn('turns', 'Your games', { cls: 'go' })) : '')
@@ -5433,9 +5541,9 @@ function loop(now) {
   placeWarn();
   requestAnimationFrame(loop);
 }
-newGame(); ui.save = SAVE.game(); resize(); ui.cam = camClamp(autoCam('title'));
+newGame(); ui.save = QUICK_PREVIEW ? null : SAVE.game(); resize(); ui.cam = camClamp(autoCam('title'));
 { const z = $('vc').querySelectorAll('[data-a="zoom"]'); z[0].innerHTML = T('-'); z[1].innerHTML = T('+'); $('vcFit').innerHTML = T('Fit') + '<br>' + T('field'); }
-{ const q = new URLSearchParams(location.search), room = (q.get('room') || '').toUpperCase(), fr = /^[A-Za-z0-9]{3,14}$/.test(q.get('friend') || '') ? q.get('friend') : null, back = ON.fromUrl();
+if (!QUICK_PREVIEW) { const q = new URLSearchParams(location.search), room = (q.get('room') || '').toUpperCase(), fr = /^[A-Za-z0-9]{3,14}$/.test(q.get('friend') || '') ? q.get('friend') : null, back = ON.fromUrl();
   if (fr) ON.pend(fr); if (fr || q.has('games')) try { history.replaceState(null, '', location.pathname); } catch (e) {}
   if (back || fr || q.has('games')) { onGo(); if (back && back.err) ui.on.err = back.err; }      // back from a sign-in link, a friend's invite link, or a tapped notification: straight to Play by turns
   else if (/^[A-Z]{4}$/.test(room)) { ui.phase = 'net'; ui.net = { view: 'invite', code: room }; }
