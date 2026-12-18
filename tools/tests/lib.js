@@ -2,10 +2,10 @@
 // The repo is served from disk under a fake origin with the GitHub Pages path (/marksman/...), and analytics are answered with a fake 201.
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '../..'), ORIGIN = 'http://tb.test', TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css' };
-async function open({ page: pg = 'play', width = 390, height = 844, seedStorage, offline = true } = {}) {      // offline: no Supabase, no PeerJS (the admin rules fall back to their defaults)
+async function open({ page: pg = 'play', width = 390, height = 844, seedStorage, offline = true, events = r => r.fulfill({ status: 201, body: '' }) } = {}) {      // offline: no Supabase, no PeerJS (the admin rules fall back to their defaults)
   const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true });
-  await ctx.route('**/rest/v1/events**', r => r.fulfill({ status: 201, body: '' }));      // analytics: never reach the production table
-  if (offline) { await ctx.route(/supabase\.co\//, r => r.fulfill({ status: /\/events/.test(r.request().url()) ? 201 : 200, contentType: 'application/json', body: '[]' })); await ctx.route(/unpkg\.com/, r => r.abort()); }
+  await ctx.route('**/rest/v1/events**', events);      // analytics: never reach the production table
+  if (offline) { await ctx.route(/supabase\.co\/(?!rest\/v1\/events)/, r => r.fulfill({ status: /\/events/.test(r.request().url()) ? 201 : 200, contentType: 'application/json', body: '[]' })); await ctx.route(/unpkg\.com/, r => r.abort()); }
   await ctx.route(ORIGIN + '/**', r => {
     let p = decodeURIComponent(new URL(r.request().url()).pathname).replace(/^\/marksman/, ''); if (p.endsWith('/')) p += 'index.html';
     const f = path.join(ROOT, p); if (!f.startsWith(ROOT) || !fs.existsSync(f)) return r.fulfill({ status: 404, body: 'not found' });
