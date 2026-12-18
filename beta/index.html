@@ -2541,6 +2541,7 @@ const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner'
 const netGame = () => Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() }, clockState());
 /* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
 /* ---------- accounts, friends, play by turns: this phone's line to the server (design: analysis/ONLINE.md). Nothing here runs until someone signs in ---------- */
+const nativePush = () => window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.turkeyBowlRequestPush;
 const ON = (() => {
   const A = CONFIG.analytics, API = A.url.replace(/\/rest\/.*/, ''), K = { s: 'turkeybowl.acct', seen: 'turkeybowl.seen', friend: 'turkeybowl.friend', push: 'turkeybowl.push', apns: 'turkeybowl.apns' };
   const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
@@ -2583,7 +2584,16 @@ const ON = (() => {
       const key = (await O.fn({ action: 'vapid' })).key, sb = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
       await O.rpc('push_register', { p_kind: 'web', p_endpoint: sb.endpoint }); ls.set(K.push, sb.endpoint);
     },
-    apns(t) { if (t) ls.set(K.apns, t); const k = ls.get(K.apns); if (k && s && me && ls.get(K.push) !== k) O.rpc('push_register', { p_kind: 'apns', p_endpoint: k }).then(() => ls.set(K.push, k)).catch(() => {}); },      // the iOS app's device token
+    async apns(t) {
+      if (t) ls.set(K.apns, t);
+      const k = ls.get(K.apns), id = O.id;
+      if (!k || !id || !me) return false;
+      if (ls.get(K.push) === k) return true;
+      await O.rpc('push_register', { p_kind: 'apns', p_endpoint: k });
+      if (O.id !== id) return false;
+      ls.set(K.push, k);
+      return true;
+    },
   };
   return O;
 })();
@@ -3397,7 +3407,7 @@ function tuneNow() {      // [tune, level]: menus, the Turkey Bowl draft, the ga
   if (['title', 'mantel', 'levels', 'how', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph) || !game.teams) return ['title', 1];
   return [game.warn2 || lineToGain(game.los) >= CONFIG.field.length ? 'two' : game.final ? 'final' : 'plan', ph === 'play' ? 0.45 : ph === 'wish' || ph === 'g2' ? 0.6 : 1];
 }
-function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
+function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused && SET.autoResult !== false ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
@@ -3440,6 +3450,7 @@ const curPlan = () => ui.phase === 'planOff' ? ui.offPlan : ui.defPlan;
 const hasRoute = q => !!q.assign && q.assign.type === 'route' && q.assign.pts.length > 0;
 function pushUndo() { ui.undo.push(JSON.stringify({ plan: curPlan(), sel: ui.sel, step: ui.step })); if (ui.undo.length > 40) ui.undo.shift(); }
 function planChanged(rebuild = true) {
+  ui.previewPending = false;
   const sig = JSON.stringify([ui.phase, ui.offPlan, ui.defPlan]);      // any change to routes, reads, jobs or throw timing: back to the snap, paused. The preview only plays when asked
   if (sig !== ui.planSig) { ui.planSig = sig; ui.scrub = 0; ui.pvPlay = false; }
   if (ui.phase === 'planOff') {
@@ -3625,7 +3636,12 @@ const actions = {
   onOut() { onRun(async () => { await ON.out(true); ui.onNote = 0; ui.on.view = 'signin'; }); },
   onDel() { if (!onArm('onDel|undefined')) return; onRun(async () => { await ON.rpc('delete_account'); await ON.out(); ui.onNote = 0; ui.on.view = 'signin'; ui.on.msg = 'Your account and everything in it has been deleted.'; }, 'Deleting...'); },
   onAdd() { const n = ($('ofriend').value || '').trim(); if (!n) return; onRun(async () => { const r = await ON.rpc('friend_request', { p_username: n }); $('ofriend').value = ''; ui.on.msg = r === 'accepted' ? `You and ${n} are friends.` : r === 'already' ? `${n} is already on your list.` : `Asked ${n}.`; await onFriends(); }); },
-  onInvite() { const u = `${location.origin}${location.pathname}?friend=${ON.me.username}`; try { navigator.clipboard.writeText(u).catch(() => fallbackCopy(u)); } catch (e) { fallbackCopy(u); } ui.on.msg = 'Invite link copied. Send it to a friend.'; },
+  onInvite() {
+    const u = new URL(window.TB_INVITE_BASE || location.pathname, location.href);
+    u.searchParams.set('friend', ON.me.username);
+    try { navigator.clipboard.writeText(u.href).catch(() => fallbackCopy(u.href)); } catch (e) { fallbackCopy(u.href); }
+    ui.on.msg = 'Invite link copied. Send it to a friend.';
+  },
   fDo(v) {                           // a friend's row: play, accept, decline, remove, block, unblock
     const [k, i] = String(v).split(':'), F = ui.on.fr, f = F && (k === 'unblock' ? F.blocked : F.friends)[+i]; if (!f || ((k === 'block' || k === 'remove') && !onArm('fDo|' + v))) return;
     onRun(async () => {
@@ -3644,7 +3660,11 @@ const actions = {
   },
   qJoin() { ui.on.view = 'games'; onRun(qJoin); },
   qLeave() { onRun(async () => { await ON.rpc('queue_leave'); await onGames(); }); },
-  pushOn() { onRun(async () => { await ON.pushOn(); ui.on.msg = 'Notifications are on.'; }); },
+  pushOn() {
+    const native = nativePush();
+    if (native) { native.postMessage({}); return; }
+    onRun(async () => { await ON.pushOn(); ui.on.msg = 'Notifications are on.'; });
+  },
   turnList() { turnList(); },
   turnQuit() { if (!onArm('turnQuit|undefined')) return; const id = ui.turn.id; turnList('', () => ON.rpc('game_forfeit', { p_game: id })); },
   netHost() {
@@ -3834,6 +3854,12 @@ const actions = {
     ui.pvPlay = !ui.pvPlay; if (ui.pvPlay && ui.scrub >= Math.min(CONFIG.sim.timelineMax, ui.preview.dur) - 0.05) ui.scrub = 0;
   },
   replay() { stopAuto(); ui.pb = { t: 0, o: 0, playing: true, live: false, hold: 0, didHold: false }; },
+  keyMoment() {
+    if (ui.phase !== 'result' || !ui.an || !ui.run) return;
+    stopAuto();
+    ui.pb = { t: clamp(ui.an.t, 0, ui.run.dur), o: 0, playing: false, live: false, hold: 0, didHold: true, key: true };
+  },
+  autoResult() { SET.autoResult = SET.autoResult === false; saveSet(); if (SET.autoResult === false) stopAuto(); },
   next() {
     stopAuto(); if (ui.phase !== 'result' && ui.phase !== 'play') return;
     if (ui.tut) {                    // tutorial: after the offense down, the same field with the computer on offense; after that, done
@@ -3861,7 +3887,7 @@ function onGo(want) {                  // Play by turns: sign in, pick a name, t
 async function onIn() {                // signed in: the profile; then a friend's invite link, if one brought them here; then Your games
   const o = ui.on, me = ON.me || await ON.profile();
   if (!me) { o.view = 'name'; if (o.col == null) o.col = Math.floor(Math.random() * SQUADS.length); return; }
-  ON.apns(); linkDevice(); const f = ON.pend(); ON.pend(null);
+  ON.apns().catch(() => {}); linkDevice(); const f = ON.pend(); ON.pend(null);
   if (f && f.toLowerCase() !== me.username.toLowerCase()) { o.view = 'friends'; try { const r = await ON.rpc('friend_request', { p_username: f }); o.msg = r === 'accepted' ? `You and ${f} are friends.` : `Asked ${f} to be friends.`; } catch (e) { o.err = e.message; } return onFriends(); }
   if (o.want === 'profile') { o.want = null; o.view = 'profile'; o.oname = me.username; o.col = me.colors; return onStats(); }
   if (o.want === 'challenge') { o.want = null; o.view = 'challenge'; return onFriends(); }
@@ -3901,7 +3927,7 @@ function onHTML(big, par, card) {
           return card(`${g.opp.username} (${g.opp.rating})`, (g.status === 'invited' ? '' : hd(`You ${sc[g.me]} - ${sc[1 - g.me]}${g.rated ? ', rated' : ''}`)) + hd(s.t, s.mine ? PAL.glow : PAL.dim)
             + (s.k === 'invite' ? row(b('accept', 'Accept', true) + b('decline', 'No thanks')) : s.k === 'asked' ? b('quit', 'Take it back') : s.k === 'watch' ? b('open', 'Watch', true) : s.k === 'play' ? row(b('open', 'Play', true) + b('quit', 'Forfeit')) : s.k === 'wait' ? b('quit', 'Forfeit') : '')); }).join('')
       + (L && L.queued ? card('Find random opponent', hd('Searching...', PAL.dim) + btn('qLeave', 'Stop searching')) : btn('qJoin', 'Find random opponent')) + orow(btn('onView', 'Challenge', { v: 'challenge' }) + btn('onView', 'Friends', { v: 'friends' }))
-      + (ON.pushOk() && !ON.pushed ? btn('pushOn', 'Turn alerts on') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Back')); }
+      + ((nativePush() || ON.pushOk()) && !ON.pushed ? btn('pushOn', 'Turn alerts on') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Back')); }
   if (v === 'challenge') { const F = (o.fr || { friends: [] }).friends.filter(f => f.status === 'accepted');      // a friend from the list, or anyone by username
     return big('Challenge') + say + (o.fr && !F.length ? par('No friends yet. Add one under Friends, or type a name below.', PAL.dim) : '')
       + F.map(f => card(`${f.username} (${f.rating})`, btn('fDo', 'Challenge', { v: `play:${o.fr.friends.indexOf(f)}`, cls: 'go' }))).join('')
@@ -3964,7 +3990,22 @@ function turnList(msg, first) {        // step away to Your games (the game stay
   onRun(async () => { if (first) await first(); await onGames(); });
 }
 window.turkeyBowlAppleToken = (token, nonce) => { if (ui.phase !== 'on' || !ui.on) onGo(); ui.on.busy = ''; onRun(async () => { await ON.appleToken(token, nonce); await onIn(); }); updateUI(); };      // the iOS app: Sign in with Apple, done natively
-window.turkeyBowlPushToken = token => ON.apns(String(token));      // the iOS app: this device's push token
+window.turkeyBowlPushStatus = message => {
+  if (ui.phase === 'on' && ui.on) { ui.on.msg = String(message); updateUI(); }
+};
+window.turkeyBowlPushToken = token => {
+  ON.apns(String(token)).then(ok => { if (ok) window.turkeyBowlPushStatus('Notifications are on.'); },
+    () => window.turkeyBowlPushStatus('Could not turn on notifications. Try again.'));
+};
+function openGamesFromNotification() {
+  ui.openGames = true;
+  if (ui.phase === 'on' && ui.on && !ui.on.busy) { ui.openGames = false; onGo(); }
+  updateUI();
+}
+window.turkeyBowlOpenGames = openGamesFromNotification;
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  if (e.data && e.data.type === 'open-games') openGamesFromNotification();
+});
 /* ---------- remote play: the host owns the game; the guest sends picks and plans, and replays what the host recorded ---------- */
 function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
 function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
@@ -4397,7 +4438,7 @@ cv.addEventListener('pointermove', e => {
   else if (g.kind === 'zoneMove') { const q = clampPt(p); pl.assign.x = q.x; pl.assign.y = q.y; }
   else if (g.kind === 'zoneSize') pl.assign.r = clamp(dist(pl.assign, p), Z.min, Z.max);
   else if (g.kind === 'newZone') { if (!g.z) { g.z = true; pl.assign = { type: 'zone', x: g.p0.x, y: g.p0.y, r: Z.min }; } pl.assign.r = clamp(dist(g.p0, p), Z.min, Z.max); }
-  planChanged(false);
+  ui.previewPending = true;
 });
 function pointerEnd(e) {
   touches.delete(e.pointerId); if (touches.size < 2) ui.pinch = null;
@@ -4444,7 +4485,7 @@ const tlMax = () => inPlay() ? ui.run.dur : CONFIG.sim.timelineMax;
 function tlSet(e) {
   if (ui.phase === 'play') return;
   const r = tl.getBoundingClientRect(), t = clamp((e.clientX - r.left) / r.width, 0, 1) * tlMax();
-  if (ui.phase === 'result') { ui.pb.t = t; ui.pb.o = 0; ui.pb.playing = false; ui.pb.hold = 0; } else { ui.scrub = t; ui.pvPlay = false; }
+  if (ui.phase === 'result') { ui.pb.t = t; ui.pb.o = 0; ui.pb.playing = false; ui.pb.hold = 0; ui.pb.key = false; } else { ui.scrub = t; ui.pvPlay = false; }
   updateTimeline();
 }
 // the throw marker is its own handle: it sits above the track, the playhead on it
@@ -4561,6 +4602,7 @@ const stop = s => /[.!?]$/.test(s) ? s : s + '.';
 function capHTML() {
   const ph = ui.phase, pb = ui.pb, tag = (s, c) => T(s, { c: c || '#8a7a5c' });
   if (ph === 'play' || ph === 'result') {
+    if (pb.key) return `<div>${tag('Key moment:', PAL.red)}${TN(stop(ui.an.text), PAL.glow)}</div>`;
     if (ph === 'result' && !pb.playing && pb.t >= ui.run.dur - 0.01)
       return `<div class="big">${T(ui.result.head, { s: 3, c: PAL.glow })}</div>${ui.credit ? `<div>${TN(stop(ui.credit), '#8fd0a0')}</div>` : ''}<div>${ui.result.sub ? TN(stop(ui.result.sub)) : ''}${ui.dad ? '' : TN(stop(ui.an.text), PAL.dim)}</div>${ui.dad ? `<div>${T(ui.dad.who, { c: PAL.red })}${TN(ui.dad.text, PAL.glow)}</div>` : ''}`;
     if (pb.hold > 0 || (!pb.playing && Math.abs(pb.t - ui.an.t) < 0.12)) return `<div>${tag('Key moment:', PAL.red)}${TN(stop(ui.an.text), PAL.glow)}</div>`;
@@ -4591,6 +4633,7 @@ function drawMid() {
   setHTML($('mid'), h);
 }
 function updateUI() {
+  if (ui.openGames && ui.phase === 'title' && !ui.settings) { ui.openGames = false; onGo(); }
   if (!ui.tour) { if (ui.card && ui.card.team != null) ui.card = null; if (TPH.includes(ui.phase) && ui.phase !== 'tSetup') actions.menu(); }      // no Turkey Bowl in hand: nothing of one may be drawn
   const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
   if (game.teams) {
@@ -4665,7 +4708,9 @@ function updateUI() {
     barR = btn(ph === 'g2' ? 'g2Skip' : 'walkSkip', 'Skip', { cls: 'go sm' });
   } else if (ph === 'play' || ph === 'result') {
     showTl = true;
-    barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' }); barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm' + (ui.autoAt && ph === 'result' ? ' auto' : ''), dis: ph === 'play' });
+    barL = btn('replay', 'Replay', { cls: 'sm', dis: ph === 'play' })
+      + (!ui.tut && ph === 'result' ? btn('keyMoment', 'Key moment', { cls: 'sm', on: ui.pb.key }) : '');
+    barR = btn('next', ui.tut ? (ui.tut.n === 1 ? 'Next down' : 'Finish') : game.winner != null ? 'Final score' : 'Next down', { cls: 'go sm' + (ui.autoAt && ph === 'result' ? ' auto' : ''), dis: ph === 'play' });
   }
   { const t = ui.tut && !ui.paused ? tutTip() : null, tip = $('tip');
     const words = t && t[0] ? t[0].split(/\s+/).map(w => /\*/.test(w) ? `<span class="em">${T(w.replace(/\*/g, ''), { c: '#fff' })}</span>` : T(w, { c: PAL.k })).join('') : '';      // *word* = a key word, on a purple tag
@@ -4684,7 +4729,7 @@ function updateUI() {
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
   if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
     setHTML(cvr, st ? big(st.name) + par(`${f} ${sd === 'off' ? 'offense' : 'defense'}`, PAL.dim) + btn('pbRename', 'Rename') + btn('pbStar', st.star ? 'Unstar' : 'Star (keeps it first)') + btn('pbDel', ui.pbArm === ui.pbMenu ? 'Sure? Tap to delete' : 'Delete', { cls: ui.pbArm === ui.pbMenu ? 'warn' : '' }) + btn('pbX', 'Done', { cls: 'go' }) : btn('pbX', 'Done', { cls: 'go' })); }
-  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('music', `Music: ${SET.music ? 'on' : 'off'}`, { on: SET.music }) + btn('sound', `${window.TB_PLATFORM === 'ios' ? 'Sound/haptics' : 'Sound'}: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + (ON.id && ph === 'title' ? btn('acct', 'Account') : '') + par(`Player ID ${TRACK.pid}`, PAL.dim));
+  else if (ui.settings) setHTML(cvr, big('Settings') + btn('slowmo', `Slow-mo: ${SET.slowmo ? 'on' : 'off'}`, { on: SET.slowmo }) + btn('music', `Music: ${SET.music ? 'on' : 'off'}`, { on: SET.music }) + btn('sound', `${window.TB_PLATFORM === 'ios' ? 'Sound/haptics' : 'Sound'}: ${SET.sound ? 'on' : 'off'}`, { on: SET.sound }) + btn('autoNext', `After assigning a player: ${SET.autoNext ? 'Auto-advance' : 'Next button'}`, { on: SET.autoNext }) + btn('autoResult', `Results: ${SET.autoResult !== false ? 'Auto-advance' : 'Next button'}`, { on: SET.autoResult !== false }) + btn('wipe', ui.wipeArm ? 'Sure?' : ui.wiped ? 'Saved data cleared' : 'Reset saved data', { cls: ui.wipeArm ? 'warn' : '' }) + (ON.id && ph === 'title' ? btn('acct', 'Account') : '') + par(`Player ID ${TRACK.pid}`, PAL.dim));
   else if (ui.paused === 'lost') setHTML(cvr, big(`${tn(1 - mine())} dropped out`) + par(`Waiting for them to rejoin room ${ui.netCode}...`, PAL.dim) + btn('netMenu', 'End game'));
   else if (ui.paused === 'turns') setHTML(cvr, big('Paused') + par(`Against ${ui.turn.opp.username}. Nothing is lost if you step away.`, PAL.dim) + btn('resume', 'Back to the game', { cls: 'go' }) + btn('turnList', 'Your games') + gear('Settings') + btn('turnQuit', ui.on && ui.on.arm === 'turnQuit|undefined' ? 'Sure? You lose this game' : 'Forfeit', { cls: ui.on && ui.on.arm === 'turnQuit|undefined' ? 'warn' : '' }));
   else if (ph === 'on') setHTML(cvr, onHTML(big, par, card));
@@ -5293,18 +5338,19 @@ function tickPlayback(dtR) {
   }
   updateTimeline();
 }
-let last = performance.now();
+let last = performance.now(), lastClockDraw = 0;
 function placeWarn() {               // popup beside the carrier (above him, or below if there's no room); never over the middle of the field
   const el = $('warn'), W = ui.warn;
   if (W && (ui.phase !== 'planOff' || performance.now() > W.until || !ui.offPlan)) ui.warn = null;
-  const M = ui.miss, k = view.k, sw = $('stage').clientWidth, sh = $('stage').clientHeight;
+  const M = ui.miss;
   if (M && (performance.now() > M.until || (ui.phase !== 'planOff' && ui.phase !== 'planDef'))) ui.miss = null;
+  if (!ui.warn && !ui.miss) return void (el.classList.contains('show') && el.classList.remove('show'));
+  const sw = $('stage').clientWidth, sh = $('stage').clientHeight;
   el.classList.toggle('list', !!ui.miss);
   if (ui.miss) {                     // what Lock in is still waiting for: a short list just above the controls
     setHTML(el, ui.miss.lines.map(l => `<div>${T(l)}</div>`).join('')); el.classList.add('show');
     el.style.left = Math.max(4, (sw - el.offsetWidth) / 2) + 'px'; el.style.top = sh - el.offsetHeight - 6 + 'px'; return;
   }
-  if (!ui.warn) return void (el.classList.contains('show') && el.classList.remove('show'));
   const q = ui.offPlan.players[W.i];
   setHTML(el, T(`Too far for a handoff! Move ${W.who}'s route closer to the QB.`, { c: PAL.w }));
   el.classList.add('show');
@@ -5320,7 +5366,8 @@ function loop(now) {
     const end = Math.min(CONFIG.sim.timelineMax, ui.preview.dur);
     ui.scrub = Math.min(end, ui.scrub + dtR); if (ui.scrub >= end) { ui.pvPlay = false; updateUI(); } updateTimeline();
   }
-  if (timed() && ui.phase !== 'title') drawMid();
+  if (ui.previewPending) planChanged(false);
+  if (timed() && ui.phase !== 'title' && now - lastClockDraw >= 100) { lastClockDraw = now; drawMid(); }
   if (ui.autoAt && ui.phase === 'result' && !ui.paused && !ui.pbMenu && now >= ui.autoAt) { actions.next(); updateUI(); }
   if (ui.phase === 'walk' && ui.walk && now - ui.walk.t0 >= CONFIG.ui.walkMs) walkDone();
   if (ui.phase === 'tDraft') { if (ui.tRev) drawReveal(now); else drawStage(now); }
