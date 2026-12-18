@@ -3,7 +3,8 @@ const { open, act, fire, sleep } = require('./lib.js');
 
 const key = 'turkeybowl.game';
 const saved = JSON.stringify({ v: 1, at: 1, mode: 'cpu', game: {
-  teams: ['pie', 'gravy'], score: [1, 0], cpu: { level: 'easy' }, down: 2, los: 25, offense: 0
+  teams: ['pie', 'gravy'], score: [3, 0], cpu: { level: 'easy' }, down: 2, los: 25, offense: 0,
+  win: 'either', cfg: { settings: { tdsToWin: 5 } }
 } });
 
 (async () => {
@@ -16,6 +17,7 @@ const saved = JSON.stringify({ v: 1, at: 1, mode: 'cpu', game: {
   const { page, browser } = t;
   const savedGame = () => page.evaluate(k => localStorage.getItem(k), key);
   try {
+    await page.locator('[data-a=saveGo]').waitFor();
     await act(page, 'how');
     assert.equal(await savedGame(), saved, 'tutorial should preserve the saved game');
     await fire(page, 'tutQuit');
