@@ -123,3 +123,10 @@ Append one entry per session or PR, newest last. Format:
 - Prod changes: none.
 - Checks: JavaScript and service-worker syntax OK. See the integrated checks on the gameplay PR for the browser suites.
 - Open: Verify alert permission, delivery, and tap-to-open on an iPhone.
+
+### 2026-12-18: Recover online turns and notifications
+- Asked: Implement the code review recommendations.
+- Done: Preserved durable account activity, made turn and push processing retriable, stabilized game actions, and added username reports and an admin view. PR #16 (open).
+- Prod changes: none.
+- Checks: disposable PostgreSQL migration and regression fixtures PASS, Deno typing and stubbed requests PASS, offline game-list regression PASS.
+- Open: Set this project's callback URL and apply the migration before deploying the matching edge function, only with Jared's approval. Verify on isolated Supabase first.
