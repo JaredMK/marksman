@@ -37,6 +37,10 @@ begin
   assert public.srv_plan(gid, 1, a, '{"original":true}') = 1;
   assert public.srv_plan(gid, 1, a, '{}') = 1;
   assert (public.srv_plans(gid,1) -> a::text ->> 'original')::boolean, 'duplicate changed plan';
+  assert public.srv_player_view(gid,c) is null;
+  assert not has_function_privilege('authenticated', 'public.srv_player_view(uuid,uuid)', 'execute');
+  assert (public.srv_player_view(gid,a)->>'sent')::boolean;
+  assert not (public.srv_player_view(gid,b)->>'sent')::boolean;
   assert public.srv_plan(gid, 1, b, '{}') = 2;
   assert (public.my_games() #>> '{games,0,resolving}')::boolean;
   assert (public.my_games() #>> '{self,id}')::uuid = a;
@@ -44,6 +48,9 @@ begin
   assert public.srv_resolve(gid, 1, '{}', initial, false, null, null, null);
   assert not public.srv_resolve(gid, 1, '{}', initial, false, null, null, null), 'turn committed twice';
   assert not (public.my_games() #>> '{games,0,resolving}')::boolean;
+  assert (public.srv_player_view(gid,a) #>> '{game,turn}')::int = 2;
+  assert (public.srv_player_view(gid,a) #>> '{last,turn}')::int = 1;
+  assert not (public.srv_player_view(gid,a)->>'sent')::boolean;
 
   update public.games set turn_at = now() - interval '8 days' where id = gid;
   assert public.srv_plan(gid, 2, a, '{}') = 0, 'past-deadline submission accepted';

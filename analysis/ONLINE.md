@@ -54,7 +54,7 @@ values ('online_url', to_jsonb('http://127.0.0.1:54321/functions/v1/online'::tex
 on conflict (key) do update set value = excluded.value;
 ```
 
-Apply the migration and deploy the matching edge function together. The existing `SIM_REF` works with this migration. New games keep the old goal-line and midfield rules until a compatible sim is pinned and `once_per_drive` in `private.kv` is set to JSON true. Existing games retain the rules saved at creation.
+Apply the migration first, then promptly deploy the matching edge function. The existing `SIM_REF` works with this migration. New games keep the old goal-line and midfield rules until a compatible sim is pinned and `once_per_drive` in `private.kv` is set to JSON true. Existing games retain the rules saved at creation.
 
 Each push has a separate outbox row per subscription. Workers claim eight deliveries at a time with a two-minute lease. A successful provider response marks that delivery sent. Temporary failures back off from one to 32 minutes. The sweep discards obsolete turn reminders and removes records after two days. A worker crash after sending but before acknowledging can cause a repeat delivery.
 
@@ -62,7 +62,7 @@ Run `supabase/tests/online_reliability.sql` against a disposable database with t
 
 ## Checked
 
-Use `analysis/14_online.js` with two disposable accounts on an isolated project to replay a full game. Previous manual checks covered two phones at 390 px, sign-in, usernames, friend requests, challenges, a 40-down game, matchmaking, Elo, blocks, reminders, timeout and draw rules, and account deletion.
+Use the isolated online runner from the review-checks changes with two disposable accounts to replay a full game. See tools/tests/README.md for setup. Previous manual checks covered two phones at 390 px, sign-in, usernames, friend requests, challenges, a 40-down game, matchmaking, Elo, blocks, reminders, timeout and draw rules, and account deletion.
 
 ## Left to configure by hand
 

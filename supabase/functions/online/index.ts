@@ -145,11 +145,13 @@ async function expire(g: any) {
   await rpc('srv_resolve', { p_game: g.id, p_turn: g.turn, p_play: { missed: miss, los, down: st.down, offense: o, after: s.after, td: !!a.td }, p_after: s.after,
     p_over: s.over, p_winner: s.winner, p_reason: s.reason, p_tell: null });
 }
-async function view(g: any, uid: string) {      // what a player's phone gets back: the game, whether their plan is in, and the last play to replay
-  const [mine, last] = await Promise.all([
-    g.status === 'active' ? row('game_plans', `game_id=eq.${g.id}&turn=eq.${g.turn}&user_id=eq.${uid}&select=turn`) : null,
-    g.turn > 1 ? row('game_plays', `game_id=eq.${g.id}&turn=eq.${g.turn - 1}&select=turn,play`) : null]);
-  return { game: g, me: g.p0 === uid ? 0 : 1, sent: !!mine, last };
+async function view(id: string, uid: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await rpc('srv_player_view', { p_game: id, p_user: uid });
+    if (!snapshot || snapshot.game.status !== 'active' || snapshot.game.forms) return snapshot;
+    await deal(snapshot.game);
+  }
+  throw new Error('Game advanced while preparing the view');
 }
 
 /* ---------- pushes: web push with no payload (a signed header is all it needs), Apple's service when its four secrets are set ---------- */
@@ -222,7 +224,10 @@ Deno.serve(async (req) => {
     await sim();
     let g = await game(b.game); if (!g || (g.p0 !== uid && g.p1 !== uid)) return json({ error: 'No such game' }, 404);
     if (g.status === 'active' && (g.resolving || Date.parse(g.turn_at) + g.rules.hours * 3600000 <= Date.now())) {
-      await expire(g);
+      if (g.resolving) {
+        try { await expire(g); }
+        catch (_) { console.error('Play pending resolution', g.id, g.turn); }
+      } else await expire(g);
       g = await game(g.id);
     }
     g = await deal(g);
@@ -240,6 +245,7 @@ Deno.serve(async (req) => {
       }
       g = await deal(await game(g.id));
     }
-    return g ? json(await view(g, uid)) : json({ error: 'No such game' }, 404);
+    const snapshot = g && await view(g.id, uid);
+    return snapshot ? json(snapshot) : json({ error: 'No such game' }, 404);
   } catch (e) { console.error(e); return json({ error: 'Something went wrong. Try again.' }, 500); }
 });

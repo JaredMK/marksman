@@ -124,6 +124,19 @@ create or replace function public.srv_expired() returns jsonb language sql secur
   ) pending
 $$;
 
+-- Read the game, submitted flag and last play from one statement snapshot.
+create function public.srv_player_view(p_game uuid, p_user uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('game', to_jsonb(g), 'me', case when g.p0 = p_user then 0 else 1 end,
+    'sent', g.status = 'active' and exists (select 1 from public.game_plans p
+      where p.game_id = g.id and p.turn = g.turn and p.user_id = p_user),
+    'last', (select jsonb_build_object('turn', p.turn, 'play', p.play)
+      from public.game_plays p where p.game_id = g.id and p.turn = g.turn - 1))
+  from public.games g where g.id = p_game and p_user in (g.p0, g.p1)
+$$;
+revoke execute on function public.srv_player_view from public, anon, authenticated;
+grant execute on function public.srv_player_view to service_role;
+
 create or replace function public.my_games() returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('queued', exists (select 1 from public.queue where user_id = auth.uid()), 'rules', private.async_rules(),
     'self', (select jsonb_build_object('id', id, 'username', username, 'colors', colors, 'rating', rating, 'games', games, 'wins', wins)
