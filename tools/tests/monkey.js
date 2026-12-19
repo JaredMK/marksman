@@ -9,8 +9,10 @@ let s = seed >>> 0; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; re
     for (; n < taps && !t.errors.length; n++) {
       phases.add(await t.phase());
       const b = (await L.buttons(page)).map(x => x.replace('*', '')).filter(x => !SKIP.test(x));
-      if (rnd() < 0.75 && b.length) await L.act(page, ...b[Math.floor(rnd() * b.length)].split(':'));
-      else {      // a tap or a short drag on the field
+      if (rnd() < 0.75 && b.length) {
+        const [action, ...value] = b[Math.floor(rnd() * b.length)].split(':');
+        await L.act(page, action, value.length ? value.join(':') : undefined);
+      } else {      // a tap or a short drag on the field
         const box = await page.locator('#cv').boundingBox(); if (!box) continue;
         const x = box.x + rnd() * box.width, y = box.y + rnd() * box.height;
         if (rnd() < 0.5) await page.mouse.click(x, y); else { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + (rnd() - 0.5) * 120, y + (rnd() - 0.5) * 120, { steps: 5 }); await page.mouse.up(); }
