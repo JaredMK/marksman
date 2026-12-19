@@ -144,3 +144,10 @@ Append one entry per session or PR, newest last. Format:
 - Prod changes: none.
 - Checks: fingerprint unchanged, syntax and beta parity OK, gameplay rules PASS, First to 1 browser and saved-game checks PASS, pointer input at two phone widths PASS, tutorial PASS, monkey PASS.
 - Open: Jared's review and merge approval. PR #19 remains a prototype for reference.
+
+### 2026-12-19: Deploy First to 1 to the live site
+- Asked: “push it to the site.”
+- Done: Ported just First to 1 to the live baseline and merged standalone PR #21 at 2314bdc1c25d6412d9a80234c4ee02fc6211e5e2. This supersedes PR #20 for the web deployment. PR #19 remains a separate prototype.
+- Prod changes: GitHub Pages deployed the new untimed local match option to play and beta. Pages run 50455947846 succeeded. The public play page matched the deployed source and a browser verified both setup menus with Supabase stubbed.
+- Checks: original live fingerprint 27f0a385a0e1364e8f3011813e7eadbd9c37af73 OK, syntax and beta parity OK, rule and saved-game tests PASS, tutorial PASS, monkey PASS.
+- Open: none for the web deployment.
