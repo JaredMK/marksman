@@ -137,3 +137,10 @@ Append one entry per session or PR, newest last. Format:
 - Prod changes: none.
 - Checks: new fingerprint fbb8f4cae13ffe3a1f83cc1e568a93b3154484d6 OK, syntax and beta parity OK, gameplay rules PASS, tutorial PASS, monkey PASS, save and analytics PASS, online-list PASS, key-moment replay smoke test PASS, pinned online rule compatibility PASS with stubbed requests.
 - Open: Keep existing online games on their saved rules. Enable the new rules for future online games only after the web release and compatible function pin are live and Jared has approved the production change.
+
+### 2026-12-18: First to 1 with an opening reply
+- Asked: Set aside the Quick Play prototype and add a first-touchdown win option where both teams get a possession.
+- Done: Added an untimed First to 1 option to Quick Play and Pass & play. An opening touchdown gives the other team a reply drive. A failed reply ends the game, and an answering touchdown sets up next-score-wins. Saved games retain the reply state. PR #20 (open), based on PR #17.
+- Prod changes: none.
+- Checks: fingerprint unchanged, syntax and beta parity OK, gameplay rules PASS, First to 1 browser and saved-game checks PASS, pointer input at two phone widths PASS, tutorial PASS, monkey PASS.
+- Open: Jared's review and merge approval. PR #19 remains a prototype for reference.
