@@ -137,3 +137,10 @@ Append one entry per session or PR, newest last. Format:
 - Prod changes: none.
 - Checks: new fingerprint fbb8f4cae13ffe3a1f83cc1e568a93b3154484d6 OK, syntax and beta parity OK, gameplay rules PASS, tutorial PASS, monkey PASS, save and analytics PASS, online-list PASS, key-moment replay smoke test PASS, pinned online rule compatibility PASS with stubbed requests.
 - Open: Keep existing online games on their saved rules. Enable the new rules for future online games only after the web release and compatible function pin are live and Jared has approved the production change.
+
+### 2026-12-18: Prepare iOS for device testing
+- Asked: Implement the code review recommendations.
+- Done: Fixed packaged privacy and invite links, added an explicit native alerts flow and notification tap handling, separated distribution and development push entitlements, and updated release materials. Captured five new RGB screenshots from the integrated simulator build. PR #18 (open), incorporating the app backup from PR #10.
+- Prod changes: none. No App Store Connect or Apple Developer changes.
+- Checks: Capacitor sync, unsigned Xcode Release simulator build, Swift syntax, property lists, and all five 1320 × 2868 screenshots PASS.
+- Open: Verify signed entitlements, native Apple sign-in, notification permission and delivery, and a full two-phone game on physical iPhones before submission.
