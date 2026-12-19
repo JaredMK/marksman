@@ -635,10 +635,10 @@ function routeLen(p) { return p.assign && p.assign.type === 'route' ? buildPath(
    ===================================================================== */
 const game = {};
 const lineToGain = (los, earned = false) => { const fd = CONFIG.rules.firstDownAt; return !earned && fd && los < fd ? fd : CONFIG.field.length; };
-function newGame(setup) {           // setup: { teams:[idA,idB], mode:'pvp'|'cpu', cpu:{ side, level }, win: 'tds'|'clock'|'either' }
+function newGame(setup) {           // setup: { teams:[idA,idB], mode:'pvp'|'cpu', cpu:{ side, level }, win: 'tds'|'clock'|'either'|'one' }
   Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null, teams: ['pie', 'gravy'], mode: 'pvp', cpu: null,
     firstDownEarned: !!(setup && CONFIG.rules.firstDownAt && setup.los >= CONFIG.rules.firstDownAt), legacyFirstDown: false, driveDowns: undefined,
-    win: 'tds', clock: CONFIG.clock.length, pend: false, sudden: false, warn2: false, warn1: false, dinner: false, say: [], squads: null, tour: null, tround: null, final: false, order: null, dev: false }, setup);
+    win: 'tds', onePhase: 'opening', clock: CONFIG.clock.length, pend: false, sudden: false, warn2: false, warn1: false, dinner: false, say: [], squads: null, tour: null, tround: null, final: false, order: null, dev: false }, setup);
   if (timed()) game.say = ['kick'];
 }
 // the clock: 'tds' = first to tdsToWin, 'clock' = most touchdowns at 4:00 (dinner), 'either' = whichever comes first. A tie at 4:00 goes to sudden death
@@ -688,7 +688,12 @@ function applyResult(r) {            // mutates game, returns banner text
     game.stopWhy = game.pend ? null : r.type === 'incomplete' ? 'incomplete' : r.type === 'oob' ? 'oob' : a.td ? 'score' : a.int || a.downs ? 'turnover' : game.clock > 0 ? 'two' : 'end';
     if (!game.pend && game.clock > 0) sub = (sub ? sub + ' - ' : '') + 'Clock stopped';
   }
-  if ((game.win !== 'clock' && game.score[off] >= CONFIG.rules.tdsToWin) || (game.sudden && a.td)) game.winner = off;
+  if (game.win === 'one') {
+    if (a.over) {
+      const note = finishOneDrive(off, a.td);
+      if (note) sub = (sub ? sub + ' - ' : '') + note;
+    }
+  } else if ((game.win !== 'clock' && game.score[off] >= CONFIG.rules.tdsToWin) || (game.sudden && a.td)) game.winner = off;
   settleClock();
   if (a.over) {
     game.offense = 1 - off; game.down = 1; game.los = CONFIG.field.startYard; game.firstDownEarned = false;
@@ -697,6 +702,19 @@ function applyResult(r) {            // mutates game, returns banner text
     game.firstDownEarned = !game.legacyFirstDown && (game.firstDownEarned || a.first);
   }
   return { head, sub };
+}
+// The opening score triggers a reply. Once both teams have had a drive, a tied game is sudden death.
+function finishOneDrive(off, scored) {
+  if (game.onePhase === 'opening') {
+    game.onePhase = scored ? 'answer' : 'sudden';
+    return scored ? `${TEAMS[game.teams[1 - off]].name} gets a reply` : '';
+  }
+  if (game.onePhase === 'answer') {
+    game.onePhase = 'sudden';
+    if (scored) return 'Tied. Next touchdown wins';
+    game.winner = 1 - off;
+  } else if (scored) game.winner = off;
+  return '';
 }
 function settleClock() {
   if (!timed() || game.winner != null || huddle(true) > 0) return;
@@ -1837,7 +1855,7 @@ const PAL = { fd: '#f8e020', ez: '#557f2e', ez2: '#4b7428', k: '#2a1810', w: '#f
 const LEAF = [PAL.or, PAL.cran, PAL.must, '#c9571e', '#f0c040'];
 // settings survive a reload
 const LEVELS = ['easy', 'medium', 'hard'];
-const SET_DEF = { slowmo: false, sound: true, music: true, level: 'easy', autoNext: false, win: null, unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)      // win: null = whatever the live rules say (3 touchdowns unless changed)
+const SET_DEF = { slowmo: false, sound: true, music: true, level: 'easy', autoNext: false, localWin: 'either', unlocked: 1, ver: 4, tourUnlocked: 1, trophies: {} };      // tourUnlocked: Turkey Bowl difficulties open (its own ladder); trophies: Turkey Bowls won, by difficulty      // unlocked: difficulties open vs the computer (1 = Easy; a win on the top open one opens the next; Reset saved data locks them again)
 const SET = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem('turkeybowl') || '{}') || {}; } catch (e) {}
   if (!(o.ver >= 2)) { delete o.autoNext; o.ver = 2; }      // settings v2: "Next button" became the default, once, for everyone
   if (!(o.ver >= 3)) { delete o.win; o.ver = 3; }           // v3: the win condition is only a player's choice if they made one
@@ -1855,7 +1873,7 @@ const SAVE = {
     const s = SAVE.read(SAVE.K.game), g = s && s.game, F = CONFIG.field; if (s && s.pp && s.pp.sq && s.pp.nm) ppTeams(s.pp);      // a Pass & play game's own two teams
     const num = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
     const savedTarget = RULES.clean(g?.cfg?.settings).tdsToWin ?? RULES.SPEC.tdsToWin[2];
-    const maxScore = g?.win === 'clock' ? Number.MAX_SAFE_INTEGER : savedTarget - 1;
+    const maxScore = g?.win === 'clock' ? Number.MAX_SAFE_INTEGER : g?.win === 'one' ? 1 : savedTarget - 1;
     const ok = g && (s.mode === 'pvp' || (s.mode === 'cpu' && g.cpu && CONFIG.ai[g.cpu.level])) && Array.isArray(g.score) && g.score.length === 2 && g.score.every(v => num(v, 0, maxScore))
       && num(g.down, 1, 5) && num(g.los, F.minLos, F.length - 1) && num(g.offense, 0, 1) && Array.isArray(g.teams) && g.teams.every(t => TEAMS[t]);
     return ok ? s : null;
@@ -2707,7 +2725,8 @@ const TRACK = (() => {
 })();
 function waitFor(what) { ui.waitFrom = ui.phase; ui.waitWhat = what; ui.phase = 'wait'; updateUI(); }
 const simOpts = extra => Object.assign({ offTeam: teamPlayers(offId(), 'off'), defTeam: teamPlayers(defId(), 'def') }, extra);
-const effWin = () => 'either';      // every game: first to tdsToWin touchdowns, or ahead when the clock runs out (both from the live rules)
+const effWin = () => 'either';      // standard: first to the touchdown target, or ahead when the clock runs out
+const localWin = () => SET.localWin === 'one' ? 'one' : effWin();
 const clockCtx = side => timed() ? { left: huddle(true), diff: game.score[side] - game.score[1 - side], running: game.pend } : null;
 const aiCtx = extra => Object.assign({ level: game.cpu.level, los: ui.los, down: game.down, firstDownEarned: game.firstDownEarned, mem: ui.mem, clock: clockCtx(game.cpu.side) }, simOpts(), extra);
 // Grandma, from the kitchen window: a line in the caption bar at kickoff, the two-minute warning, the last minute, dinner and sudden death
@@ -2730,7 +2749,7 @@ const myPlan = () => (ui.phase === 'planOff' || ui.phase === 'planDef') && (!isN
 function cover(title, sub, btnLabel, next) { ui.phase = 'cover'; ui.cover = { title, sub, btn: btnLabel, next }; updateUI(); }
 function startMatch(mode) {
   if (mode === 'net') return netStart();
-  RULES.begin(); newGame({ mode, ...(mode === 'pvp' && SET.pp && TEAMS.pp0 ? { teams: ['pp0', 'pp1'] } : {}), cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null, win: effWin(), cfg: RULES.cur, offense: Math.random() < 0.5 ? 0 : 1 });
+  RULES.begin(); newGame({ mode, ...(mode === 'pvp' && SET.pp && TEAMS.pp0 ? { teams: ['pp0', 'pp1'] } : {}), cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null, win: localWin(), cfg: RULES.cur, offense: Math.random() < 0.5 ? 0 : 1 });
   SAVE.clear(SAVE.K.game); ui.save = null; ui.dinLine = null;
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null;
   TRACK.start();
@@ -2744,12 +2763,18 @@ function ppTeams(P) {
     TEAMS[id] = { id, name: ppName(P.nm[i]) || S.name, color: kit || S.color, beanie: S.beanie, brim: S.brim,
       lineup: TEAMS[i ? 'gravy' : 'pie'].lineup.map((k, j) => { ROSTER[id + j] = Object.assign({}, ROSTER[k], { look: shirt(ROSTER[k].look, sq[i], kit) }); return id + j; }) }; });
 }
+function localWinChoices(par, card) {
+  const one = localWin() === 'one';
+  return card('Win condition', row(btn('localWin', 'Standard', { v: 'either', on: !one })
+    + btn('localWin', 'First to 1', { v: 'one', on: one }))
+    + (one ? par('Opening touchdown gets a reply. If tied, the next touchdown wins.', PAL.dim) : ''));
+}
 function ppHTML(big, par, card) {
   const P = ui.pp, side = i => { const id = 'pp' + i, v = $(id) ? $(id).value : P.nm[i];
     return card(i ? 'Team 2' : 'Team 1', `<div class="sws">${SQUADS.map((S, q) => `<button data-a="ppCol" data-v="${i}:${q}" class="${q === P.sq[i] ? 'on' : ''}" style="background:linear-gradient(${S.beanie} 0 40%,${S.color} 40%)" aria-label="${S.name}"></button>`).join('')}</div>`
       + `<input class="oin" id="${id}" value="${esc(v || '')}" placeholder="${SQUADS[P.sq[i]].name}" maxlength="12" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Team ${i + 1} name">`); };
   const replace = ui.ppReplace != null;
-  return big('Pass & play') + par('Pick a colour and a name for each side.', PAL.dim) + side(0) + side(1)
+  return big('Pass & play') + par('Pick a colour and a name for each side.', PAL.dim) + side(0) + side(1) + localWinChoices(par, card)
     + (replace ? par('Replace your saved game with this one?', PAL.glow) : '')
     + btn('ppGo', replace ? 'Replace saved game' : 'Start game', { cls: replace ? 'warn' : 'go' });
 }
@@ -3450,7 +3475,11 @@ function saveGame() {                  // called after every completed play
   if (game.tour) { if (ui.tour && ui.tour.id === game.tour) { ui.tour.cur = { gid: TRACK.gid, downs: ui.downs, mem: ui.mem, game: Object.assign({ deal: game.deal, score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu, winner: game.winner, order: game.order }, clockState()) }; tsave(); } return; }      // a Turkey Bowl game lives in the tournament's save
   if (isNet()) { if (!isHost() && ui.netCode) { if (game.winner != null) SAVE.clear(SAVE.K.net); else SAVE.write(SAVE.K.net, { code: ui.netCode, score: game.score.slice(), teams: game.teams.slice(), side: mine() }); } return; }
   if (game.winner != null) { SAVE.clear(SAVE.K.game); ui.save = null; return; }
-  ui.save = SAVE.write(SAVE.K.game, { mode: game.mode, gid: TRACK.gid, pp: game.teams[0] === 'pp0' ? SET.pp : null, downs: ui.downs, mem: ui.mem, game: Object.assign({ deal: game.deal, score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, teams: game.teams.slice(), cpu: game.cpu }, clockState()) });
+  const state = Object.assign({ deal: game.deal, score: game.score.slice(), offense: game.offense, down: game.down,
+    los: game.los, teams: game.teams.slice(), cpu: game.cpu }, clockState());
+  if (game.win === 'one') state.onePhase = game.onePhase;
+  ui.save = SAVE.write(SAVE.K.game, { mode: game.mode, gid: TRACK.gid, pp: game.teams[0] === 'pp0' ? SET.pp : null,
+    downs: ui.downs, mem: ui.mem, game: state });
 }
 // the announcer: one short line per thing that happens, shown in the caption bar as the play runs
 function commentary(run) {
@@ -3626,6 +3655,7 @@ const actions = {
   sound() { SET.sound = !SET.sound; saveSet(); },
   music() { SET.music = !SET.music; saveSet(); },
   quick(v) { if (LEVELS.indexOf(v) >= (SET.unlocked || 1)) return; ui.level = SET.level = v; saveSet(); },      // picks the level; a locked one does nothing
+  localWin(v) { SET.localWin = v === 'one' ? 'one' : 'either'; saveSet(); },
   quickGo() { if (LEVELS.indexOf(ui.level) >= (SET.unlocked || 1)) ui.level = 'easy'; startMatch('cpu'); },      // Play
   tutGo() { startTut(); },
   tutQuit() { const to = ui.tutTo; ui.tut = null; ui.paused = null; SET.tutDone = true; saveSet(); if (to === 'tour') return actions.tour(); if (to === 'levels') { ui.tutTo = null; ui.phase = 'levels'; return; } actions.menu(); },      // out of the tutorial for good, from its welcome or its pause menu
@@ -4679,6 +4709,10 @@ function drawMid() {
     const flash = stopped && now - ui.clkStopAt < CONFIG.ui.stopFlashMs && Math.floor((now - ui.clkStopAt) / 250) % 2 === 1;
     h += `<span class="clk">` + (game.sudden ? T('Sudden death', { c: '#ff9a8a' }) : (stopped ? T('||', { c: flash ? PAL.w : '#ff7a6a' }) : '') + T(clockLabel(ui.clk), { c: stopped ? (flash ? PAL.w : '#ff7a6a') : moving ? '#9fe0a0' : PAL.w })) + '</span>';
   }
+  if (game.win === 'one' && game.winner == null) {
+    const label = { opening: 'First to 1', answer: 'Reply drive', sudden: 'Next TD wins' }[game.onePhase];
+    if (label) h += `<br>${T(label, { s: 1, c: PAL.glow })}`;
+  }
   if (isTurns()) { const g = ui.turn.v.game; h += `<span class="clk">${T(`${Math.max(0, g.rules.downs - g.state.used[game.offense])} downs left`, { c: PAL.w })}</span>`; }      // by turns: no clock, a count of downs
   setHTML($('mid'), h);
 }
@@ -4796,7 +4830,7 @@ function updateUI() {
   else if (ui.paused === 'confirm') setHTML(cvr, big(ui.tut ? 'Leave the tutorial?' : 'Quit this game?') + par(ui.tut ? 'You can start it again from How to play.' : ui.save ? 'You can continue it from the main menu.' : 'Nothing is saved until the first play is over.', PAL.dim) + btn('quitYes', 'Yes, quit to menu') + btn('quitNo', 'No, go back', { cls: 'go' }));
   else if (ui.paused === 'qb' && game.tour && ui.tour) setHTML(cvr, `<canvas id="qstage" style="width:100%;max-width:360px;image-rendering:pixelated;touch-action:manipulation"></canvas>` + btn('resume', 'Back to the game', { cls: 'go' }));
   else if (ui.paused) setHTML(cvr, big('Paused') + btn('resume', 'Resume', { cls: 'go' }) + (ui.tut ? btn('tutQuit', 'Skip tutorial') : '') + (inPlay() ? btn('restart', 'Restart play') : '') + (game.tour && ui.tour ? btn('qbMenu', 'Change QB') : '') + gear('Settings') + btn('quit', 'Quit to menu'));
-  else if (ph === 'levels') setHTML(cvr, big('Quick play') + LEVELS.map((l, i) => i < (SET.unlocked || 1) ? btn('quick', l, { v: l, on: ui.level === l }) : btn('quick', `${l} - win on ${LEVELS[i - 1]} to unlock`, { v: l, dis: true })).join('') + btn('quickGo', 'Play', { cls: 'go' }));
+  else if (ph === 'levels') setHTML(cvr, big('Quick play') + LEVELS.map((l, i) => i < (SET.unlocked || 1) ? btn('quick', l, { v: l, on: ui.level === l }) : btn('quick', `${l} - win on ${LEVELS[i - 1]} to unlock`, { v: l, dis: true })).join('') + localWinChoices(par, card) + btn('quickGo', 'Play', { cls: 'go' }));
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }) + (ui.cover.skip ? btn('tutQuit', 'Skip tutorial') : ''));
   else if (ph === 'over' && game.tour) setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) : '') + big(game.winner === 0 ? 'You win!' : `${tn(game.winner)} win`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
     + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out.', PAL.dim) + btn('tNext', 'Continue', { cls: 'go' }));

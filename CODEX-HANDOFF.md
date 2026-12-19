@@ -137,3 +137,17 @@ Append one entry per session or PR, newest last. Format:
 - Prod changes: none.
 - Checks: new fingerprint fbb8f4cae13ffe3a1f83cc1e568a93b3154484d6 OK, syntax and beta parity OK, gameplay rules PASS, tutorial PASS, monkey PASS, save and analytics PASS, online-list PASS, key-moment replay smoke test PASS, pinned online rule compatibility PASS with stubbed requests.
 - Open: Keep existing online games on their saved rules. Enable the new rules for future online games only after the web release and compatible function pin are live and Jared has approved the production change.
+
+### 2026-12-18: First to 1 with an opening reply
+- Asked: Set aside the Quick Play prototype and add a first-touchdown win option where both teams get a possession.
+- Done: Added an untimed First to 1 option to Quick Play and Pass & play. An opening touchdown gives the other team a reply drive. A failed reply ends the game, and an answering touchdown sets up next-score-wins. Saved games retain the reply state. PR #20 (open), based on PR #17.
+- Prod changes: none.
+- Checks: fingerprint unchanged, syntax and beta parity OK, gameplay rules PASS, First to 1 browser and saved-game checks PASS, pointer input at two phone widths PASS, tutorial PASS, monkey PASS.
+- Open: Jared's review and merge approval. PR #19 remains a prototype for reference.
+
+### 2026-12-19: Deploy First to 1 to the live site
+- Asked: “push it to the site.”
+- Done: Ported just First to 1 to the live baseline and merged standalone PR #21 at 2314bdc1c25d6412d9a80234c4ee02fc6211e5e2. This supersedes PR #20 for the web deployment. PR #19 remains a separate prototype.
+- Prod changes: GitHub Pages deployed the new untimed local match option to play and beta. Pages run 50455947846 succeeded. The public play page matched the deployed source and a browser verified both setup menus with Supabase stubbed.
+- Checks: original live fingerprint 27f0a385a0e1364e8f3011813e7eadbd9c37af73 OK, syntax and beta parity OK, rule and saved-game tests PASS, tutorial PASS, monkey PASS.
+- Open: none for the web deployment.
