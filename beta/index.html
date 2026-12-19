@@ -464,7 +464,7 @@ const CONFIG = {
   ai: {
     thinkMs: 120,                          // just long enough for "drawing up a play" to show
     modelTemp: 0.08,                       // softmax temperature when guessing what the opponent will call
-    freeDepth: 13, freeRange: 12,          // man-free: where the free safety sits and how far he ranges
+    freeDepth: 13,          // man-free: where the free safety sits and how far he ranges
     freeTie: 1.5,                          // man-free: any defender within this many yards of the deepest can be the free safety
     // in-match adaptation: the AI's guess at your call leans toward what you have shown, by lam = N / (N + adaptPrior), never more than adaptCap (so a habit can be faked)
     statCands: 2,                          // extra plays tried in the sim when drafted players (with stats) are on the field
@@ -635,9 +635,10 @@ function routeLen(p) { return p.assign && p.assign.type === 'route' ? buildPath(
    Game rules / state
    ===================================================================== */
 const game = {};
-const lineToGain = los => { const fd = CONFIG.rules.firstDownAt; return fd && los < fd ? fd : CONFIG.field.length; };
+const lineToGain = (los, earned = false) => { const fd = CONFIG.rules.firstDownAt; return !earned && fd && los < fd ? fd : CONFIG.field.length; };
 function newGame(setup) {           // setup: { teams:[idA,idB], mode:'pvp'|'cpu', cpu:{ side, level }, win: 'tds'|'clock'|'either' }
   Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null, teams: ['pie', 'gravy'], mode: 'pvp', cpu: null,
+    firstDownEarned: !!(setup && CONFIG.rules.firstDownAt && setup.los >= CONFIG.rules.firstDownAt), legacyFirstDown: false, driveDowns: undefined,
     win: 'tds', clock: CONFIG.clock.length, pend: false, sudden: false, warn2: false, warn1: false, dinner: false, say: [], squads: null, tour: null, tround: null, final: false, order: null, dev: false }, setup);
   if (timed()) game.say = ['kick'];
 }
@@ -651,17 +652,23 @@ function huddle(dry) {                // the runoff charged at the snap if the c
   return c;
 }
 // pure rules step: what does this play result do to the drive?
-function advance(los, down, r) {
+function advance(los, down, r, { firstDownEarned = false, driveDowns = CONFIG.rules.downs } = {}) {
   const F = CONFIG.field, fd = CONFIG.rules.firstDownAt;
   if (r.type === 'td') return { td: true, over: true, los, down, gain: F.length - los };
   if (r.type === 'int') return { int: true, over: true, los, down, gain: 0 };
   let nl = los, first = false;
-  if (r.type !== 'incomplete') { nl = clamp(Math.round(r.y), F.minLos, F.length - 1); first = !!(fd && los < fd && nl >= fd); }
+  if (r.type !== 'incomplete') { nl = clamp(Math.round(r.y), F.minLos, F.length - 1); first = !!(!firstDownEarned && fd && los < fd && nl >= fd); }
   const nd = first ? 1 : down + 1;
-  return { los: nl, down: nd, first, gain: nl - los, over: nd > CONFIG.rules.downs, downs: nd > CONFIG.rules.downs };
+  return { los: nl, down: nd, first, gain: nl - los, over: nd > driveDowns, downs: nd > driveDowns };
 }
 function applyResult(r) {            // mutates game, returns banner text
-  const off = game.offense, a = advance(game.los, game.down, r), tn = i => TEAMS[game.teams[i]].name;
+  if (timed() && game.pend && huddle(true) === 0) {
+    settleClock();
+    if (game.winner != null) return { head: 'Time expired', sub: '' };
+  }
+  const off = game.offense, a = advance(game.los, game.down, r, {
+    firstDownEarned: !game.legacyFirstDown && game.firstDownEarned, driveDowns: game.driveDowns
+  }), tn = i => TEAMS[game.teams[i]].name;
   let head, sub = '';
   if (a.td) { game.score[off]++; head = 'TOUCHDOWN!'; sub = `${tn(off)} scores`; }
   else if (a.int) { head = 'INTERCEPTED!'; sub = `${tn(1 - off)} takes over`; }
@@ -683,13 +690,22 @@ function applyResult(r) {            // mutates game, returns banner text
     if (!game.pend && game.clock > 0) sub = (sub ? sub + ' - ' : '') + 'Clock stopped';
   }
   if ((game.win !== 'clock' && game.score[off] >= CONFIG.rules.tdsToWin) || (game.sudden && a.td)) game.winner = off;
-  if (timed() && game.winner == null && game.clock <= 0) {            // 4:00: dinner. Most touchdowns wins; level, and Grandma allows one more score
-    if (!game.dinner) { game.dinner = true; game.say.push('dinner'); }
-    if (game.score[0] !== game.score[1]) game.winner = game.score[0] > game.score[1] ? 0 : 1;
-    else if (!game.sudden) { game.sudden = true; game.say.push('sudden'); }
+  settleClock();
+  if (a.over) {
+    game.offense = 1 - off; game.down = 1; game.los = CONFIG.field.startYard; game.firstDownEarned = false;
+  } else {
+    game.los = a.los; game.down = a.down;
+    game.firstDownEarned = !game.legacyFirstDown && (game.firstDownEarned || a.first);
   }
-  if (a.over) { game.offense = 1 - off; game.down = 1; game.los = CONFIG.field.startYard; } else { game.los = a.los; game.down = a.down; }
   return { head, sub };
+}
+function settleClock() {
+  if (!timed() || game.winner != null || huddle(true) > 0) return;
+  if (game.pend) huddle();
+  game.stopWhy = 'end';
+  if (!game.dinner) { game.dinner = true; game.say.push('dinner'); }
+  if (game.score[0] !== game.score[1]) game.winner = game.score[0] > game.score[1] ? 0 : 1;
+  else if (!game.sudden) { game.sudden = true; game.say.push('sudden'); }
 }
 
 /* =====================================================================
@@ -706,7 +722,7 @@ function createSim(off, def, los, opts = {}) {
   const C = CONFIG, pv = opts.preview || null;      // 'off' = offense alone, 'def' = defense vs a frozen offense
   const s = { t: 0, step: 0, los, preview: pv, events: [], frames: [], engs: [],      // no random numbers: the same two plans always play out the same way
               done: false, result: null, thrown: false, pitched: false, caught: false, runner: null, runSince: Infinity,
-              blockFor: new Map(), prot: null, lite: !!opts.lite, ghosts: opts.ghosts || null };
+              blockFor: new Map(), prot: null, lite: !!opts.lite, legacyGoalLine: !!opts.legacyGoalLine, ghosts: opts.ghosts || null };
   const oT = opts.offTeam || [], dT = opts.defTeam || [];      // rosters in slot order; missing = average players
   s.off = off.players.map((p, i) => {
     const e = mkEnt('o', i, p, i ? C.speed.off : C.speed.qb, i ? C.accel.off : C.accel.qb, oT[i]), a = pv === 'def' ? null : p.assign;
@@ -1246,8 +1262,12 @@ function checkTackle(s) {
 function checkBounds(s) {
   const C = CONFIG, b = s.ball; if (b.state !== 'held') return;
   const c = b.holder;
-  if (c.y >= C.field.length) { ev(s, 'td', { who: c.i }); return endPlay(s, { type: 'td', y: C.field.length, who: c.i }); }
-  if (c.x < 0 || c.x > C.field.width) return endPlay(s, { type: 'oob', y: c.y, who: c.i });
+  const out = c.x < 0 || c.x > C.field.width;
+  if (c.y >= C.field.length && (!out || s.legacyGoalLine)) {
+    ev(s, 'td', { who: c.i });
+    return endPlay(s, { type: 'td', y: C.field.length, who: c.i });
+  }
+  if (out) return endPlay(s, { type: 'oob', y: c.y, who: c.i });
 }
 function record(s) {
   const b = s.ball, f = e => [e.x, e.y, e.stun > 0 ? 1 : e.eng ? 2 : 0];
@@ -1287,6 +1307,7 @@ function stepSim(s) {
   for (const e of s.def) { integrate(e, dt); if (e.stun > 0) e.stun -= dt; if (e.slow > 0) e.slow -= dt; }
   collide(s);
   updateBall(s);
+  if (!s.done && !s.legacyGoalLine && s.ball.state === 'held' && s.ball.holder.y >= CONFIG.field.length) checkBounds(s);
   if (!s.done) checkTackle(s);
   if (!s.done) checkBounds(s);
   if (!s.done && s.t >= s.maxT) {
@@ -1332,7 +1353,7 @@ function analyze(run) {
   if (c) {
     const f = [['o', c.who]]; if (c.nearI >= 0) f.push(['d', c.nearI]);
     const text = c.fifty ? `50/50 ball: ${O(c.who)} and ${D(c.defI)} got there together, and ${O(c.who)} came down with it`
-      : c.tight ? `Tight window: ${O(c.who)} won the ball from ${D(c.defI)} by only ${by(c.edge)}, so ${he('he', O(c.who))} was down right there`
+      : c.tight ? `Tight window: ${O(c.who)} won the ball from ${D(c.defI)} by only ${by(c.edge)}${r.type === 'td' ? ' in the end zone' : `, so ${he('he', O(c.who))} was down right there`}`
       : c.contested ? `${O(c.who)} won the ball from ${D(c.defI)} by ${by(c.edge)} and kept running`
       : c.sep >= 3.5 ? `${O(c.who)} was wide open — nearest defender ${c.sep.toFixed(1)} yds away`
       : `${O(c.who)} got open by ${c.sep.toFixed(1)} yds`;
@@ -1550,7 +1571,7 @@ const TOUR = (() => {
     newGame({ teams: [tid(a), tid(b)], squads: { [tid(a)]: T[0], [tid(b)]: T[1] }, win: useRules(t, r), offense: (t.seed + r + m) % 2 });
     for (let n = 0; game.winner == null && n < 900; n++) {
       const o = game.offense, d = 1 - o, los = game.los, down = game.down, ck = s => timed() ? { left: huddle(true), diff: game.score[s] - game.score[1 - s], running: game.pend } : null;
-      const oF = genForms(OFF_FORMS, los, rng), dF = genForms(DEF_FORMS, los, rng), of = oF[AI.pickFormation('off', L, los, down, oF, rng)], df = dF[AI.pickFormation('def', L, los, down, dF, rng)], base = { level: L, los, down, rng, offTeam: T[o], defTeam: T[d] };
+      const oF = genForms(OFF_FORMS, los, rng), dF = genForms(DEF_FORMS, los, rng), of = oF[AI.pickFormation('off', L, los, down, oF, rng, game.firstDownEarned)], df = dF[AI.pickFormation('def', L, los, down, dF, rng, game.firstDownEarned)], base = { level: L, los, down, firstDownEarned: game.firstDownEarned, rng, offTeam: T[o], defTeam: T[d] };
       const dp = AI.planDefense(Object.assign({ form: df, offForm: of, mem: mem[d], names: nm(T[d]), offNames: nm(T[o]), clock: ck(d) }, base));
       const op = AI.planOffense(Object.assign({ form: of, defForm: df, mem: mem[o], names: nm(T[o]), defNames: nm(T[d]), clock: ck(o) }, base));
       applyResult(runPlay(op, dp, los, { lite: true, offTeam: T[o], defTeam: T[d] }).result);
@@ -1636,11 +1657,11 @@ const AI = (() => {
   function manFree(D, O, los) {                    // man under one free safety: whichever deep defender leaves the others the best matchups
     const o = shallow(D), deep = o.filter(i => D[i].y >= D[o[o.length - 1]].y - CONFIG.ai.freeTie);
     const f = deep.map(i => [manUp(D, o.filter(j => j !== i), O), i]).sort((a, b) => a[0] - b[0])[0][1];
-    manUp(D, o.filter(j => j !== f), O); D[f].assign = zone(CONFIG.field.width / 2, los + CONFIG.ai.freeDepth, CONFIG.ai.freeRange); return f;
+    manUp(D, o.filter(j => j !== f), O); D[f].assign = zone(CONFIG.field.width / 2, los + CONFIG.ai.freeDepth, CONFIG.zone.max); return f;
   }
   const leftToRight = (D, idx) => idx.slice().sort((a, b) => D[a].x - D[b].x);
   const DEF_PLAYS = [
-    { id: 'manFree',   cat: 'man',      build(D, O, los) { manFree(D, O, los); } },      // the free safety has the whole width
+    { id: 'manFree',   cat: 'man',      build(D, O, los) { manFree(D, O, los); } },      // man underneath with a deep safety zone
     { id: 'manSpy',    cat: 'man',      build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = { type: 'man', target: 0 }; manUp(D, q.slice(1), O); } },
     { id: 'manBlitz',  cat: 'pressure', build(D, O, los) { const f = manFree(D, O, los); D[nearQB(D, O).find(i => i !== f)].assign = blitz(); } },      // man-free, but the man defender nearest the QB comes: his receiver is left hot
     { id: 'blitz2',    cat: 'blitz',    build(D, O, los) { const q = nearQB(D, O); D[q[0]].assign = blitz(); D[q[1]].assign = blitz(); manUp(D, q.slice(2), O); } },
@@ -1674,16 +1695,19 @@ const AI = (() => {
 
   // ---- reading the trained table
   const bucket = t => t <= 3 ? 'S' : t <= 9 ? 'M' : 'L';
-  const sitKey = (los, down) => bucket(lineToGain(los) - los) + (down >= 3 ? 2 : 1);              // distance to go + early/late down
+  const sitKey = (los, down, earned) => bucket(lineToGain(los, earned) - los) + (down >= 3 ? 2 : 1);              // distance to go + early/late down
   const vBucket = t => t <= 2 ? 1 : t <= 5 ? 2 : t <= 8 ? 3 : t <= 12 ? 4 : t <= 16 ? 5 : t <= 20 ? 6 : t <= 24 ? 7 : 8;      // the drive-value table is finer than the play tables: a 4-yard gain has to count for something
-  const vKey = (los, down) => (los < (CONFIG.rules.firstDownAt || 0) ? 'a' : 'b') + vBucket(lineToGain(los) - los) + down;
+  const vKey = (los, down, earned) => (lineToGain(los, earned) === CONFIG.field.length ? 'b' : 'a') + vBucket(lineToGain(los, earned) - los) + down;
   const flat = (n, v) => Array.from({ length: n }, () => v);
   const qOff = (sit, of, df) => (POL && (POL.off[sit + '|' + of + '|' + df] || POL.offC[of + '|' + df] || POL.offAll)) || flat(OFF_PLAYS.length, 30);
   const qDef = (sit, of, df) => (POL && (POL.def[sit + '|' + of + '|' + df] || POL.defC[of + '|' + df] || POL.defAll)) || flat(DEF_PLAYS.length, 30);
   const qForm = (side, sit, name) => { const t = POL && POL[side === 'off' ? 'formOff' : 'formDef'][sit]; return t && t[name] != null ? t[name] : 30; };
   const qTime = (id, press) => (POL && POL.timing[id + '|' + press]) || [30, 30, 30];
-  const V = (los, down) => ((POL && POL.V[vKey(los, down)]) ?? 30) / 100;                          // chance this drive still ends in a touchdown
-  const valueOf = (los, down, r) => { const a = advance(los, down, r); return a.td ? 1 : a.over ? 0 : V(a.los, a.down); };
+  const V = (los, down, earned) => ((POL && POL.V[vKey(los, down, earned)]) ?? 30) / 100;                          // chance this drive still ends in a touchdown
+  const valueOf = (los, down, r, rules) => {
+    const a = advance(los, down, r, rules);
+    return a.td ? 1 : a.over ? 0 : V(a.los, a.down, a.first || rules?.firstDownEarned);
+  };
   const pressLook = (D, los) => D.filter(d => d.y <= los + 3).length >= 2 ? 1 : 0;
   const argmax = a => a.reduce((b, v, i) => v > a[b] ? i : b, 0);
   function softmax(q, temp, sign = 1) { const m = Math.max(...q.map(v => v * sign)); const e = q.map(v => Math.exp((v * sign - m) / temp)), s = e.reduce((a, b) => a + b, 0); return e.map(v => v / s); }
@@ -1715,7 +1739,7 @@ const AI = (() => {
   // file one snap of the other coach's. c: { los, down, run (offense only: what actually happened) }
   function observe(mem, side, plan, c) {
     const o = side === 'off' ? { cat: classifyOff(plan, c.run, c.los), sig: offSig(plan), read: firstRead(plan) } : { cat: classifyDef(plan, c.los), sig: defSig(plan, c.los) };
-    o.down = c.down >= 3 ? 2 : 1; o.dist = bucket(lineToGain(c.los) - c.los); o.form = plan.form;
+    o.down = c.down >= 3 ? 2 : 1; o.dist = bucket(lineToGain(c.los, c.firstDownEarned) - c.los); o.form = plan.form;
     if (!Array.isArray(mem[side])) mem[side] = [];
     mem[side].push(o); if (mem[side].length > CONFIG.ai.adaptKeep) mem[side].shift();
   }
@@ -1724,7 +1748,7 @@ const AI = (() => {
   function lean(plays, plans, probs, obs, c, side) {
     const K = CONFIG.ai; if (!Array.isArray(obs) || !obs.length) return { p: probs, lam: 0 };
     const F = plans.map((p, i) => p ? (side === 'off' ? { cat: plays[i].cat, sig: offSig(p), read: firstRead(p) } : { cat: plays[i].cat, sig: defSig(p, c.los) }) : null);
-    const emp = probs.map(() => 0), pick = f => F.map((x, i) => x && f(x) ? i : -1).filter(i => i >= 0), downB = c.down >= 3 ? 2 : 1, dist = bucket(lineToGain(c.los) - c.los); let N = 0;
+    const emp = probs.map(() => 0), pick = f => F.map((x, i) => x && f(x) ? i : -1).filter(i => i >= 0), downB = c.down >= 3 ? 2 : 1, dist = bucket(lineToGain(c.los, c.firstDownEarned) - c.los); let N = 0;
     obs.forEach((o, k) => {
       const w = Math.pow(K.adaptDecay, obs.length - 1 - k) * (1 + K.adaptCtx * ((o.down === downB) + (o.dist === dist) + (o.form === c.form)));
       let idx = pick(x => x.sig === o.sig); if (!idx.length && o.read) idx = pick(x => x.cat === o.cat && x.read === o.read); if (!idx.length) idx = pick(x => x.cat === o.cat);
@@ -1737,27 +1761,27 @@ const AI = (() => {
   // ---- decisions
   // clock management, timed games only: 'hurry' = late and trailing (pass, get out of bounds), 'kill' = late and leading (run, stay in bounds)
   function clockMode(c) { const k = c.clock; if (!k || k.left > CONFIG.ai.late) return null; return k.diff < 0 ? 'hurry' : k.diff > 0 ? 'kill' : null; }
-  function pickFormation(side, level, los, down, offered, rng = Math.random) {
+  function pickFormation(side, level, los, down, offered, rng = Math.random, earned = false) {
     const L = CONFIG.ai[level];
     if (!L || L.noise >= 1 || rng() < L.noise) return Math.floor(rng() * offered.length);
-    const sit = sitKey(los, down), q = offered.map(f => qForm(side, sit, f.name) / 100);
+    const sit = sitKey(los, down, earned), q = offered.map(f => qForm(side, sit, f.name) / 100);
     return L.temp ? draw(softmax(q, L.temp, side === 'off' ? 1 : -1), rng) : argmax(q.map(v => side === 'off' ? v : -v));
   }
-  const sim = (op, dp, c, rng) => valueOf(c.los, c.down, runPlay(op, dp, c.los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: c.offTeam, defTeam: c.defTeam }).result);
+  const sim = (op, dp, c, rng) => valueOf(c.los, c.down, runPlay(op, dp, c.los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: c.offTeam, defTeam: c.defTeam }).result, c);
   // with drafted players on the field the trained table is only a starting point (it learned on the Quick Play teams), so more ideas get tried out in the sim, which does know the stats
   const statWide = c => (c.offTeam || []).concat(c.defTeam || []).some(p => p && p.s) ? CONFIG.ai.statCands : 0;
   // c: { level, los, down, form, defForm, names, defNames, mem, rng, offTeam, defTeam }
   function planOffense(c) {
     const rng = c.rng || Math.random, L = CONFIG.ai[c.level], D = c.defForm.pts, O = c.form.pts;
     if (!L) return randomOffense(c.form, c.los, c.names, rng);
-    const sit = sitKey(c.los, c.down), q = qOff(sit, c.form.name, c.defForm.name).map(v => v / 100), press = pressLook(D, c.los);
+    const sit = sitKey(c.los, c.down, c.firstDownEarned), q = qOff(sit, c.form.name, c.defForm.name).map(v => v / 100), press = pressLook(D, c.los);
     const plans = OFF_PLAYS.map((pl, i) => offPlan(i, c.form, D, c.los, c.names, !pl.pass ? 1 : L.noise >= 1 ? Math.floor(rng() * 3) : argmax(qTime(pl.id, press))));
     let avail = plans.map((p, i) => i).filter(i => plans[i]);
     const ck = clockMode(c);
     if (ck) { const keep = avail.filter(i => !!OFF_PLAYS[i].pass === (ck === 'hurry')); if (keep.length) avail = keep; }      // late: trailing throws, leading runs
     const done = p => { if (p) p.after = ck === 'hurry' ? 'clock' : 'yards'; return p; };      // trailing late: Stop the clock after the catch
     const defs = DEF_PLAYS.map((_, i) => defPlan(i, c.defForm, O, c.los, c.defNames));
-    const G = lean(DEF_PLAYS, defs, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def, { los: c.los, down: c.down, form: c.defForm.name }, 'def'), guess = G.p, sure = 1 - G.lam;
+    const G = lean(DEF_PLAYS, defs, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def, { los: c.los, down: c.down, firstDownEarned: c.firstDownEarned, form: c.defForm.name }, 'def'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return done(plans[avail[Math.floor(rng() * avail.length)]]);      // the surer it is of their habit, the less it wanders
     const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands + statWide(c));
     if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what beats it is on the table
@@ -1775,11 +1799,11 @@ const AI = (() => {
   function planDefense(c) {
     const rng = c.rng || Math.random, L = CONFIG.ai[c.level], O = c.offForm.pts, D = c.form.pts;
     if (!L) return randomDefense(c.form, O, c.los, c.names, rng);
-    const sit = sitKey(c.los, c.down), q = qDef(sit, c.offForm.name, c.form.name).map(v => v / 100), press = pressLook(D, c.los);
+    const sit = sitKey(c.los, c.down, c.firstDownEarned), q = qDef(sit, c.offForm.name, c.form.name).map(v => v / 100), press = pressLook(D, c.los);
     const plans = DEF_PLAYS.map((_, i) => defPlan(i, c.form, O, c.los, c.names));
     const offs = OFF_PLAYS.map((pl, i) => offPlan(i, c.offForm, D, c.los, c.offNames, pl.pass ? argmax(qTime(pl.id, press)) : 1));
     const oq = qOff(sit, c.offForm.name, c.form.name).map((v, i) => offs[i] ? v / 100 : -9);
-    const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p, sure = 1 - G.lam;
+    const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, firstDownEarned: c.firstDownEarned, form: c.offForm.name }, 'off'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return plans[Math.floor(rng() * (plans.length - (L.noise >= 1 ? 1 : 0)))];   // easy never sends everyone
     const cands = plans.map((_, i) => i).sort((a, b) => q[a] - q[b]).slice(0, L.cands + statWide(c));
     if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what stops it is on the table
@@ -1797,7 +1821,7 @@ const AI = (() => {
            softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, lean, offSig, defSig, pickFormation, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
 })();
 
-const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
+const BB = { driveRulesVersion: 2, ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
              OFF_FORMS, DEF_FORMS, presetRoute, resolveRoute, routeSide, routeGlyph, presetSided, rngMake, STATS, PLAYERS, PLAYER, SQUADS, simPlayer, squad, DRAFT, TOUR, TEAM_NAMES, shirt };
 (typeof window !== 'undefined' ? window : globalThis).BB = BB;
 
@@ -2539,7 +2563,7 @@ const RULES = (() => {
   if (typeof document !== 'undefined') setTimeout(fetchCfg, 0);
   return api;
 })();
-const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg'], clockState = () => Object.assign({}, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
+const CLOCK_KEYS = ['firstDownEarned', 'win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg'], clockState = () => Object.assign({}, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
 const netGame = () => Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() }, clockState());
 /* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
 /* ---------- accounts, friends, play by turns: this phone's line to the server (design: analysis/ONLINE.md). Nothing here runs until someone signs in ---------- */
@@ -2659,8 +2683,8 @@ const TRACK = (() => {
     },
     play(run, off, def, pre) {        // pre: the state before the play
       if (!gid || ended) return;
-      const r = run.result, a = advance(pre.los, pre.down, r), P = off.players;
-      ev('play', { down: pre.down, distance: lineToGain(pre.los) - pre.los, ball_on: pre.los, off_formation: off.form, def_formation: def.form, play_type: off.playType,
+      const r = run.result, a = advance(pre.los, pre.down, r, pre), P = off.players;
+      ev('play', { down: pre.down, distance: lineToGain(pre.los, pre.firstDownEarned) - pre.los, ball_on: pre.los, off_formation: off.form, def_formation: def.form, play_type: off.playType,
         reads: (off.reads || []).map(i => { const x = P[i] && P[i].assign; return x && x.type === 'route' ? x.preset || 'drawn' : 'none'; }), def_calls: def.players.map(d => d.assign ? d.assign.type : 'none'),
         yards: a.int ? 0 : a.gain, result: a.td ? 'td' : a.int ? 'turnover' : r.type === 'sack' ? 'sack' : r.type === 'incomplete' ? 'incomplete' : 'gain',
         off_call: AI.classifyOff(off, run, pre.los), def_call: AI.classifyDef(def, pre.los), downs: !!a.downs, me_off: pre.offense === me(), play_no: ui.downs,
@@ -2686,7 +2710,7 @@ function waitFor(what) { ui.waitFrom = ui.phase; ui.waitWhat = what; ui.phase = 
 const simOpts = extra => Object.assign({ offTeam: teamPlayers(offId(), 'off'), defTeam: teamPlayers(defId(), 'def') }, extra);
 const effWin = () => 'either';      // every game: first to tdsToWin touchdowns, or ahead when the clock runs out (both from the live rules)
 const clockCtx = side => timed() ? { left: huddle(true), diff: game.score[side] - game.score[1 - side], running: game.pend } : null;
-const aiCtx = extra => Object.assign({ level: game.cpu.level, los: ui.los, down: game.down, mem: ui.mem, clock: clockCtx(game.cpu.side) }, simOpts(), extra);
+const aiCtx = extra => Object.assign({ level: game.cpu.level, los: ui.los, down: game.down, firstDownEarned: game.firstDownEarned, mem: ui.mem, clock: clockCtx(game.cpu.side) }, simOpts(), extra);
 // Grandma, from the kitchen window: a line in the caption bar at kickoff, the two-minute warning, the last minute, dinner and sudden death
 const GRANDMA = {
   kick: ["Turkey's in the oven. You've got till four.", "Dinner's at four sharp. Play nice.", "No mud in my kitchen. Dinner at four!"],
@@ -3231,10 +3255,10 @@ function devHTML() {
 function devTick(now) {
   if (!ui.dev || !ui.devAuto || ui.paused || ui.card || now < (ui.devNext || 0)) return; ui.devNext = now + 160 / (ui.devSpeed || 1);
   const ph = ui.phase, mineSide = !game.cpu ? null : 1 - game.cpu.side, lv = 'medium', A = actions;
-  const ctx = extra => Object.assign({ level: lv, los: ui.los, down: game.down, mem: ui.devMem = ui.devMem || AI.newMemory(), clock: clockCtx(mineSide) }, simOpts(), extra);
+  const ctx = extra => Object.assign({ level: lv, los: ui.los, down: game.down, firstDownEarned: game.firstDownEarned, mem: ui.devMem = ui.devMem || AI.newMemory(), clock: clockCtx(mineSide) }, simOpts(), extra);
   if (ph === 'walk') return walkDone(); if (ph === 'g2') return g2Done(); if (ph === 'wish') return wishDone();
-  if (ph === 'formOff' && mineSide === game.offense) { ui.offPick = AI.pickFormation('off', lv, ui.los, game.down, ui.offForms); return A.lockForm(), updateUI(); }
-  if (ph === 'formDef' && mineSide !== game.offense && mineSide != null) { ui.defPick = AI.pickFormation('def', lv, ui.los, game.down, ui.defForms); return A.lockForm(), updateUI(); }
+  if (ph === 'formOff' && mineSide === game.offense) { ui.offPick = AI.pickFormation('off', lv, ui.los, game.down, ui.offForms, Math.random, game.firstDownEarned); return A.lockForm(), updateUI(); }
+  if (ph === 'formDef' && mineSide !== game.offense && mineSide != null) { ui.defPick = AI.pickFormation('def', lv, ui.los, game.down, ui.defForms, Math.random, game.firstDownEarned); return A.lockForm(), updateUI(); }
   if (ph === 'planOff' && mineSide === game.offense) { ui.offPlan = AI.planOffense(ctx({ form: ui.offForms[ui.offPick], defForm: ui.defForms[ui.defPick], names: teamNames(offId(), 'off'), defNames: teamNames(defId(), 'def') })); return A.lock(), updateUI(); }
   if (ph === 'planDef' && mineSide != null) { ui.defPlan = AI.planDefense(ctx({ form: ui.defForms[ui.defPick], offForm: ui.offForms[ui.offPick], names: teamNames(defId(), 'def'), offNames: teamNames(offId(), 'off') })); return A.lock(), updateUI(); }
   if (ph === 'result' && ui.pb && !ui.pb.playing) return A.next(), updateUI();
@@ -3251,7 +3275,7 @@ function devFinish() {
     const rng = rngMake(Date.now() | 0), mem = [AI.newMemory(), AI.newMemory()], nm = x => x.map(p => p.name);
     for (let n = 0; game.winner == null && n < 900; n++) {
       const o = game.offense, d = 1 - o, los = game.los, down = game.down, T0 = teamPlayers(offId(), 'off'), T1 = teamPlayers(defId(), 'def'), oF = genForms(OFF_FORMS, los, rng), dF = genForms(DEF_FORMS, los, rng);
-      const of = oF[AI.pickFormation('off', 'easy', los, down, oF, rng)], df = dF[AI.pickFormation('def', 'easy', los, down, dF, rng)], base = { level: 'easy', los, down, rng, offTeam: T0, defTeam: T1 };
+      const of = oF[AI.pickFormation('off', 'easy', los, down, oF, rng, game.firstDownEarned)], df = dF[AI.pickFormation('def', 'easy', los, down, dF, rng, game.firstDownEarned)], base = { level: 'easy', los, down, firstDownEarned: game.firstDownEarned, rng, offTeam: T0, defTeam: T1 };
       const dp = AI.planDefense(Object.assign({ form: df, offForm: of, mem: mem[d], names: nm(T1), offNames: nm(T0), clock: clockCtx(d) }, base)), op = AI.planOffense(Object.assign({ form: of, defForm: df, mem: mem[o], names: nm(T0), defNames: nm(T1), clock: clockCtx(o) }, base));
       applyResult(runPlay(op, dp, los, { lite: true, offTeam: T0, defTeam: T1 }).result); ui.downs++;
     }
@@ -3309,6 +3333,12 @@ function tutTip() {
   return ['', null];
 }
 function startDown() {
+  settleClock();
+  if (game.winner != null) {
+    TRACK.end(true); unlockCheck(); saveGame(); ui.phase = 'over'; ui.rematch = false;
+    if (isHost()) NET.send({ t: 'over', game: netGame() });
+    return updateUI();
+  }
   ui.camMan = false; if (ui.resultAt) { ui.toNext = Math.round(performance.now() - ui.resultAt); }
   const two = !!game.say && game.say.includes('two'), scene = two && grandmaScene();      // the two-minute warning: Grandma comes out (vs the computer, and the Turkey Bowl final), a whistle (other tournament games), or her line as before
   if (game.say && game.say.length) { const rest = game.say.filter(k => k !== 'two' || (!scene && !game.tour)); if (rest.length) grandma(rest); else ui.say = null; game.say = []; }
@@ -3324,7 +3354,7 @@ function startDown() {
 function nextDown() {
   const los = ui.los, o = game.offense;
   if (isNet()) return netDown();
-  if (isCpu(o)) { ui.offPick = AI.pickFormation('off', game.cpu.level, los, game.down, ui.offForms); setPhase('formDef'); }
+  if (isCpu(o)) { ui.offPick = AI.pickFormation('off', game.cpu.level, los, game.down, ui.offForms, Math.random, game.firstDownEarned); setPhase('formDef'); }
   else if (game.mode === 'cpu') setPhase('formOff');
   else cover(`${tn(o)}: offense`, 'Pick your formation in secret. Both lineups are revealed before anyone draws.', 'Ready', () => setPhase('formOff'));
 }
@@ -3367,10 +3397,10 @@ function snap() {
 }
 function showRun() {                   // both sides: present a play that has already been simulated
   ui.skipped = false; ui.an = analyze(ui.run); ui.outro = buildOutro(ui.run); ui.lines = commentary(ui.run); ui.camMan = false; ui.credit = credit(ui.run);
-  ui.sides = { o: offId(), d: defId() };      // who was on which side for this play (possession may flip before the replay)
+  ui.sides = { o: offId(), d: defId(), firstDownEarned: game.firstDownEarned };      // who was on which side for this play (possession may flip before the replay)
   if (game.mode === 'cpu') {           // the computer remembers what you like to call
-    if (isCpu(game.offense)) AI.observe(ui.mem, 'def', ui.defPlan, { los: ui.los, down: game.down });
-    else AI.observe(ui.mem, 'off', ui.offPlan, { los: ui.los, down: game.down, run: ui.run });
+    if (isCpu(game.offense)) AI.observe(ui.mem, 'def', ui.defPlan, { los: ui.los, down: game.down, firstDownEarned: game.firstDownEarned });
+    else AI.observe(ui.mem, 'off', ui.offPlan, { los: ui.los, down: game.down, firstDownEarned: game.firstDownEarned, run: ui.run });
   }
   ui.pb = { t: 0, o: 0, playing: true, live: true, hold: 0, didHold: true };
   setPhase('play'); SFX.play('snap');
@@ -3408,10 +3438,10 @@ function tuneNow() {      // [tune, level]: menus, the Turkey Bowl draft, the ga
   if (ph === 'tEnd') return [ui.tour && TOUR.finish(ui.tour, TOUR.human(ui.tour)) === 1 ? 'final' : 'draft', 1];
   if (TPH.includes(ph)) return ['draft', 1];
   if (['title', 'mantel', 'levels', 'how', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph) || !game.teams) return ['title', 1];
-  return [game.warn2 || lineToGain(game.los) >= CONFIG.field.length ? 'two' : game.final ? 'final' : 'plan', ph === 'play' ? 0.45 : ph === 'wish' || ph === 'g2' ? 0.6 : 1];
+  return [game.warn2 || lineToGain(game.los, game.firstDownEarned) >= CONFIG.field.length ? 'two' : game.final ? 'final' : 'plan', ph === 'play' ? 0.45 : ph === 'wish' || ph === 'g2' ? 0.6 : 1];
 }
 function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused && SET.autoResult !== false ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
-  const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
+  const pre = { los: ui.los, down: game.down, offense: game.offense, firstDownEarned: game.firstDownEarned, driveDowns: game.driveDowns, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
   ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); if (isTurns()) turnAfter(); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
@@ -3748,7 +3778,7 @@ const actions = {
   devEnd() { ui.devOpen = false; devFinish(); },
   devLast() { game.clock = 30; game.pend = false; game.warn2 = game.warn1 = true; ui.clk = null; ui.devOpen = false; if (ui.phase !== 'play') startDown(); },
   devSet() { const v = id => Math.round(+$(id).value), F = CONFIG.field; game.score = [clamp(v('dvS0'), 0, 99), clamp(v('dvS1'), 0, 99)]; if (timed()) { game.clock = clamp(v('dvClk'), 1, 3600); game.pend = false; ui.clk = null; }
-    game.down = clamp(v('dvDn'), 1, CONFIG.rules.downs); game.los = clamp(v('dvLos'), F.minLos, F.length - 1); game.offense = v('dvOff') ? 1 : 0; ui.walkPend = null; ui.devOpen = false; if (ui.phase !== 'play') startDown(); },
+    game.down = clamp(v('dvDn'), 1, CONFIG.rules.downs); game.los = clamp(v('dvLos'), F.minLos, F.length - 1); game.offense = v('dvOff') ? 1 : 0; game.firstDownEarned = !!CONFIG.rules.firstDownAt && game.los >= CONFIG.rules.firstDownAt; ui.walkPend = null; ui.devOpen = false; if (ui.phase !== 'play') startDown(); },
   devJump(v) { ui.devOpen = false; devJump(v); },
   tKit(v) { if (SQUADS[v]) ui.tKitPick = v; },
   tFeastX() { feastDone(); },
@@ -3763,7 +3793,7 @@ const actions = {
       return;
     }
     if (ui.phase === 'formDef') return reveal();
-    if (isCpu(1 - game.offense)) { ui.defPick = AI.pickFormation('def', game.cpu.level, ui.los, game.down, ui.defForms); return reveal(); }
+    if (isCpu(1 - game.offense)) { ui.defPick = AI.pickFormation('def', game.cpu.level, ui.los, game.down, ui.defForms, Math.random, game.firstDownEarned); return reveal(); }
     cover(`Pass to ${tn(1 - game.offense)}`, 'DEFENSE: pick your formation in secret.', 'Ready', () => setPhase('formDef'));
   },
   // planning: steps, then offense
@@ -3872,7 +3902,7 @@ const actions = {
   next() {
     stopAuto(); if (ui.phase !== 'result' && ui.phase !== 'play') return;
     if (ui.tut) {                    // tutorial: after the offense down, the same field with the computer on offense; after that, done
-      if (ui.tut.n === 1) { ui.tut.n = 2; Object.assign(game, { offense: 1, down: 1, los: CONFIG.field.startYard }); return startDown(); }
+      if (ui.tut.n === 1) { ui.tut.n = 2; Object.assign(game, { offense: 1, down: 1, los: CONFIG.field.startYard, firstDownEarned: false }); return startDown(); }
       ui.tut = null; SET.tutDone = true; saveSet(); newGame(); ui.run = ui.pb = null; ui.phase = 'tutDone'; return;
     }
     if (isTurns()) return turnNext();
@@ -3970,7 +4000,8 @@ function turnTeams(v, opp) {           // side 0 plays the PIE roster, side 1 GR
 }
 function turnSync() {                  // the score, the ball and the down are always the server's
   const g = ui.turn.v.game, st = g.state;
-  Object.assign(game, { score: st.score.slice(), offense: st.offense, down: st.down, los: st.los == null ? CONFIG.field.startYard : st.los, winner: g.status === 'done' ? g.winner : null }); ui.los = game.los;
+  Object.assign(game, { score: st.score.slice(), offense: st.offense, down: st.down, los: st.los ?? g.rules.startYard ?? CONFIG.field.startYard,
+    winner: g.status === 'done' ? g.winner : null, firstDownEarned: !!st.firstDownEarned, legacyFirstDown: !g.rules.oncePerDrive, driveDowns: g.rules.driveDowns }); ui.los = game.los;
 }
 function turnShow(v, opp) {            // the game as the server has it: replay the last play if this phone has not shown it, then whatever comes next
   const g = v.game, same = isTurns() && ui.turn.id === g.id; opp = opp || (same && ui.turn.opp); if (!opp) return;
@@ -3979,9 +4010,10 @@ function turnShow(v, opp) {            // the game as the server has it: replay 
   const L = v.last; if (!L || L.turn <= ON.seen(g.id)) { turnSync(); return turnNext(); }
   if (L.play.missed != null) { ON.seen(g.id, L.turn); turnSync(); return g.status === 'done' ? turnNext() : turnMissed(L.play); }      // a missed turn: nothing to replay, just say what it cost
   const p = L.play, sc = p.after.score.slice(); if (p.result.type === 'td') sc[p.offense]--;      // the play to show: the field as it stood before it
-  Object.assign(game, { score: sc, offense: p.offense, down: p.down, los: p.los, winner: null }); ui.los = p.los; ui.turn.shown = L.turn; ui.downs = L.turn;
+  Object.assign(game, { score: sc, offense: p.offense, down: p.down, los: p.los, winner: null,
+    firstDownEarned: !!p.firstDownEarned, legacyFirstDown: !g.rules.oncePerDrive, driveDowns: g.rules.driveDowns }); ui.los = p.los; ui.turn.shown = L.turn; ui.downs = L.turn;
   ui.offForms = [{ name: p.off.form, pts: p.off.players }]; ui.defForms = [{ name: p.def.form, pts: p.def.players }]; ui.offPick = ui.defPick = 0; ui.offPlan = p.off; ui.defPlan = p.def;
-  ui.runOpts = simOpts(); ui.run = runPlay(p.off, p.def, p.los, ui.runOpts); ui.run.result = p.result; ui.run.live = false;      // same plans, same sim, same play; the result on record is the server's
+  ui.runOpts = simOpts({ legacyGoalLine: !g.rules.oncePerDrive }); ui.run = runPlay(p.off, p.def, p.los, ui.runOpts); ui.run.result = p.result; ui.run.live = false;      // same plans, same sim, same play; the result on record is the server's
   showRun();
 }
 function turnMissed(p) {                // a turn ran out with one plan missing: offense missing loses the down, defense missing gives up ten yards
@@ -4336,7 +4368,7 @@ function dadLine(k, f) {              // a line of this kind he has not used yet
 }
 function dadCall(run, pre) {          // after a play: his line for it, or nothing (most plays)
   ui.dad = null; if (ui.tut || !run || !run.events) return;
-  const M = ui.dadM = ui.dadM || { used: {}, by: -1, down: [0, 0] }, r = run.result, a = advance(pre.los, pre.down, r), ev = t => run.events.find(e => e.type === t), O = i => run.offNames[i], D = i => run.defNames[i];
+  const M = ui.dadM = ui.dadM || { used: {}, by: -1, down: [0, 0] }, r = run.result, a = advance(pre.los, pre.down, r, pre), ev = t => run.events.find(e => e.type === t), O = i => run.offNames[i], D = i => run.defNames[i];
   const o = pre.offense, lead = game.score[o] - game.score[1 - o], tdE = ev('td'), cat = ev('catch'), tk = ev('tackle'), sk = ev('sack'), it = ev('int'), bt = ev('brokenTackle'), bu = ev('breakup'), tp = ev('tip'), P = ui.offPlan;
   if (M.by !== o) { M.by = o; M.drive = 0; M.inc = 0; M.rep = 0; M.sig = null; }
   M.drive++; M.inc = r.type === 'incomplete' ? M.inc + 1 : 0;
@@ -4636,7 +4668,7 @@ function capHTML() {
 // second by second while a play runs, then quickly through the between-plays runoff; red with a pause mark whenever it is stopped
 function drawMid() {
   if (!game.teams) return;
-  const ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
+  const ltg = lineToGain(game.los, game.firstDownEarned), goal = ltg >= CONFIG.field.length;
   let h = T(`${ordinal(game.down)} & ${goal ? 'goal' : ltg - game.los}`, { c: PAL.glow }) + '<br>' + T(timed() ? `On ${game.los}` : `Ball on ${game.los}`, { c: PAL.dim });      // timed: the clock shares the second line
   if (timed()) {
     const now = performance.now(), live = ui.phase === 'play' && ui.run && ui.pb, snap = huddle(true), tgt = live ? Math.max(0, snap - Math.min(ui.pb.t, ui.run.dur)) : snap;
@@ -4654,7 +4686,7 @@ function drawMid() {
 function updateUI() {
   if (ui.openGames && ui.phase === 'title' && !ui.settings) { ui.openGames = false; onGo(); }
   if (!ui.tour) { if (ui.card && ui.card.team != null) ui.card = null; if (TPH.includes(ui.phase) && ui.phase !== 'tSetup') actions.menu(); }      // no Turkey Bowl in hand: nothing of one may be drawn
-  const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
+  const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los, game.firstDownEarned), goal = ltg >= CONFIG.field.length;
   if (game.teams) {
     const nm = i => T(tn(i), { c: tcol(i), s: tn(i).length > 6 ? 1 : 2 });      // a long Turkey Bowl team name goes small
     setHTML($('t0'), (off === 0 ? T('@', { c: tcol(0) }) : '') + nm(0) + T(game.score[0]));
@@ -5224,7 +5256,7 @@ function draw(now) {
   if (zoomed) { if (!wc || wc.width < w || wc.height < h) wc = mkCanvas(Math.max(w, wc ? wc.width : 0), Math.max(h, wc ? wc.height : 0)); ctx = wc.getContext('2d'); } else ctx = mctx;
   R(ctx, 0, 0, w, h, '#16281c');
   { const sx = Math.max(0, view.camX), sy = Math.max(0, view.camPx), sw = Math.min(bg.width, view.camX + w) - sx, sh = Math.min(bg.height, view.camPx + h) - sy; if (sw > 0 && sh > 0) ctx.drawImage(bg, sx, sy, sw, sh, sx - view.camX, sy - view.camPx, sw, sh); }
-  const x0 = fx(0), x1 = fx(CONFIG.field.width), ltg = lineToGain(ui.los);
+  const x0 = fx(0), x1 = fx(CONFIG.field.width), ltg = lineToGain(ui.los, inPlay() ? ui.sides?.firstDownEarned : game.firstDownEarned);
   if (ltg < CONFIG.field.length) { pline(ctx, x0, fy(ltg) + 1, x1, fy(ltg) + 1, PAL.k, 0, 0, 1); pline(ctx, x0, fy(ltg), x1, fy(ltg), PAL.fd, 0, 0, 2); }      // the line to gain: solid yellow
   pline(ctx, x0, fy(ui.los), x1, fy(ui.los), PAL.blue, 4, 3);      // the line of scrimmage: dashed blue
   if (game.final) drawCrowd(now);      // the Turkey Bowl final: the whole family is out watching
