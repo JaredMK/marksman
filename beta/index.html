@@ -206,7 +206,6 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 .tag{display:inline-block;background:#3a2a18;padding:1px 2px;margin:1px 2px 1px 0;line-height:0}
 .tag.need{background:#4a1a12}
 .tag.fill{background:#1e3a26}
-.sorts button{min-height:34px}
 .hats{display:flex;align-items:flex-end;gap:3px;line-height:0}
 .hats span{padding:4px 1px 2px;border-bottom:3px solid transparent;cursor:pointer}
 .hats span.on{border-color:var(--glow);padding:0 1px 6px}
@@ -218,6 +217,18 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 .dcard .inf{flex:1;min-width:0}
 .dcard .inf img.px{margin:2px 6px 2px 0}
 .dcard img.st{display:block;width:100%;max-width:276px;height:auto;image-rendering:pixelated;margin-top:8px}
+.dtab{background:#efe2bf;border:2px solid #2a1810;box-shadow:3px 3px 0 #000;line-height:0}
+.dtab>div{display:grid;grid-template-columns:20px minmax(0,1fr) repeat(6,clamp(29px,10.8%,46px));align-items:center;height:27px;padding:0 2px;border-top:1px solid #cfc09a;cursor:pointer}
+.dtab>.th{height:34px;border-top:0;cursor:default;background:#1c120b;padding:0 2px}
+#tour .dtab .th button{min-width:0;min-height:34px;padding:0;border:0;box-shadow:none;background:none}
+#tour .dtab .th button.on{background:var(--glow)}
+.dtab .th span{grid-column:1/3}
+.dtab .fc{height:24px;overflow:hidden}.dtab img.px{margin:0}
+.dtab .nm{overflow:hidden;white-space:nowrap;padding-left:3px}.dtab .nm img.px{margin-right:9px}
+.dtab b{justify-self:stretch;margin:0 1px;height:21px;display:flex;align-items:center;justify-content:center}
+.dtab b.hi{background:#e0a82e}.dtab b.lo{opacity:.55}
+.dtab>.on{background:#fff6d8;outline:3px solid #c0263a;outline-offset:-2px}
+.dtab .gone{cursor:default;background:#cfc09a}.dtab .gone .nm,.dtab .gone b{opacity:.3}.dtab .gone b.hi{background:none}.dtab .gone .fc{display:flex;align-items:center}
 .dteam{display:flex;gap:8px;align-items:flex-end;line-height:0}
 .dteam .sl{flex:none;display:flex}
 .dteam .sl img.px{margin:0 1px}
@@ -2806,6 +2817,14 @@ function statsInk(st) {               // six stats in dark ink, for the cream dr
   if (!u) { const c = mkCanvas(138, 35), x = c.getContext('2d'); STATS.forEach((k, i) => { const X = Math.floor(i / 3) * 70, Y = (i % 3) * 14; ptext(x, STAB[k], X, Y, INK); for (let n = 0; n < 5; n++) R(x, X + 21 + n * 7, Y, 6, 7, n < st[k] ? INK : '#cfc09a'); }); u = c.toDataURL(); PICO.set(key, u); }
   return `<img class="st" alt="stats" src="${u}">`;
 }
+// the round's eight players side by side: a row each, a column for each stat (tap a heading to sort by it). A drafted player's row stays, faded, under the hat of the team that took him
+function draftTable(t) {
+  const ids = bySort(t.pools[Math.floor(t.pick / CONFIG.draft.teams)]), S = ui.tSort, narrow = $('app').clientWidth < 440;      // a phone: the last word of the name (no two share one); the Draft button and his card have all of it
+  return `<div class="dtab"><div class="th"><span></span>${STATS.map(k => `<button data-a="tSort" data-v="${k}" class="${S === k ? 'on' : ''}">${T(STAB[k], { s: window.innerWidth < 360 ? 1 : 2, c: S === k ? INK : PAL.w })}</button>`).join('')}</div>`
+    + ids.map(id => { const p = PLAYER[id], by = t.teams.findIndex(tm => tm.ids.includes(id)), gone = by >= 0;
+      return `<div ${gone ? 'class="gone"' : `data-a="tRow" data-v="${id}" class="${ui.tSel === id ? 'on' : ''}"`} data-hold="${id}.${by}"><span class="fc">${gone ? hatImg(t.teams[by].sq, 1.5) : sprImg(p, NEUTRAL, 1)}</span><span class="nm">${T(narrow ? p.name.split(' ').pop() : p.name, { c: INK })}</span>`
+        + STATS.map(k => `<b class="${p.stats[k] >= 4 ? 'hi' : p.stats[k] <= 2 ? 'lo' : ''}">${T(String(p.stats[k]), { c: INK })}</b>`).join('') + '</div>'; }).join('') + '</div>';
+}
 function barsImg(base, plus) {         // your team's six bars; in gold, what the player you are looking at would add
   const b = base.map(Math.round), w = (plus || base).map(Math.round), key = 'bars' + b.join('') + w.join(''); let u = PICO.get(key);
   if (!u) { const c = mkCanvas(97, 57), x = c.getContext('2d'); AREAK.forEach((k, i) => { const y = i * 10; ptext(x, STAB[k], 0, y, w[i] > b[i] ? PAL.glow : PAL.w); for (let n = 0; n < 5; n++) R(x, 22 + n * 15, y, 14, 7, n < b[i] ? PAL.w : n < w[i] ? PAL.glow : '#3a2a18'); }); u = c.toDataURL(); PICO.set(key, u); }
@@ -2899,6 +2918,7 @@ function drawStage(now) {
     const u = (now - L.t0) / 800, worn = u > 0.2 || Math.floor(now / 60) % 2, pl = worn ? shirtOf(L.id, L.team) : PLAYER[L.id], y = (L.y || feet0) + Math.max(0, u - 0.25) * 90;
     c.globalAlpha = clamp((0.72 - u) * 4, 0, 1); c.drawImage(sprite(pl, worn ? tTeam(L.team) : team, false, Math.floor(now / 120) % 2, 0), Math.round(L.x) - 9, Math.round(y) - 30); c.globalAlpha = 1;
   }
+  D.still = !D.leave.some(L => now - L.t0 < 600) && order.every((id, i) => Math.abs(D.x[id] - (i + 0.5) * colW) <= 0.5);      // everyone is in the room and in his place: the next pick may come
   eggDraw('draft', c, now, W);
 }
 // the family photo (the team card): the team in the living room, in a gold frame; the quarterback has the ball over his head. Hold anyone for his card
@@ -3016,14 +3036,19 @@ function tourNew() {
 }
 function tourPickId(id, human) {
   const t = ui.tour, r = Math.floor(t.pick / CONFIG.draft.teams), n = t.pick + 1, i = TOUR.pick(t, id); if (i < 0) return;
-  const D = ui.ds; if (D && D.x[id] != null) D.leave.push({ id, team: i, x: D.x[id], y: D.y[id], t0: performance.now() });
+  const D = ui.ds; if (D) D.still = false; if (D && D.x[id] != null) D.leave.push({ id, team: i, x: D.x[id], y: D.y[id], t0: performance.now() });
   tEv('draft_pick', { round: r + 1, pick: n, player: id, by: human ? 'human' : 'ai', team_slot: i + 1 }); tsave();
 }
-function draftTick() {               // the computer picks with a short pause (Skip: no pause) until it is your turn or the draft is over
+function draftTick() {               // the computer picks with a short pause, never while anyone is still walking to his place (Skip: no pause, no waiting) until it is your turn or the draft is over
   clearTimeout(ui.tT); const t = ui.tour; if (!t || ui.phase !== 'tDraft' || ui.tRev) return;
   const on = TOUR.onClock(t); if (on < 0 && !t.repShown) ui.tT = setTimeout(() => { if (ui.phase !== 'tDraft' || ui.tour !== t || ui.card || t.repShown) return; t.repShown = true; tsave(); openCard({ team: TOUR.human(t), intro: true }); updateUI(); }, 900);      // drafted: your report card, which then goes back into your hat
   if (on < 0 || t.teams[on].human) { ui.tSkip = false; return updateUI(); }
-  ui.tT = setTimeout(() => { if (ui.phase !== 'tDraft' || ui.tour !== t || TOUR.onClock(t) !== on) return; tourPickId(TOUR.aiChoice(t), false); updateUI(); draftTick(); }, ui.tSkip ? 30 : CONFIG.ui.draftMs);
+  let from = t.pick % CONFIG.draft.teams && ui.ds ? performance.now() : null;      // a new round: the pause starts once the room is full
+  const go = () => {
+    if (ui.phase !== 'tDraft' || ui.tour !== t || TOUR.onClock(t) !== on) return;
+    if (!ui.tSkip) { const still = ui.ds && ui.ds.still, now = performance.now(); if (still && from == null) from = now; if (!still || now - from < CONFIG.ui.draftMs) { ui.tT = setTimeout(go, 40); return; } }
+    tourPickId(TOUR.aiChoice(t), false); updateUI(); draftTick(); };
+  ui.tT = setTimeout(go, 30);
 }
 function tourPlay() {                // your game this round: an ordinary game against the computer at the tournament's level
   const t = ui.tour, r = t.round, me = TOUR.human(t), [a, b] = TOUR.matches(t, r)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
@@ -3128,14 +3153,14 @@ function tourHTML() {
       + `<div class="bar">${btn('tStart', 'Start the draft', { cls: 'go' })}</div>`;
   }
   const me = TOUR.human(t), mine = t.teams[me];
-  if (ph === 'tDraft') {             // hats = the eight teams in draft order (tap one for the team); the living room; the card of whoever you tapped; sort; your team so far and what he would add
+  if (ph === 'tDraft') {             // hats = the eight teams in draft order (tap one for the team); the living room; everyone's stats (and the card of a later round's player you tapped); your team so far and what he would add
     if (ui.tRev) return `<div data-a="tRevX" style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px">${big('Draft order')}<canvas id="drev" style="width:100%;image-rendering:pixelated"></canvas></div><div class="bar">${btn('tRevX', 'Skip', { cls: 'go' })}</div>`;
     const on = TOUR.onClock(t), done = on < 0, myTurn = on === me, S = ui.tSort, pool = draftOrder(t), seen = pool.concat(...laterRounds(t).map(L => L.ids));
     if (ui.tSel && !seen.includes(ui.tSel)) ui.tSel = null; if (!ui.tSel && !ui.tNone) ui.tSel = pool[0] || null;      // tNone: you tapped him again, nobody chosen
     const sel = ui.tSel, p = sel && PLAYER[sel], can = myTurn && sel && pool.includes(sel);
     return `<div class="dtop"><div class="hats">${t.teams.map((tm, i) => `<span data-a="team" data-v="${i}" class="${i === on ? 'on' : ''}">${hatImg(tm.sq)}</span>`).join('')}</div><div>${done ? '' : myTurn ? T('Your pick', { c: PAL.glow }) : T(t.teams[on].short, { c: tTeam(on).color })}</div></div>`
       + `<canvas id="dstage" style="width:100%;image-rendering:pixelated;touch-action:manipulation"></canvas>`
-      + (p ? `<div class="dcard"><div class="pic" data-hold="${sel}.-1">${sprImg(p, NEUTRAL, 3)}</div><div class="inf">${T(p.name, { c: INK })}${statsInk(p.stats)}</div></div>` : '') + (done ? '' : row(STATS.map(k => btn('tSort', STAB[k], { v: k, on: S === k })).join(''), 'sorts') + (S ? `<div class="hd">${T(SDESC[S])}</div>` : ''))
+      + (p && !pool.includes(sel) ? `<div class="dcard"><div class="pic" data-hold="${sel}.-1">${sprImg(p, NEUTRAL, 3)}</div><div class="inf">${T(p.name, { c: INK })}${statsInk(p.stats)}</div></div>` : '') + (done ? '' : draftTable(t) + (S ? `<div class="hd">${T(SDESC[S])}</div>` : ''))
       + `<div class="dteam"><div class="lc"><div class="tn">${hatImg(mine.sq)}${T(mine.short, { c: tTeam(me).color })}</div><div class="sl">${[0, 1, 2, 3].map(k => mine.ids[k] ? `<span data-hold="${mine.ids[k]}.${me}">${sprImg(shirtOf(mine.ids[k], me), tTeam(me), 2)}</span>` : '<i></i>').join('')}</div></div><div class="tot" style="border-color:${tTeam(me).color}">${barsImg(areaOf(mine), p && !done ? areaOf(mine, [sel]) : null)}</div></div>`
       + `<div class="bar">${done ? btn('tSee', 'See the bracket', { cls: 'go' }) : myTurn ? (can ? btn('tPick', 'Draft ' + p.name, { v: sel, cls: 'go' }) : btn('tPick', 'Draft', { cls: 'off', dis: true })) : btn('tSkipPicks', 'Skip ahead')}</div>`;
   }
@@ -3696,6 +3721,7 @@ const actions = {
   tPick(v) { const t = ui.tour, on = TOUR.onClock(t); if (on < 0 || !t.teams[on].human) return; ui.card = null; tourPickId(v, true); SFX.play('lock'); draftTick(); },
   tRevX() { revDone(); },
   team(v) { if (ui.tour && ui.tour.teams[v]) openCard({ team: v }); },
+  tRow(v) { ui.tSel = v; ui.tNone = false; },      // a row of the draft table: that player steps forward
   tSort(v) { ui.tSort = ui.tSort === v ? null : v; },
   tSkipPicks() { ui.tSkip = true; draftTick(); },
   tSee() { ui.phase = 'tBracket'; },
