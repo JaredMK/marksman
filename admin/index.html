@@ -60,7 +60,7 @@
       <label class="chk"><input type="checkbox" id="exdev" checked> Exclude dev games</label>
       <button id="go">Apply</button>
     </div>
-    <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="planning">Planning</button><button data-t="rules">Game Rules</button><button data-t="links">Links</button></div>
+    <div class="tabs" id="tabs"><button data-t="overview" class="on">Overview</button><button data-t="players">Players</button><button data-t="usage">Play usage</button><button data-t="planning">Planning</button><button data-t="rules">Game Rules</button><button data-t="reports">Reports</button><button data-t="links">Links</button></div>
     <p id="status" class="muted"></p>
     <div id="view"></div>
   </section>
@@ -162,6 +162,7 @@ function render() {
   const v = $('view');
   if (S.tab === 'links') return links(v);
   if (S.tab === 'rules') return rulesTab(v);
+  if (S.tab === 'reports') return reportsTab(v);
   if (!S.ev) return;
   if (S.tab === 'overview') overview(v); else if (S.tab === 'players') players(v); else if (S.tab === 'planning') planning(v); else usage(v);
 }
@@ -274,6 +275,17 @@ async function rulesTab(v) {
     const { error: e2 } = await SB.from('game_config').update({ settings }).eq('profile', pr); m.textContent = e2 ? 'Could not save: ' + e2.message : 'Saved.'; if (!e2) rulesTab(v); };
   document.querySelectorAll('[data-save]').forEach(b => b.onclick = () => { const pr = b.dataset.save, { o, bad } = collect(pr); if (bad.length) { $('rm-' + pr).textContent = 'Out of range: ' + bad.join('; '); return; } put(pr, o, 'Save these rules'); });
   document.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => put(b.dataset.reset, {}, 'Reset every rule to its default'));
+}
+async function reportsTab(v) {
+  v.textContent = 'Loading username reports…';
+  const { data, error } = await SB.from('username_reports')
+    .select('username,reported,reporter,reported_at').order('reported_at', { ascending: false }).limit(100);
+  if (S.tab !== 'reports') return;
+  if (error) { v.textContent = 'Could not load reports: ' + error.message; return; }
+  if (!data.length) { v.textContent = 'No username reports.'; return; }
+  v.innerHTML = table(['Reported name', 'Account', 'Reporter', 'Reported at'], data.map(r => tr([
+    esc(r.username), esc(r.reported), esc(r.reporter), esc(new Date(r.reported_at).toLocaleString())
+  ])));
 }
 function links(v) {
   const base = new URL('../play/', location.href).href;
