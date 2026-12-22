@@ -103,4 +103,9 @@ Append one entry per session or PR, newest last. Format:
 - Open: <questions for Jared, follow-ups>
 ```
 
-(no entries yet)
+### 2026-12-18: Preserve saves and back off analytics
+- Asked: Implement the code review recommendations.
+- Done: Tutorial preserves saves, Pass & play confirms replacement, saved TD limits survive reloads, and analytics backs off with a bounded queue. PR #13 (open), stacked on PR #12.
+- Prod changes: none.
+- Checks: syntax and beta parity OK, original fingerprint OK, tutorial PASS, monkey PASS, save and analytics regression PASS.
+- Open: Jared's review and merge approval.

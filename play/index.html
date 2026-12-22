@@ -1830,13 +1830,15 @@ const SAVE = {
   game() {                            // a local game worth continuing, or null
     const s = SAVE.read(SAVE.K.game), g = s && s.game, F = CONFIG.field; if (s && s.pp && s.pp.sq && s.pp.nm) ppTeams(s.pp);      // a Pass & play game's own two teams
     const num = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
-    const ok = g && (s.mode === 'pvp' || (s.mode === 'cpu' && g.cpu && CONFIG.ai[g.cpu.level])) && Array.isArray(g.score) && g.score.length === 2 && g.score.every(v => num(v, 0, CONFIG.rules.tdsToWin - 1))
+    const savedTarget = RULES.clean(g?.cfg?.settings).tdsToWin ?? RULES.SPEC.tdsToWin[2];
+    const maxScore = g?.win === 'clock' ? Number.MAX_SAFE_INTEGER : savedTarget - 1;
+    const ok = g && (s.mode === 'pvp' || (s.mode === 'cpu' && g.cpu && CONFIG.ai[g.cpu.level])) && Array.isArray(g.score) && g.score.length === 2 && g.score.every(v => num(v, 0, maxScore))
       && num(g.down, 1, 5) && num(g.los, F.minLos, F.length - 1) && num(g.offense, 0, 1) && Array.isArray(g.teams) && g.teams.every(t => TEAMS[t]);
     return ok ? s : null;
   },
   net() { const s = SAVE.read(SAVE.K.net); return s && /^[A-Z]{4}$/.test(s.code) && Date.now() - s.at < CONFIG.save.netMaxAgeMs ? s : null; },
 };
-const ui = { phase: 'title', sel: 1, scrub: 0, cam: { x: 13, y: 20, z: 1 }, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null, level: LEVELS.indexOf(SET.level) < (SET.unlocked | 0 || 1) ? SET.level : 'easy', downs: 0, mem: AI.newMemory(), paused: null, save: SAVE.game() };
+const ui = { phase: 'title', sel: 1, scrub: 0, cam: { x: 13, y: 20, z: 1 }, los: CONFIG.field.startYard, undo: [], pb: null, ptr: null, level: LEVELS.indexOf(SET.level) < (SET.unlocked | 0 || 1) ? SET.level : 'easy', downs: 0, mem: AI.newMemory(), paused: null, save: null };
 BB.ui = ui; BB.tourDbg = { credit: r => credit(r), edge: i => edgeIdx(i), needs: ids => needs(ids) };      // for tests
 
 /* ---------- pixel font: 5x7 capitals for text, 3x5 digits for jersey numbers ---------- */
@@ -2592,27 +2594,44 @@ const TRACK = (() => {
   let pid = ls.get(K.pid); if (!pid || pid.length < 8) { pid = rid(); ls.set(K.pid, pid); }
   try { const r = new URLSearchParams(location.search).get('ref'); if (r && !ls.get(K.ref)) ls.set(K.ref, r.slice(0, 64)); } catch (e) {}
   const sid = rid(), platform = window.TB_PLATFORM === 'ios' ? 'ios' : 'web';
-  let q = []; try { q = JSON.parse(ls.get(K.q) || '[]') || []; } catch (e) {}      // events not yet sent (offline, or the page closed first)
-  let busy = 0, gid = null, ended = true;
-  const store = () => ls.set(K.q, JSON.stringify(q.slice(-A.keep)));
-  const post = (out, keepalive) => fetch(A.url, { method: 'POST', keepalive, headers: { apikey: A.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(out) });
-  const sent = r => r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429);      // a 4xx other than 429 will never succeed: drop it
-  function flush(closing) {
-    if (!q.length || typeof fetch !== 'function') return;
+  let q = []; try { const saved = JSON.parse(ls.get(K.q) || '[]'); if (Array.isArray(saved)) q = saved.slice(-A.keep); } catch (e) {}
+  const inFlight = new Set();
+  let retryAt = 0, failures = 0, gid = null, ended = true;
+  const store = () => ls.set(K.q, JSON.stringify(q));
+  const sent = r => r.ok || (r.status >= 400 && r.status < 500 && ![408, 425, 429].includes(r.status));
+  async function flush(closing = false) {
+    if (!q.length || typeof fetch !== 'function' || Date.now() < retryAt || (!closing && inFlight.size)) return;
+    const out = q.filter(e => !inFlight.has(e)).slice(0, closing ? 50 : A.batch);
+    if (!out.length) return;
+    out.forEach(e => inFlight.add(e));
+    const ctl = new AbortController();
+    const timeout = closing ? null : setTimeout(() => ctl.abort(), 15000);
+    let delivered = false;
     try {
-      if (closing) {                 // the page is going away: send whatever is not already on its way, in one keepalive request
-        const out = q.slice(busy || 0, (busy || 0) + 50); if (!out.length) return;
-        post(out, true).then(r => { if (sent(r)) { q = q.filter(e => !out.includes(e)); store(); } }).catch(() => {}); return;
+      const response = await fetch(A.url, { method: 'POST', keepalive: closing, signal: ctl.signal, headers: { apikey: A.key, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(out) });
+      if (sent(response)) {
+        const done = new Set(out);
+        q = q.filter(e => !done.has(e));
+        store();
+        delivered = true;
       }
-      if (busy) return;
-      const out = q.slice(0, A.batch); busy = out.length;      // busy: how many events at the front of the queue are in flight
-      post(out, false).then(r => { if (sent(r)) { q = q.filter(e => !out.includes(e)); store(); } }).catch(() => {}).then(() => { busy = 0; if (q.length >= A.batch) flush(); });
-    } catch (e) { busy = 0; }
+    } catch (e) { /* The next scheduled attempt handles transient failures. */ }
+    finally {
+      clearTimeout(timeout);
+      out.forEach(e => inFlight.delete(e));
+      if (!delivered) {
+        const delay = Math.min(120000, A.flushMs * 2 ** Math.min(failures++, 5));
+        retryAt = Math.max(retryAt, Date.now() + delay + Math.random() * delay * 0.2);
+      } else if (Date.now() >= retryAt) {
+        failures = 0;
+        if (!closing && q.length >= A.batch) flush();
+      }
+    }
   }
   function ev(type, data, g) {
     try { if (ui.dev) data = Object.assign({}, data, { dev: true });
       if (ON.id) data = Object.assign({}, data, { account_id: ON.id }, game.mode === 'net' && game.net && game.net.role === 'turns' ? { by_turns: true } : {});      // signed in: events say whose they are      // dev mode: every event says so, and the admin leaves them out by default
-      q.push({ player_id: pid, session_id: sid, game_id: g === undefined ? gid : g, ref: ls.get(K.ref), platform, type, client_ts: new Date().toISOString(), data: data || {} }); store(); if (q.length >= A.batch) flush(); } catch (e) {}
+      q.push({ player_id: pid, session_id: sid, game_id: g === undefined ? gid : g, ref: ls.get(K.ref), platform, type, client_ts: new Date().toISOString(), data: data || {} }); if (q.length > A.keep) q.shift(); store(); if (q.length >= A.batch) flush(); } catch (e) {}
   }
   setInterval(flush, A.flushMs);
   addEventListener('pagehide', () => { if (!isTurns()) T.close(); flush(true); });
@@ -2694,12 +2713,15 @@ function ppHTML(big, par, card) {
   const P = ui.pp, side = i => { const id = 'pp' + i, v = $(id) ? $(id).value : P.nm[i];
     return card(i ? 'Team 2' : 'Team 1', `<div class="sws">${SQUADS.map((S, q) => `<button data-a="ppCol" data-v="${i}:${q}" class="${q === P.sq[i] ? 'on' : ''}" style="background:linear-gradient(${S.beanie} 0 40%,${S.color} 40%)" aria-label="${S.name}"></button>`).join('')}</div>`
       + `<input class="oin" id="${id}" value="${esc(v || '')}" placeholder="${SQUADS[P.sq[i]].name}" maxlength="12" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Team ${i + 1} name">`); };
-  return big('Pass & play') + par('Pick a colour and a name for each side.', PAL.dim) + side(0) + side(1) + btn('ppGo', 'Start game', { cls: 'go' });
+  const replace = ui.ppReplace != null;
+  return big('Pass & play') + par('Pick a colour and a name for each side.', PAL.dim) + side(0) + side(1)
+    + (replace ? par('Replace your saved game with this one?', PAL.glow) : '')
+    + btn('ppGo', replace ? 'Replace saved game' : 'Start game', { cls: replace ? 'warn' : 'go' });
 }
 // tutorial: a practice game on Easy, one down on offense, then one on defense, with a tip for each step. Not saved, not tracked.
 // A tip is [text, what to blink, optional button]; *word* in a tip is drawn bold.
 function startTut() {
-  RULES.apply(null); newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' } }); SAVE.clear(SAVE.K.game); ui.save = null;
+  RULES.apply(null); newGame({ mode: 'cpu', cpu: { side: 1, level: 'easy' } });
   ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.tut = { n: 1, r: 0, pvOff: false, pvDef: false };
   cover('Welcome to the Turkey Bowl!', `Thanksgiving 1994, the annual family game in the backyard: Team ${tn(0)} against Team ${tn(1)}. First to ${CONFIG.rules.tdsToWin} touchdowns wins.`, "Let's play", startDown); ui.cover.skip = true;
 }
@@ -3570,9 +3592,15 @@ const actions = {
   tutMan() { ui.tut.manSeen = true; },
   tutZone() { ui.tut.zoneSeen = true; },
   pvp() { ui.net = null; startMatch('pvp'); },
-  ppView() { ui.net = null; ui.phase = 'pp'; ui.pp = Object.assign({ sq: [0, 1], nm: ['', ''] }, SET.pp || {}); },      // Pass & play: who is who first
+  ppView() { ui.net = null; ui.ppReplace = null; ui.phase = 'pp'; ui.pp = Object.assign({ sq: [0, 1], nm: ['', ''] }, SET.pp || {}); },      // Pass & play: who is who first
   ppCol(v) { const [i, q] = String(v).split(':').map(Number); ui.pp.sq[i] = q; },
-  ppGo() { const P = ui.pp; P.nm = [0, 1].map(i => ppName($('pp' + i) ? $('pp' + i).value : P.nm[i])); SET.pp = { sq: P.sq.slice(), nm: P.nm.slice() }; saveSet(); ppTeams(SET.pp); startMatch('pvp'); },
+  ppGo() {
+    const P = ui.pp, saved = SAVE.game();
+    P.nm = [0, 1].map(i => ppName($('pp' + i) ? $('pp' + i).value : P.nm[i]));
+    if (saved && ui.ppReplace !== (saved.at ?? 0)) { ui.ppReplace = saved.at ?? 0; return; }
+    ui.ppReplace = null;
+    SET.pp = { sq: P.sq.slice(), nm: P.nm.slice() }; saveSet(); ppTeams(SET.pp); startMatch('pvp');
+  },
   hChal() { onGo('challenge'); },
   hRand() { onGo('random'); },
   how() { startTut(); },
@@ -5309,7 +5337,7 @@ function loop(now) {
   placeWarn();
   requestAnimationFrame(loop);
 }
-newGame(); resize(); ui.cam = camClamp(autoCam('title'));
+newGame(); ui.save = SAVE.game(); resize(); ui.cam = camClamp(autoCam('title'));
 { const z = $('vc').querySelectorAll('[data-a="zoom"]'); z[0].innerHTML = T('-'); z[1].innerHTML = T('+'); $('vcFit').innerHTML = T('Fit') + '<br>' + T('field'); }
 { const q = new URLSearchParams(location.search), room = (q.get('room') || '').toUpperCase(), fr = /^[A-Za-z0-9]{3,14}$/.test(q.get('friend') || '') ? q.get('friend') : null, back = ON.fromUrl();
   if (fr) ON.pend(fr); if (fr || q.has('games')) try { history.replaceState(null, '', location.pathname); } catch (e) {}
