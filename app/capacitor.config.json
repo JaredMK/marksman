@@ -1,0 +1,10 @@
+{
+  "appId": "com.jarheadlabs.turkeybowl94",
+  "appName": "Turkey Bowl '94",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "backgroundColor": "#0c0705"
+  }
+}

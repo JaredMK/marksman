@@ -1,0 +1,20 @@
+{
+  "name": "turkey-bowl-app",
+  "private": true,
+  "description": "Turkey Bowl '94 for iOS: the game from /play/ bundled into a Capacitor app",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "sync": "node scripts/build.js && npx cap sync ios",
+    "open": "npx cap open ios",
+    "icons": "node scripts/make-icons.js"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/status-bar": "^8.0.4",
+    "peerjs": "^1.5.4"
+  }
+}
