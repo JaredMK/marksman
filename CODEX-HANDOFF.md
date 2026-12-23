@@ -165,7 +165,7 @@ Append one entry per session or PR, newest last. Format:
 
 ### 2026-12-23: Consolidate the handoff and audit context
 - Asked: Give Jared a prompt to hand the project back to Fable and audit the game itself.
-- Done: Consolidated the release and draft PR logs. Recorded the rejected prototype, undecided music, and the recommendation to profile Capacitor on an actual iPhone before a rewrite. Music audition HTML is a standalone local artifact and had no repository changes.
+- Done: Opened the documentation-only handoff PR #23 and consolidated the release and draft PR logs. Recorded the rejected prototype, undecided music, and the recommendation to profile Capacitor on an actual iPhone before a rewrite. Music audition HTML is a standalone local artifact and had no repository changes.
 - Prod changes: none by Codex in this handoff. Independently verified that the separately merged draft change #22 is deployed through green Pages run 51101923921.
 - Checks: checked current main, open PRs and Pages status. Earlier check outcomes remain recorded above.
 - Open: Jared's priorities after the audit, music selection, and authorization for any follow-up merges or production work.
