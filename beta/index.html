@@ -3675,18 +3675,21 @@ function commentary(run) {
 const curPlan = () => ui.phase === 'planOff' ? ui.offPlan : ui.defPlan;
 const hasRoute = q => !!q.assign && q.assign.type === 'route' && q.assign.pts.length > 0;
 function pushUndo() { ui.undo.push(JSON.stringify({ plan: curPlan(), sel: ui.sel, step: ui.step })); if (ui.undo.length > 40) ui.undo.shift(); }
+// The preview is the whole play run through, and the same plans always run the same way: so it is run again only when something it is made from has changed (most taps change nothing)
+function pvStale(made) { const k = JSON.stringify([made, CONFIG]), same = !!ui.preview && ui.pvKey === k; ui.pvKey = k; return !same; }
 function planChanged(rebuild = true) {
   const sig = JSON.stringify([ui.phase, ui.offPlan, ui.defPlan]);      // any change to routes, reads, jobs or throw timing: back to the snap, paused. The preview only plays when asked
   if (sig !== ui.planSig) { ui.planSig = sig; ui.scrub = 0; ui.pvPlay = false; }
   if (ui.phase === 'planOff') {
     const p = ui.offPlan; liveSync();
     p.reads = p.reads.filter(i => hasRoute(p.players[i]));           // only someone running a route can be a read
-    ui.preview = runPlay(p, null, ui.los, simOpts({ preview: 'off', ghosts: ui.defPlan.players.map(d => ({ x: d.x, y: d.y })) }));
+    const o = simOpts({ preview: 'off', ghosts: ui.defPlan.players.map(d => ({ x: d.x, y: d.y })) });
+    if (pvStale([p, null, ui.los, o])) ui.preview = runPlay(p, null, ui.los, o);
     const bad = handoffCheck(p, ui.preview);          // a popup the first time a handoff goes bad (or the carrier changes); cleared the moment it's fixed
     if (bad && (!ui.hoBad || ui.hoFor !== p.ballTo)) ui.warn = { who: p.players[p.ballTo].role, i: p.ballTo, until: performance.now() + CONFIG.ui.warnMs };
     if (!bad) ui.warn = null;
     ui.hoBad = !!bad; ui.hoFor = p.ballTo;
-  } else if (ui.phase === 'planDef') ui.preview = runPlay(ui.offPlan, ui.defPlan, ui.los, simOpts({ preview: 'def' }));
+  } else if (ui.phase === 'planDef') { const o = simOpts({ preview: 'def' }); if (pvStale([ui.offPlan, ui.defPlan, ui.los, o])) ui.preview = runPlay(ui.offPlan, ui.defPlan, ui.los, o); }
   if (rebuild) updateUI(); else updateTimeline();
 }
 // first thing still missing from the offense's plan, in a few words ('' = ready)
@@ -4763,7 +4766,7 @@ function updateTimeline() {
   const P = ph === 'planOff' ? ui.offPlan : null, pass = !!P && P.playType === 'pass', qb = pass && ui.step === 'qb';
   const th = $('tlThrow'), rs = $('tlReset');
   th.style.display = qb || (pass && P.reads.length) ? 'block' : 'none'; rs.style.display = qb && !(P && P.live) ? 'block' : 'none';
-  if (pass) { th.style.left = pct(holdOf(P)); th.classList.toggle('dim', !qb); th.classList.toggle('off', !!P.live);      // live: the throw is yours during the play, so no throw time setHTML(th, I('gl', { c: PAL.k }) + I('ball', { c: '#7a3b12' }) + I('gr', { c: PAL.k }));
+  if (pass) { th.style.left = pct(holdOf(P)); th.classList.toggle('dim', !qb); th.classList.toggle('off', !!P.live); setHTML(th, I('gl', { c: PAL.k }) + I('ball', { c: '#7a3b12' }) + I('gr', { c: PAL.k }));      // live: the throw is yours during the play, so no throw time
     if (qb && !P.live && !SET.seenThrow && th.offsetParent) { SET.seenThrow = true; saveSet(); th.classList.add('nudge'); setTimeout(() => th.classList.remove('nudge'), 2600); } rs.disabled = P.hold == null; setHTML(rs, I('reset', { c: P.hold == null ? PAL.dim : PAL.w })); }
   setHTML($('tlTime'), ui.tlDrag === 'hold' ? T(holdOf(P).toFixed(1) + 's', { c: PAL.glow }) : T(t.toFixed(1) + 's'));
   tick('tlKey', ph === 'result' && ui.an ? ui.an.t : null);
