@@ -81,8 +81,6 @@ button.slot:disabled{opacity:1}
 .slot.next img.ring{animation:fade steps(1) infinite}
 @keyframes fade{50%{opacity:.25}}
 .row.reads{justify-content:space-between;align-items:center;padding:0 6px}
-.cap2{text-align:center;line-height:0}
-.cap2.pick{line-height:1.5;padding:2px 0}
 /* Next down counting down to the auto-advance */
 button.auto{position:relative;overflow:hidden}
 button.auto::after{content:'';position:absolute;left:0;bottom:0;height:4px;width:100%;background:var(--k);animation:autoNext 3.2s linear forwards}
@@ -94,7 +92,6 @@ button.auto::after{content:'';position:absolute;left:0;bottom:0;height:4px;width
 .book button{flex:none;padding:2px 3px;line-height:1.3;min-height:0}
 .book .pbc.on>button:first-child{background:var(--glow)}
 .book .dots{padding:2px 4px;border-left:0}
-.book .pbn{align-self:stretch}
 /* one-time cue: a pulse hops along 1 > 2 > 3 > Run */
 .reads.demo>*{animation:hop ease-out both}
 @keyframes hop{0%,100%{transform:none;filter:none}40%{transform:scale(1.35);filter:brightness(1.9)}}
@@ -112,7 +109,6 @@ button img.px{margin:2px 4px}
 .row.big{flex:1}
 .pan.fld{flex:1}
 .pan.fld .row{flex:1}
-.gap{flex:none;display:flex;align-items:center}
 /* the planning panel: one standard size. Every row has a small label over it */
 .lab{line-height:0;margin:0 0 -3px 1px}.lab.lr{display:flex;justify-content:space-between}.lab.lr .r{width:78px}
 .tabs{flex:none;display:flex;flex-direction:column;gap:2px;margin-right:3px}.tabs button{flex:1;width:46px;min-height:17px;padding:0;box-shadow:none;line-height:0}
@@ -362,7 +358,6 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
   <button id="backBtn" aria-label="Back"></button>
   <button id="devBtn" data-a="devOpen">DEV</button><div id="devp"></div>
 </div>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous" async></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -517,7 +512,6 @@ const dist = (a, b) => hyp(a.x - b.x, a.y - b.y);
 const FIELD_TOP = () => CONFIG.field.length + CONFIG.field.endZone;
 const OFF_LABELS = ['QB', 'A', 'B', 'C'];
 const DEF_LABELS = ['D1', 'D2', 'D3', 'D4'];
-const PNAME = i => 'P' + (i + 1);
 const ordinal = n => n + (['th', 'st', 'nd', 'rd'][n] || 'th');
 function rngMake(seed) {
   let a = seed >>> 0;
@@ -657,7 +651,6 @@ function presetSided(name, p, los, flip, side) {
   const f = [!!flip, !flip].find(f => routeSide(name, p, los, f) === side);
   return f == null ? presetRoute(name, p, los, flip, name === 'out' || name === 'flat' ? -side : side) : presetRoute(name, p, los, f);
 }
-function routeLen(p) { return p.assign && p.assign.type === 'route' ? buildPath(resolveRoute(p, p.assign)).len : 0; }
 /* =====================================================================
    Game rules / state
    ===================================================================== */
@@ -1573,7 +1566,7 @@ const DRAFT = (() => {
 const TEAM_NAMES = [['The Cousins', 'COUSINS'], ["Aunt Peg's Crew", "PEG'S CREW"], ['The In-Laws', 'IN-LAWS'], ["Uncle Bob's Bunch", "BOB'S BUNCH"], ['The Dish Crew', 'DISH CREW'], ["Grandpa's Gang", "GRANDPA'S"],
   ['The Kids Table', 'KIDS TABLE'], ['The Nappers', 'NAPPERS'], ['The Leftovers', 'LEFTOVERS'], ['The Second Cousins', '2ND COUSINS'], ['The Drumsticks', 'DRUMSTICKS'], ['The Pie Eaters', 'PIE EATERS']];
 const TOUR = (() => {
-  const N = () => CONFIG.draft.teams, ROUNDS = () => CONFIG.draft.rounds, WIN = { score: 'tds', timer: 'clock', either: 'either' };
+  const N = () => CONFIG.draft.teams, ROUNDS = () => CONFIG.draft.rounds;
   const shuffle = (a, rng) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const tid = i => 'T' + i;
   function create({ id, level, name, seed, rules, kit }) {      // rules: { win: 'score'|'timer'|'either', tds, clockMin, legs, shutout }; kit: the uniform you chose (an index into SQUADS), the other seven teams share out the rest
@@ -2035,7 +2028,6 @@ const ICO = {
   reset: '..####.#./.#....##./#....###./#......../#......../#.......#/.#.....#./..#####..',
   check: '......#/.....##/#...##./##.##../.###.../..#....',
   chev: '##..../.##.../..##../...##./..##../.##.../##....',
-  chev2: '##.....##/.##...##./..##.##../...###...',
   arrow: '....#../.....#./#######/.....#./....#..',
   back: '..#..../.#...../#######/.#...../..#....',
   ball: '..#####../.#######./##.#.#.##/.#######./..#####..',
@@ -2058,7 +2050,13 @@ function sparse(c, x, y, w, h, col, step) { c.fillStyle = col; x = Math.round(x)
 function pline(c, x0, y0, x1, y1, col, on, off, w = 1, st) {      // Bresenham with an optional dash pattern; st carries the dash phase across segments
   x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1); c.fillStyle = col; st = st || { n: 0 };
   const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let e = dx - dy;
-  for (let g = 0; g < 4000; g++) { if (!on || st.n % (on + off) < on) c.fillRect(x0, y0, w, w); st.n++; if (x0 === x1 && y0 === y1) break; const e2 = 2 * e; if (e2 > -dy) { e -= dy; x0 += sx; } if (e2 < dx) { e += dx; y0 += sy; } }
+  const join = w === 1 || c.globalAlpha === 1;      // pixels in a straight run go down as one rectangle (not a thick see-through line: its overlaps show)
+  let ax = 0, ay = 0, bx = 0, by = 0, open = false; const put = () => { if (open) c.fillRect(Math.min(ax, bx), Math.min(ay, by), Math.abs(bx - ax) + w, Math.abs(by - ay) + w); open = false; };
+  for (let g = 0; g < 4000; g++) {
+    if (!on || st.n % (on + off) < on) { if (open && join && (x0 === ax && x0 === bx || y0 === ay && y0 === by)) { bx = x0; by = y0; } else { put(); ax = bx = x0; ay = by = y0; open = true; } } else put();
+    st.n++; if (x0 === x1 && y0 === y1) break; const e2 = 2 * e; if (e2 > -dy) { e -= dy; x0 += sx; } if (e2 < dx) { e += dx; y0 += sy; }
+  }
+  put();
 }
 function ppath(c, pts, col, on, off, w) { const st = { n: 0 }; for (let i = 1; i < pts.length; i++) pline(c, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], col, on, off, w, st); }
 function rngOf(a) { return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -2491,6 +2489,14 @@ BB.sfx = SFX; BB.set = SET;      // for tests
 const NET = (() => {
   const PREFIX = 'turkeybowl-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ', N = CONFIG.net;
   const useBC = new URLSearchParams(location.search).get('transport') === 'bc';   // test hook: two tabs on one machine, no server needed
+  const PEER = window.TB_APP ? 'vendor/peerjs.min.js' : 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';      // the iPhone app carries its own copy
+  let lib = null, tries = 0;             // tries: goes up with every close(), so a room given up while PeerJS was loading never opens
+  const load = () => lib = lib || new Promise(ok => {      // PeerJS, fetched the first time a live room is wanted; true once it is there. A failed fetch is tried again next time
+    if (window.Peer) return ok(true);
+    const el = document.createElement('script'), end = () => { if (!window.Peer) { lib = null; el.remove(); } ok(!!window.Peer); };
+    el.src = PEER; el.crossOrigin = 'anonymous'; el.onload = el.onerror = end; document.head.appendChild(el);
+  });
+  const NOPEER = 'Online play needs an internet connection (PeerJS did not load).';
   let peer = null, link = null, ch = null, onMsg = null, onDown = null, alive = 0, hb = null, done = false, pending = null, hosting = false;
   const stale = () => !link || Date.now() - alive > N.pingMs * 2.5;        // nobody on the line, or it has gone quiet: a (re)joining guest may take it
   const code4 = () => Array.from({ length: 4 }, () => ABC[Math.floor(Math.random() * ABC.length)]).join('');
@@ -2510,7 +2516,7 @@ const NET = (() => {
       ch.onmessage = e => { const m = e.data; if (m.from === 'host') return; if (m.probe) return ch.postMessage({ from: 'host', here: 1, free: stale() });
         if (m.hello) { if (stale()) { ch.postMessage({ from: 'host', welcome: 1 }); ready(d => ch.postMessage({ from: 'host', d }), () => {}, cb); } } else if (m.d) rx(m.d); };
       return; }
-    if (!window.Peer) return cb('error', 'Online play needs an internet connection (PeerJS did not load).');
+    if (!window.Peer) { const n = tries; load().then(ok => { if (n === tries) ok ? host(cb) : cb('error', NOPEER); }); return; }
     const code = code4();
     peer = new Peer(PREFIX + code, { debug: 0 });
     peer.on('open', () => cb('code', code));
@@ -2526,10 +2532,10 @@ const NET = (() => {
     if (link || peer || ch) return cb(false);
     let over = false, pr = null, bc = null; const fin = v => { if (over) return; over = true; clearTimeout(t); try { bc && bc.close(); pr && pr.destroy(); } catch (e) {} cb(!!v); }, t = setTimeout(fin, N.probeMs);
     if (useBC) { bc = new BroadcastChannel('tb-' + code); bc.onmessage = e => { if (e.data.from === 'host' && e.data.here) fin(e.data.free); }; bc.postMessage({ from: 'guest', probe: 1 }); return; }
-    if (!window.Peer) return fin(false);
+    load().then(ok => { if (over) return; if (!ok || link || peer) return fin(false);
     pr = new Peer({ debug: 0 });
     pr.on('open', () => { const c = pr.connect(PREFIX + code, { reliable: true, metadata: { probe: 1 } }); c.on('data', m => { if (m && m.t === 'here') fin(m.free); }); });
-    pr.on('error', () => fin(false));
+    pr.on('error', () => fin(false)); });
   }
   function join(code, cb) {
     close(); done = false;
@@ -2538,7 +2544,7 @@ const NET = (() => {
     if (useBC) { ch = new BroadcastChannel('tb-' + code);
       ch.onmessage = e => { const m = e.data; if (m.from !== 'host') return; if (m.welcome && !link) { clearTimeout(pending); ready(d => ch.postMessage({ from: 'guest', d }), () => ch.close(), cb); } else if (m.d) rx(m.d); };
       ch.postMessage({ from: 'guest', hello: 1 }); return; }
-    if (!window.Peer) { clearTimeout(pending); return cb('error', 'Online play needs an internet connection (PeerJS did not load).'); }
+    if (!window.Peer) { const n = tries; load().then(ok => { if (n !== tries) return; if (ok) return join(code, cb); clearTimeout(pending); cb('error', NOPEER); }); return; }
     peer = new Peer({ debug: 0 });
     peer.on('open', () => {
       const c = peer.connect(PREFIX + code, { reliable: true });
@@ -2548,12 +2554,12 @@ const NET = (() => {
   }
   function send(m) { if (link) try { link.send(m); } catch (e) { drop('error'); } }
   function close() {                    // leave quietly (the other side hears 'bye')
-    const live = link && !done; clearInterval(hb); clearTimeout(pending); done = true; hosting = false;
+    tries++; const live = link && !done; clearInterval(hb); clearTimeout(pending); done = true; hosting = false;
     if (link) { if (live) try { link.send({ t: 'bye' }); } catch (e) {} const l = link; setTimeout(() => { try { l.close(); } catch (e) {} }, 200); }
     link = null; if (ch) { const c = ch; c.onmessage = null; setTimeout(() => c.close(), 250); ch = null; } if (peer) { const p = peer; setTimeout(() => { try { p.destroy(); } catch (e) {} }, 300); peer = null; }
   }
   addEventListener('pagehide', () => { if (link) try { link.send({ t: 'away' }); } catch (e) {} });
-  return { host, join, probe, send, close, on(m, d) { onMsg = m; onDown = d; }, get up() { return !!link && !done; } };
+  return { host, join, probe, send, close, warm() { if (!useBC) load(); }, on(m, d) { onMsg = m; onDown = d; }, get up() { return !!link && !done; } };
 })();
 // replays travel as compact integer arrays; the guest rebuilds the same frames the host recorded
 function packRun(run) {
@@ -2667,7 +2673,7 @@ const RULES = (() => {
     appLive: [0, 1, 1, () => {}],      // the iOS app only: 1 = it may run a newer copy of this page downloaded from the website, 0 = only the copy it was built with (app/src/app.js reads this from the saved config)
     refreshPerDrive: [0, 5, 1, () => {}], audiblePerDrive: [0, 5, 1, () => {}],      // per side and drive: new lineups to pick from, and a change of lineup after the reveal. 0 = off
     tourLegs: [0, 5, 3, () => {}], tourShutout: [0, 3, 1, () => {}],
-  }, WINS = ['score', 'timer', 'either'], WIN = { score: 'tds', timer: 'clock', either: 'either' };
+  }, WINS = ['score', 'timer', 'either'];
   const clean = o => {        // whitelisted keys only, in range; the rest of the row is dropped
     const out = {}; if (!o || typeof o !== 'object') return out;
     for (const k in SPEC) { const v = o[k], [lo, hi] = SPEC[k]; const n = typeof v === 'boolean' ? +v : v; if (typeof n === 'number' && isFinite(n) && Number.isInteger(n) && n >= lo && n <= hi) out[k] = n; }
@@ -2858,8 +2864,6 @@ function grandma(keys, team) {       // show these lines now, one after another
   const next = () => { if (!ui.say) return; if (++ui.say.i >= ui.say.lines.length) ui.say = null; else { ui.say.until = performance.now() + CONFIG.ui.sayMs; ui.sayT = setTimeout(next, CONFIG.ui.sayMs); } updateUI(); };
   ui.sayT = setTimeout(next, CONFIG.ui.sayMs);
 }
-const planSide = () => ui.phase === 'planOff' ? game.offense : 1 - game.offense;      // the team whose planning screen this is
-const myPlan = () => (ui.phase === 'planOff' || ui.phase === 'planDef') && (!isNet() || planSide() === mine()) && !(game.mode === 'cpu' && planSide() === game.cpu.side);
 function cover(title, sub, btnLabel, next) { ui.phase = 'cover'; ui.cover = { title, sub, btn: btnLabel, next }; updateUI(); }
 function startMatch(mode) {
   if (mode === 'net') return netStart();
@@ -2920,14 +2924,6 @@ const SPU = new Map();
 function sprImg(pl, team, s = 2, pose = 0) {         // a player as a picture for the DOM screens
   const k = pl.id + team.id + pl.look.sw + pose; let u = SPU.get(k); if (!u) { u = sprite(pl, team, true, false, pose).toDataURL(); SPU.set(k, u); }
   return `<img class="px" alt="" src="${u}" style="width:${18 * s}px;height:${30 * s}px">`;
-}
-function statsImg(s, legs, cols = 2) {              // six stats as pips, 1 to 5; points from turkey legs in gold
-  const rows = 6 / cols, key = 'st' + cols + STATS.map(k => s[k] + '.' + ((legs && legs[k]) | 0)).join(); let u = PICO.get(key);
-  if (!u) { const c = mkCanvas(47 * cols, rows * 9), x = c.getContext('2d');
-    STATS.forEach((k, i) => { const X = Math.floor(i / rows) * 47, Y = (i % rows) * 9, b = (legs && legs[k]) | 0; ptext(x, STAB[k], X, Y + 1, PAL.dim);
-      for (let n = 0; n < 5; n++) R(x, X + 20 + n * 5, Y + 1, 4, 7, n < s[k] ? (n >= s[k] - b ? PAL.glow : PAL.w) : '#3a2a18'); });
-    u = c.toDataURL(); PICO.set(key, u); }
-  return `<img class="px" alt="stats" src="${u}" style="width:${94 * cols}px;height:${rows * 18}px">`;
 }
 function statRow(k, v, b) {                        // one stat as a row to tap (turkey legs): label and five pips, points from turkey legs in gold
   const key = 'sr' + k + v + '.' + b; let u = PICO.get(key);
@@ -3008,7 +3004,6 @@ function bigTrophy(lv) {            // the ceremony: the same cup, twice the siz
 }
 const tAlive = t => { const me = TOUR.human(t); return !t.res.some((R2, r) => R2.some((x, m) => x && x.w !== me && (t.br[r][2 * m] === me || t.br[r][2 * m + 1] === me))); };      // not knocked out (yet)
 const nameShow = () => T(nameOk(ui.tName == null ? 'YOUR CREW' : ui.tName) || ' ', { s: 3, c: PAL.k }) + '<span class="cur"></span>';      // the team name in the game's own font, with a blinking cursor
-const SCOL = { speed: '#8fe0ff', throwing: '#ffb060', catching: '#8fd0a0', blocking: '#d8a070', coverage: '#c8a0ff', tackling: '#ff8a7a' };      // each stat's colour: its chip, its row of pips on the draft stage
 const SDESC = { speed: 'How fast they run. Gets receivers open and runners to the edge.', throwing: 'Arm strength and accuracy. Deep balls get there; hurried throws stay on target.',
   catching: 'Sure hands. Wins the close ones, and the QB trusts them sooner.', blocking: 'Blocks hard and breaks tackles. Opens lanes and runs through arm tackles.',
   coverage: 'Sticking with receivers. Breaks up passes and picks them off.', tackling: 'Bringing them down. Fewer broken tackles, fewer yards after contact.' };
@@ -3183,7 +3178,6 @@ function holdStart(e, C, fire) {
   holdT = setTimeout(() => { if (!ui.hold) return; holdEnd(); ui.holdAt = performance.now(); if (fire) fire(); openCard(C); SFX.play('tap'); updateUI(); }, CONFIG.ui.holdMs);
 }
 function holdEnd() { clearTimeout(holdT); ui.hold = null; $('hold').classList.remove('on'); }
-const tName = (i, s = 1) => T(ui.tour.teams[i].full, { s, c: tTeam(i).color });
 
 /* ---------- flow ---------- */
 function tourNew() {
@@ -3490,7 +3484,7 @@ function startDown() {
   if (game.say && game.say.length) { const rest = game.say.filter(k => k !== 'two' || (!scene && !game.tour)); if (rest.length) grandma(rest); else ui.say = null; game.say = []; }
   if (two && game.tour && !scene) { SFX.play('whistle'); announce('Two-minute warning.', 'Ref:'); }
   if (ui.qbPend && game.tour && ui.tour && game.offense !== 0) { const t = ui.tour, me = TOUR.human(t), id = TOUR.tid(me); game.squads[id] = TOUR.squadOf(t.teams[me]); game.order[id] = { off: [0, 1, 2, 3], def: [0, 1, 2, 3] }; ui.qbPend = false; }      // a new QB: between possessions
-  const los = ui.los = game.los, o = game.offense;
+  const los = ui.los = game.los;
   { const rd = game.deal != null && !isNet() ? rngOf(game.deal) : Math.random; game.deal = null; ui.offForms = genForms(OFF_FORMS, los, rd); ui.defForms = genForms(DEF_FORMS, los, rd);
     const seed = (rd() * 2 ** 31) | 0; ui.redeal = { off: rngOf(seed), def: rngOf(seed + 1) }; downBegins(); }      // a refresh is dealt from the same seed, so a reload can't fish for better ones
   ui.offPick = 0; ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++;
@@ -3542,7 +3536,7 @@ function callAudible() {               // the lineup picked on the audible scree
 }
 function audBack() { const A = ui.aud, sd = sideOf(curPh()); if (!A) return; ui.aud = null; if (sd === 'off') ui.offPick = A.from; else ui.defPick = A.from; ui.phase = A.ph; }      // never mind: back to the plan as it was
 function nextDown() {
-  const los = ui.los, o = game.offense;
+  const o = game.offense;
   if (isNet()) return netDown();
   if (isCpu(o)) { cpuLineup('off'); setPhase('formDef'); }
   else if (game.mode === 'cpu') setPhase('formOff');
@@ -3777,23 +3771,6 @@ function nextPlayer() {
 }
 const holdOf = p => p.hold == null ? CONFIG.qb.holdAuto : p.hold;
 const bookCtx = () => { const off = ui.phase === 'planOff'; return [off ? 'off' : 'def', (off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).name]; };
-// a saved play's card: a little diagram of it drawn on this formation as it lies now
-function bookThumb(sd, st) {
-  const key = 'pb|' + st.id + '|' + st.t + '|' + (sd === 'off' ? ui.offPlan : ui.defPlan).players.map(q => q.x).join(); let u = THUMB.get(key); if (u) return u;
-  const off = sd === 'off', base = JSON.parse(JSON.stringify(off ? ui.offPlan : ui.defPlan)), form = off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick];
-  BOOK.load(sd, st.id, base, form, off ? ui.defPlan.players : ui.offPlan.players);
-  const Wd = 60, Hd = 40, W = CONFIG.field.width, y0 = ui.los - 7, y1 = ui.los + 19, X = x => Math.round(x / W * (Wd - 4)) + 2, Y = y => Math.round((y1 - y) / (y1 - y0) * Hd);
-  const c = mkCanvas(Wd, Hd), x = c.getContext('2d'); R(x, 0, 0, Wd, Hd, PAL.g2); pline(x, 0, Y(ui.los), Wd - 1, Y(ui.los), PAL.glow, 2, 2);
-  const line = (pts, col) => { for (let k = 1; k < pts.length; k++) pline(x, X(pts[k - 1].x), Y(pts[k - 1].y), X(pts[k].x), Y(pts[k].y), col, 0, 0, 1); };
-  base.players.forEach((pl, i) => { const a = pl.assign; if (!a) return;
-    if (a.type === 'route' && a.pts.length) line(resolveRoute(pl, a), base.reads && base.reads[0] === i ? PAL.glow : PAL.w);
-    else if (a.type === 'blitz') line(a.pts && a.pts.length ? resolveRoute(pl, a) : [pl, ui.offPlan.players[0]], PAL.rush);
-    else if (a.type === 'zone') { const r = Math.max(2, Math.round(a.r / W * (Wd - 4))); x.globalAlpha = 0.5; circ(x, X(a.x), Y(a.y), r, PAL.w); x.globalAlpha = 1; }
-    else if (a.type === 'man' && ui.offPlan) line([pl, ui.offPlan.players[a.target]], PAL.w);
-    else if (a.type === 'block' && a.target != null && ui.defPlan) line([pl, ui.defPlan.players[a.target]], PAL.dim); });
-  base.players.forEach(pl => { R(x, X(pl.x) - 1, Y(pl.y) - 1, 3, 3, PAL.k); R(x, X(pl.x), Y(pl.y), 1, 1, off ? PAL.glow : PAL.blue); });
-  u = c.toDataURL(); THUMB.set(key, u); return u;
-}
 const blockPicking = () => { if (ui.phase !== 'planOff' || ui.step !== 'routes' || ui.blockPick !== ui.sel) return false; const a = ui.offPlan.players[ui.sel].assign; return !!a && a.type === 'block'; };
 const blockLabel = (P, a) => a.target != null && ui.defPlan ? 'Block #' + jerseyOf(ui.defPlan.players[a.target].role) : 'Protect #' + jerseyOf(P[a.protect || 0].role);      // chips and buttons stay with jersey numbers: short, and what the field shows
 const actions = {
@@ -3856,7 +3833,7 @@ const actions = {
   quitNo() { ui.paused = isNet() ? null : 'menu'; },
   quitYes() { ui.tut = null; TRACK.end(false); if (isNet()) { NET.send({ t: 'forfeit' }); NET.close(); netForget(); } ui.paused = null; ui.phase = 'title'; ui.run = ui.pb = null; },
   // play a friend
-  friend() { ui.phase = 'net'; ui.net = { view: 'menu' }; },
+  friend() { ui.phase = 'net'; ui.net = { view: 'menu' }; NET.warm(); },
   // accounts, friends, play by turns
   turns() { onGo(); },
   acct() { ui.settings = false; onGo('profile'); },
@@ -4258,7 +4235,7 @@ function netRefresh(side) {            // host: new lineups for whoever asked, i
   NET.send({ t: 'forms', forms: side === 'off' ? ui.offForms : ui.defForms, used: game.used });
 }
 function netAudible(side, i) {         // host: a change of lineup, as long as the play hasn't been run. Both sides are back to planning; plans sent for the old lineup no longer count
-  const forms = side === 'off' ? ui.offForms : ui.defForms, P = ui.netPick, N = ui.netPlan; if (!P || P.off == null || P.def == null || (N.off && N.def)) return;
+  const P = ui.netPick, N = ui.netPlan; if (!P || P.off == null || P.def == null || (N.off && N.def)) return;
   if (hasLeft('audible', sideIs(side)) && i !== P[side]) { game.used.audible[sideIs(side)]++; P[side] = i; ui.audN++; ui.netPlan = {}; }
   const m = { t: 'reveal', off: ui.offForms[P.off], def: ui.defForms[P.def], aud: side, n: ui.audN, used: game.used };
   NET.send(m); netAudibled(m);
@@ -4828,7 +4805,7 @@ function boxHTML() {
     + part('Catching', ['REC', 'YDS', 'TD', 'LNG'], p => v(p, 'tgt'), p => [`${v(p, 'rec')}/${v(p, 'tgt')}`, v(p, 'cy'), v(p, 'ctd'), v(p, 'cl')])
     + part('Defense', ['TKL', 'SCK', 'INT', 'BRK'], () => true, p => [v(p, 'tk'), v(p, 'ds'), v(p, 'di'), v(p, 'pd')]) + '</div></div>';
 }
-const row = (h, cls) => `<div class="row ${cls || ''}">${h}</div>`, gapT = (s, c) => `<span class="gap">${T(s, { c: c || PAL.dim })}</span>`;
+const row = (h, cls) => `<div class="row ${cls || ''}">${h}</div>`;
 const lab = s => `<div class="lab">${T(s, { s: 1, c: PAL.dim })}</div>`, lab2 = (a, b) => b ? `<div class="lab lr"><span>${T(a, { s: 1, c: PAL.dim })}</span><span class="r">${T(b, { s: 1, c: PAL.dim })}</span></div>` : lab(a);      // the small label over a row of the planning panel
 const RIMG = new Map();
 function routeIcon(n, col, side) {      // a route's shape, small, for its button; side: which way it breaks for the selected player
@@ -4837,16 +4814,7 @@ function routeIcon(n, col, side) {      // a route's shape, small, for its butto
   return `<img class="px" alt="" src="${u}" style="width:30px;height:26px">`;
 }
 const pan = (cls, body) => `<div class="pan ${cls}">${body}</div>`;
-// the QB's three calls, as little pictures: a ball in the air, a ball changing hands, a ball tucked and running
 const PICO = new Map();
-function playIcon(k, col) {
-  const key = k + col; let u = PICO.get(key); if (u) return u;
-  const c = mkCanvas(28, 14), x = c.getContext('2d');
-  if (k === 0) { circ(x, 3, 10, 2, col); for (let i = 0; i < 6; i++) { const t = i / 6; R(x, 7 + t * 13, 8 - Math.sin(t * 2.5) * 7, 2, 2, col); } drawBall(x, 23, 5, true); }
-  else if (k === 1) { circ(x, 3, 7, 2, col); drawBall(x, 10, 7, true); R(x, 16, 6, 3, 2, col); for (let i = 0; i < 3; i++) R(x, 19 + i, 4 + i, 1, 6 - 2 * i, col); circ(x, 25, 7, 2, col); }
-  else { circ(x, 8, 9, 2, col); drawBall(x, 13, 10, true); R(x, 21, 5, 2, 8, col); for (let j = 0; j < 4; j++) R(x, 21 - j, 1 + j, 2 + 2 * j, 1, col); }
-  u = c.toDataURL(); PICO.set(key, u); return u;
-}
 // a read slot: a dashed circle with its number while empty; once picked, the receiver's sweater colour and jersey number, slot number in the corner
 function slotImg(n, pl) {
   const key = 'slot' + n + (pl ? pl.id : ''); let u = PICO.get(key); if (u) return u;
@@ -4902,7 +4870,7 @@ function drawMid() {
 }
 function updateUI() {
   if (!ui.tour) { if (ui.card && ui.card.team != null) ui.card = null; if (TPH.includes(ui.phase) && ui.phase !== 'tSetup') actions.menu(); }      // no Turkey Bowl in hand: nothing of one may be drawn
-  const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
+  const ph = ui.phase, off = game.offense;
   if (game.teams) {
     const nm = i => T(tn(i), { c: tcol(i), s: tn(i).length > 6 ? 1 : 2 });      // a long Turkey Bowl team name goes small
     setHTML($('t0'), (off === 0 ? T('@', { c: tcol(0) }) : '') + nm(0) + T(game.score[0]));
@@ -4924,7 +4892,6 @@ function updateUI() {
     if (!L.length) return '';
     return lab(sd === 'off' ? 'Prev routes' : 'Prev plays') + `<div class="book">${L.map((st, k) => `<span class="pbc${cur && cur.id === st.id ? ' on' : ''}"><button class="ab" data-a="pbLoad" data-v="${st.id}" aria-label="${esc(st.name)}">${T((st.star ? '*' : '') + String.fromCharCode(65 + k), { c: cur && cur.id === st.id ? PAL.k : PAL.w })}${st.mode === 'live' && liveOffered() ? '<br>' + T('Live', { s: 1, c: cur && cur.id === st.id ? PAL.k : PAL.dim }) : ''}</button></span>`).join('')}${cur && L.some(st => st.id === cur.id) ? `<button class="dots" data-a="pbMenu" data-v="${cur.id}" aria-label="Play options">${T(':', { c: PAL.dim })}</button>` : ''}</div>`;      // a letter each: tap to load, tap the loaded one again to clear; the dots (rename, star, delete) are for the loaded one
   };
-  const blockRow = a => '';      // who can be picked blinks on the field
   const afterBtn = p => !timed() ? '' : btn('after', p.after === 'clock' ? 'Stop the clock' : 'Go for yards', { v: p.after === 'clock' ? 'yards' : 'clock', cls: 'aft', s: 1 });      // timed games: yards, or the sideline. One button, tap to switch
   const lockBtn = miss => { const t = nextTarget(); if (t && !t.lock) return btn('nextPlayer', t.label, { cls: t.need ? 'need' : 'go', dis: !!t.dis });      // until the play is ready, it shows the next step
     return btn('lock', ui.phase === 'planOff' ? 'Hike!' : 'Lock in', { cls: 'go' + (miss ? ' off' : ' pulse') }); };
@@ -5145,7 +5112,7 @@ function buildTitle() {
   R(c, cx - 26, hy + 72, 110, 24, K); R(c, cx - 25, hy + 73, 108, 22, W_); R(c, cx - 25, hy + 80, 108, 1, '#c8d4e8'); R(c, cx - 25, hy + 88, 108, 1, '#c8d4e8');
   ptext(c, "THANKSGIVING '94", cx + 29, hy + 75, PAL.navy, 1, { align: 'center' }); ptext(c, 'DO NOT TAPE OVER', cx + 29, hy + 85, PAL.red, 1, { align: 'center' });
   c.fillStyle = 'rgba(255,176,70,.10)'; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(0,0,0,.11)'; for (let y = 0; y < h; y += 2) c.fillRect(0, y, w, 1);
-  for (const [x, y, dx, dy] of [[3, 3, 1, 1], [w - 4, 3, -1, 1]]) { R(c, dx > 0 ? x : x - 7, y, 8, 1, W_); R(c, x, y, 1, 8, W_); }
+  for (const [x, y, dx] of [[3, 3, 1], [w - 4, 3, -1]]) { R(c, dx > 0 ? x : x - 7, y, 8, 1, W_); R(c, x, y, 1, 8, W_); }
 }
 // Grandma's mantel: through the window, a warm front room. Wallpaper, wainscot, the fireplace with the trophies on the mantel (each on a doily),
 // family photos, a porcelain cat, candlesticks, the grandfather clock ticking in the corner, her chair and knitting. Static parts drawn once; fire, glow, candles and pendulum each frame
@@ -5340,13 +5307,18 @@ function openRing(x, y, sep, col, alpha) {       // a thin ring with a dark unde
   R(ctx, X - 1, Y, 3, 1, col); R(ctx, X, Y - 1, 1, 3, col);
   ctx.globalAlpha = 1;
 }
-function drawZone(z, col, sel, alpha) {
-  const X = fx(z.x), Y = fy(z.y), r = Math.round(z.r * view.s), n = Math.ceil(6.283 * r);
-  ctx.fillStyle = col; ctx.globalAlpha = alpha * 0.6;
-  for (let j = -r; j <= r; j += 3) { const wd = Math.floor(Math.sqrt(r * r - j * j)); for (let i = -wd + (((j + r) / 3) & 1); i <= wd; i += 3) ctx.fillRect(X + i, Y + j, 1, 1); }
-  ctx.globalAlpha = alpha;
-  for (let q = 0; q < n; q++) if (sel || q % 5 < 3) { const a = q / r; ctx.fillRect(Math.round(X + Math.cos(a) * r), Math.round(Y + Math.sin(a) * r), sel ? 2 : 1, sel ? 2 : 1); }
-  ctx.globalAlpha = 1;
+const ZONES = new Map();
+function drawZone(z, col, sel, alpha) {          // drawn once for each size and colour, then stamped: it is hundreds of dots, and both plans stay up through the play
+  const r = Math.round(z.r * view.s), key = [r, col, sel ? 1 : 0, alpha].join('|'); let c = ZONES.get(key);
+  if (!c) {
+    if (ZONES.size > 40) ZONES.clear();
+    c = mkCanvas(2 * r + 3, 2 * r + 3); const x = c.getContext('2d'), n = Math.ceil(6.283 * r); ZONES.set(key, c);
+    x.fillStyle = col; x.globalAlpha = alpha * 0.6;
+    for (let j = -r; j <= r; j += 3) { const wd = Math.floor(Math.sqrt(r * r - j * j)); for (let i = -wd + (((j + r) / 3) & 1); i <= wd; i += 3) x.fillRect(r + i, r + j, 1, 1); }
+    x.globalAlpha = alpha;
+    for (let q = 0; q < n; q++) if (sel || q % 5 < 3) { const a = q / r; x.fillRect(Math.round(r + Math.cos(a) * r), Math.round(r + Math.sin(a) * r), sel ? 2 : 1, sel ? 2 : 1); }
+  }
+  ctx.drawImage(c, fx(z.x) - r, fy(z.y) - r);
 }
 function drawDefPlan(p, edit, alpha, col) {
   p.players.forEach((d, i) => {
@@ -5512,7 +5484,7 @@ function draw(now) {
         pline(ctx, X - 3, Y - 3, X + 3, Y + 3, PAL.glow, 0, 0, 2); pline(ctx, X + 3, Y - 3, X - 3, Y + 3, PAL.glow, 0, 0, 2);
         if (ca) ptext(ctx, `CATCH ${ca.t.toFixed(1)}S`, X + 8 + tw('CATCH 0.0S') > w ? X - 8 - tw('CATCH 0.0S') : X + 8, Y - 3, PAL.glow, 1, { shadow: '#000', sx: 1, sy: 1 }); } };
       // highlight what the current step works on, dim the rest, and blink whatever can be tapped next
-      const qbS = ui.step === 'qb', pt = p.playType, selA = p.players[ui.sel].assign, blk = edit && !qbS && !!selA && selA.type === 'block', bad1 = stepState(p, pv).qb;
+      const qbS = ui.step === 'qb', pt = p.playType, bad1 = stepState(p, pv).qb;
       drawTeam(still(ui.defPlan.players, () => ({ tgt: edit && blockPicking() })), dR, dT, { face: true });
       const bi = pt === 'handoff' && p.ballTo > 0 ? p.ballTo : 0;
       drawTeam(still(p.players, i => {
@@ -5615,14 +5587,15 @@ let last = performance.now();
 function placeWarn() {               // popup beside the carrier (above him, or below if there's no room); never over the middle of the field
   const el = $('warn'), W = ui.warn;
   if (W && (ui.phase !== 'planOff' || performance.now() > W.until || !ui.offPlan)) ui.warn = null;
-  const M = ui.miss, k = view.k, sw = $('stage').clientWidth, sh = $('stage').clientHeight;
+  const M = ui.miss;
   if (M && (performance.now() > M.until || (ui.phase !== 'planOff' && ui.phase !== 'planDef'))) ui.miss = null;
   el.classList.toggle('list', !!ui.miss);
+  if (!ui.miss && !ui.warn) return void (el.classList.contains('show') && el.classList.remove('show'));
+  const sw = $('stage').clientWidth, sh = $('stage').clientHeight;      // measured only when there is something to place: asking every frame makes the browser lay the page out again
   if (ui.miss) {                     // what Lock in is still waiting for: a short list just above the controls
     setHTML(el, ui.miss.lines.map(l => `<div>${T(l)}</div>`).join('')); el.classList.add('show');
     el.style.left = Math.max(4, (sw - el.offsetWidth) / 2) + 'px'; el.style.top = sh - el.offsetHeight - 6 + 'px'; return;
   }
-  if (!ui.warn) return void (el.classList.contains('show') && el.classList.remove('show'));
   const q = ui.offPlan.players[W.i];
   setHTML(el, T(`Too far for a handoff! Move ${W.who}'s route closer to the QB.`, { c: PAL.w }));
   el.classList.add('show');
@@ -5659,7 +5632,7 @@ newGame(); ui.save = SAVE.game(); resize(); ui.cam = camClamp(autoCam('title'));
 { const q = new URLSearchParams(location.search), room = (q.get('room') || '').toUpperCase(), fr = /^[A-Za-z0-9]{3,14}$/.test(q.get('friend') || '') ? q.get('friend') : null, back = ON.fromUrl();
   if (fr) ON.pend(fr); if (fr || q.has('games')) try { history.replaceState(null, '', location.pathname); } catch (e) {}
   if (back || fr || q.has('games')) { onGo(); if (back && back.err) ui.on.err = back.err; }      // back from a sign-in link, a friend's invite link, or a tapped notification: straight to Play by turns
-  else if (/^[A-Z]{4}$/.test(room)) { ui.phase = 'net'; ui.net = { view: 'invite', code: room }; }
+  else if (/^[A-Z]{4}$/.test(room)) { ui.phase = 'net'; ui.net = { view: 'invite', code: room }; NET.warm(); }
   else { probeSaved(); if (ON.id) ON.rpc('my_games').then(L => { ui.onNote = L.games.filter(g => gState(g).mine).length; updateUI(); }, () => {}); } }
 updateUI(); requestAnimationFrame(loop);
 })();
