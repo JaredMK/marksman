@@ -272,6 +272,8 @@ const GROUPS = [
   { t: 'During a game', s: [
     { k: 'liveThrow', l: 'Live throw', h: 'Lets players tap a receiver during the play to throw. Not used in online games.', on: 0 },
     { k: 'liveThrowPct', l: 'Live throw speed', h: 'How fast those plays run. 100 is full speed.', min: 50, max: 100, d: 75, u: '%', needs: 'liveThrow' },
+    { k: 'refreshPerDrive', l: 'Refreshes per drive', h: 'How often each side, the computer included, can swap its three lineups for three different ones. 0 turns it off.', min: 0, max: 5, d: 1 },
+    { k: 'audiblePerDrive', l: 'Audibles per drive', h: 'How often each side, the computer included, can change its lineup after seeing the other one. 0 turns it off.', min: 0, max: 5, d: 1 },
   ] },
   { t: 'Turkey Bowl tournament', s: [
     { k: 'tourLegs', l: 'Turkey legs per win', h: 'Legs are what you spend to improve your players.', min: 0, max: 5, d: 3 },
