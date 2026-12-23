@@ -496,7 +496,8 @@ const CONFIG = {
     adaptDecay: 0.88,                      // each newer snap makes the older ones count this much less
     adaptCtx: 0.5,                         // a snap from the same down, distance or formation counts this much extra (each)
     adaptKeep: 24, adaptMin: 0.25,         // snaps remembered; how sure it must be before it goes looking for the counter
-    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search
+    filmPrior: 1.5, filmOther: 0.4,        // film: snaps of yours it takes to trust the film halfway; how much a snap from another formation counts
+    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2, film: 0.75, learn: 1, scout: 12 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search, film: how far it trusts your actual drawings run again (0 = never), learn: how hard its own results this game move its calls, scout: snaps of yours it takes into the next game on this device (0 = every game starts cold)
     medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 2 },
     easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0,   counters: 0 },
   },
@@ -1756,7 +1757,16 @@ const AI = (() => {
   function draw(w, rng) { let t = rng() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) if ((t -= w[i]) <= 0) return i; return w.length - 1; }
 
   // ---- in-game adaptation: remember what the other coach calls, and in what situation, and bend the "what will they do" guess toward it
-  const newMemory = () => ({ off: [], def: [] });        // one entry per snap seen, oldest first
+  const newMemory = scout => {                           // one entry per snap seen, oldest first. scout: what carry() kept from the last game
+    const ok = a => Array.isArray(a) && a.every(o => o && typeof o === 'object'), m = { off: [], def: [] };
+    if (scout && ok(scout.off) && ok(scout.def)) try { Object.assign(m, JSON.parse(JSON.stringify({ off: scout.off, def: scout.def, own: scout.own && scout.own.off && scout.own.def ? scout.own : undefined }))); } catch (e) {}
+    return m;
+  };
+  function carry(mem, level) {                           // the scouting report for the next game: your latest snaps, and half of what its own calls were worth
+    const n = (CONFIG.ai[level] || {}).scout | 0; if (!n || !mem) return null;
+    const half = t => { const o = {}; for (const k in t || {}) o[k] = [t[k][0] / 2, t[k][1] / 2]; return o; };
+    return { off: (mem.off || []).slice(-n), def: (mem.def || []).slice(-n), own: { off: half(mem.own && mem.own.off), def: half(mem.own && mem.own.def) } };
+  }
   function classifyOff(plan, run, los) {
     if (plan.playType !== 'pass') return 'run';
     const th = run && run.events.find(e => e.type === 'throw'), t = plan.players[(plan.reads || [])[0]], pts = t && t.assign && t.assign.pts;
@@ -1781,7 +1791,7 @@ const AI = (() => {
   // file one snap of the other coach's. c: { los, down, run (offense only: what actually happened) }
   function observe(mem, side, plan, c) {
     const o = side === 'off' ? { cat: classifyOff(plan, c.run, c.los), sig: offSig(plan), read: firstRead(plan) } : { cat: classifyDef(plan, c.los), sig: defSig(plan, c.los) };
-    o.down = c.down >= 3 ? 2 : 1; o.dist = bucket(lineToGain(c.los) - c.los); o.form = plan.form;
+    o.down = c.down >= 3 ? 2 : 1; o.dist = bucket(lineToGain(c.los) - c.los); o.form = plan.form; o.film = side === 'off' ? filmOff(plan, c.los) : filmDef(plan, c.los);
     if (!Array.isArray(mem[side])) mem[side] = [];
     mem[side].push(o); if (mem[side].length > CONFIG.ai.adaptKeep) mem[side].shift();
   }
@@ -1800,6 +1810,63 @@ const AI = (() => {
     const lam = Math.min(K.adaptCap, N / (N + K.adaptPrior)); return { p: probs.map((p, i) => (1 - lam) * p + lam * emp[i] / N), lam };
   }
 
+  // ---- film: the other coach's actual drawings, kept (relative to the middle of the field and the line) so they can be run again from today's formations
+  const r1 = v => Math.round(v * 10) / 10, MID = () => CONFIG.field.width / 2;
+  const filmDef = (plan, los) => plan.players.map(d => { const a = d.assign || {}; return [r1(d.x - MID()), r1(d.y - los), a.type === 'blitz' ? 'b' : a.type === 'man' ? 'm' : a.type === 'zone' ? 'z' : '-', a.type === 'man' ? a.target | 0 : a.type === 'zone' ? r1(a.x - MID()) : 0, a.type === 'zone' ? r1(a.y - los) : 0, a.type === 'zone' ? a.r : 0]; });
+  function filmOff(plan, los) {
+    const P = plan.players.map(p => { const a = p.assign; return [r1(p.x - MID()), r1(p.y - los), !a ? null : a.type === 'block' ? { k: a.target == null ? -1 : a.target, pr: a.protect | 0 } : { ps: a.preset || 'custom', fl: a.flip ? 1 : 0, sm: a.smooth ? 1 : 0, pts: (a.pts || []).slice(0, 8).map(q => [r1(q.x - p.x), r1(q.y - los)]) }]; });
+    return { pt: plan.playType, bt: plan.ballTo, rd: (plan.reads || []).slice(), hold: plan.hold, live: plan.live ? 1 : 0, cmd: plan.live && plan.live.cmd ? [plan.live.cmd.step, plan.live.cmd.to] : null, P };
+  }
+  // who today stands where each man on the film stood: the same formation lines up man for man (mirrored if it is); another one goes by order (defense: nearest the QB first; offense: left to right)
+  function filmMap(old, now, same, key) {
+    const n = now.length, id = now.map((_, i) => i), dx = now.map(p => p.x - MID());
+    if (same) { let a = 0, b = 0; old.forEach((o, i) => { a += Math.abs(dx[i] - o[0]); b += Math.abs(dx[i] + o[0]); }); return { map: id, s: b < a ? -1 : 1 }; }
+    const rank = (v, lo) => id.filter(i => i >= lo).sort((a, b) => v(a) - v(b)), lo = key === 'x' ? 1 : 0;
+    const A = rank(key === 'x' ? i => old[i][0] : i => Math.hypot(old[i][0], old[i][1] + 4), lo), B = rank(key === 'x' ? i => dx[i] : i => Math.hypot(dx[i], now[i].y - now.los + 4), lo), map = id.slice();
+    B.forEach((i, k) => map[i] = A[k]); return { map, s: 1 };
+  }
+  function replayDef(o, form, O, los, names) {       // his coverage, run again from today's formation
+    const p = makeDefPlan(form, names), D = p.players, F = o.film; if (!F || F.length !== D.length) return null;
+    const now = form.pts.map(q => ({ x: q.x, y: q.y })); now.los = los; const M = filmMap(F, now, o.form === form.name, 'qb'), taken = new Set();
+    D.forEach((d, i) => { const j = F[M.map[i]]; if (j[2] === 'b') d.assign = blitz(); else if (j[2] === 'z') d.assign = zone(MID() + M.s * j[3], los + j[4], j[5] || 5.5); });
+    D.forEach((d, i) => { const j = F[M.map[i]]; if (j[2] !== 'm') return; if (!j[3]) { d.assign = { type: 'man', target: 0 }; return; }
+      let b = -1, bd = 1e9; for (let r = 1; r < O.length; r++) { const dd = dist(O[r], d); if (!taken.has(r) && dd < bd) { bd = dd; b = r; } } if (b > 0) { taken.add(b); d.assign = { type: 'man', target: b }; } else d.assign = blitz(); });
+    p.call = 'film'; return p;
+  }
+  function replayOff(o, form, los, names) {          // his play, run again from today's formation; a Live throw goes where and when it went
+    const F = o.film; if (!F || !F.P || F.P.length !== form.pts.length) return null;
+    const p = makeOffPlan(form, names), P = p.players, same = o.form === form.name, M = filmMap(F.P, form.pts, same, 'x'), inv = {}; M.map.forEach((j, i) => inv[j] = i);
+    const W = CONFIG.field.width;
+    P.forEach((q, i) => { const a = F.P[M.map[i]][2]; if (!a) return; if (a.pts == null) { q.assign = a.k >= 0 ? hit(a.k) : blk(inv[a.pr] | 0); return; }
+      q.assign = !same && a.ps !== 'custom' ? presetRoute(a.ps, q, los, !!a.fl) : { type: 'route', preset: a.ps, flip: !!a.fl, smooth: !!a.sm, pts: a.pts.map(([x, y]) => ({ x: clamp(q.x + M.s * x, 1, W - 1), y: clamp(los + y, -6, FIELD_TOP() - 1) })) }; });
+    p.playType = F.pt; p.ballTo = F.bt > 0 ? inv[F.bt] : -1; p.hold = F.hold == null ? null : F.hold; p.reads = (F.rd || []).map(j => inv[j]).filter(i => i > 0 && P[i].assign && P[i].assign.type === 'route');
+    if (p.playType === 'handoff' && !(p.ballTo > 0 && P[p.ballTo].assign && P[p.ballTo].assign.type === 'route')) return null;
+    if (F.live && p.playType === 'pass') { const to = F.cmd ? (F.cmd[1] === 'run' ? 'run' : inv[F.cmd[1]]) : null; if (to == null || (to !== 'run' && !(P[to].assign && P[to].assign.type === 'route'))) return null; p.live = { cmd: { step: F.cmd[0], to } }; }
+    else if (p.playType === 'pass' && !p.reads.length) return null;
+    p.call = 'film'; return p;
+  }
+  // which snaps on the film to believe today: newer ones, and ones from this formation, count more. Only drawings that are not in the playbook: the model (and lean) already knows the playbook.
+  // lam: how far to trust the film over the model = the share of their snaps that were their own drawings
+  function filmOf(obs, form, cap, book) {
+    const K = CONFIG.ai; if (!cap || !Array.isArray(obs)) return null;
+    const idx = obs.map((o, k) => k).filter(k => obs[k].film), age = idx.map(k => Math.pow(K.adaptDecay, obs.length - 1 - k)), all = age.reduce((a, b) => a + b, 0);
+    const w = idx.map((k, n) => book.has(obs[k].sig) ? 0 : age[n] * (obs[k].form === form ? 1 : K.filmOther)), own = idx.reduce((t, k, n) => t + (w[n] ? age[n] : 0), 0);
+    return own ? { obs: idx.map(k => obs[k]), w, last: idx.map(k => obs[k]).filter((o, n) => w[n]).pop(), lam: Math.min(cap, own / (all + K.filmPrior)) } : null;
+  }
+  // after every play against the computer: what its own call was worth this game, and (your Live throw comes after the snap) where and when you threw
+  function learn(mem, off, def, c) {
+    if (!mem) return; const mine = c.cpuOff ? off : def, side = c.cpuOff ? 'off' : 'def', v = valueOf(c.los, c.down, c.result) - V(c.los, c.down);
+    const own = mem.own || (mem.own = { off: {}, def: {} });
+    for (const k of [mine.call, mine.call + '|' + (c.cpuOff ? def : off).form]) if (mine.call) { const e = own[side][k] || (own[side][k] = [0, 0]); e[0]++; e[1] = r3(e[1] + v); }
+    const last = !c.cpuOff && Array.isArray(mem.off) && mem.off[mem.off.length - 1];
+    if (last && last.film && off.live) { last.film.cmd = off.live.cmd ? [off.live.cmd.step, off.live.cmd.to] : null; if (c.run) last.cat = classifyOff(off, c.run, c.los); }
+  }
+  const r3 = v => Math.round(v * 1000) / 1000;
+  // its own results this game, as a nudge to the trained value of a call (thin evidence counts for less; the same call against this formation counts double)
+  const learned = (mem, side, id, form, k) => { const o = mem && mem.own && mem.own[side]; if (!o || !k) return 0; const a = o[id] || [0, 0], b = o[id + '|' + form] || [0, 0], n = a[0] + b[0]; return n ? k * (a[1] + b[1]) / (n + 4) : 0; };
+  const livePasser = mem => { const p = (mem && Array.isArray(mem.off) ? mem.off : []).filter(o => o.film && o.film.pt === 'pass').slice(-6); return p.length >= 2 && p.filter(o => o.film.live).length * 2 >= p.length; };
+  const zoneCall = plan => plan.players.every(d => !d.assign || d.assign.type !== 'man') && plan.players.filter(d => d.assign && d.assign.type === 'blitz').length <= 1;
+
   // ---- decisions
   // clock management, timed games only: 'hurry' = late and trailing (pass, get out of bounds), 'kill' = late and leading (run, stay in bounds)
   function clockMode(c) { const k = c.clock; if (!k || k.left > CONFIG.ai.late) return null; return k.diff < 0 ? 'hurry' : k.diff > 0 ? 'kill' : null; }
@@ -1816,7 +1883,7 @@ const AI = (() => {
   function planOffense(c) {
     const rng = c.rng || Math.random, L = CONFIG.ai[c.level], D = c.defForm.pts, O = c.form.pts;
     if (!L) return randomOffense(c.form, c.los, c.names, rng);
-    const sit = sitKey(c.los, c.down), q = qOff(sit, c.form.name, c.defForm.name).map(v => v / 100), press = pressLook(D, c.los);
+    const sit = sitKey(c.los, c.down), q = qOff(sit, c.form.name, c.defForm.name).map((v, i) => v / 100 + learned(c.mem, 'off', OFF_PLAYS[i].id, c.defForm.name, L.learn)), press = pressLook(D, c.los);
     const plans = OFF_PLAYS.map((pl, i) => offPlan(i, c.form, D, c.los, c.names, !pl.pass ? 1 : L.noise >= 1 ? Math.floor(rng() * 3) : argmax(qTime(pl.id, press))));
     let avail = plans.map((p, i) => i).filter(i => plans[i]);
     const ck = clockMode(c);
@@ -1826,12 +1893,13 @@ const AI = (() => {
     const G = lean(DEF_PLAYS, defs, softmax(qDef(sit, c.form.name, c.defForm.name).map(v => v / 100), CONFIG.ai.modelTemp, -1), c.mem && c.mem.def, { los: c.los, down: c.down, form: c.defForm.name }, 'def'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return done(plans[avail[Math.floor(rng() * avail.length)]]);      // the surer it is of their habit, the less it wanders
     const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands + statWide(c));
-    if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what beats it is on the table
-      const top = defs[argmax(guess)]; for (const [, i] of avail.map(i => [sim(plans[i], top, c, rng), i]).sort((a, b) => b[0] - a[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
+    const film = filmOf(c.mem && c.mem.def, c.defForm.name, L.film, new Set(defs.map(p => defSig(p, c.los)))), seen = () => replayDef(film.obs[draw(film.w, rng)], c.defForm, O, c.los, c.defNames);      // what they have actually drawn, run again from this formation
+    if (L.counters && (G.lam >= CONFIG.ai.adaptMin || film)) {   // they have a habit: make sure what beats it is on the table
+      const top = (film && film.lam >= 0.5 && replayDef(film.last, c.defForm, O, c.los, c.defNames)) || defs[argmax(guess)]; for (const [, i] of avail.map(i => [sim(plans[i], top, c, rng), i]).sort((a, b) => b[0] - a[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
     const score = cands.map(i => L.prior * q[i]);
     for (let m = 0; m < L.samples; m++) {          // try each idea against a defense they might call
-      const dp = defs[draw(guess, rng)];
+      const dp = (film && rng() < film.lam && seen()) || defs[draw(guess, rng)];
       cands.forEach((i, k) => score[k] += sim(plans[i], dp, c, rng));
     }
     const s = score.map(v => v / (L.prior + L.samples));
@@ -1841,26 +1909,29 @@ const AI = (() => {
   function planDefense(c) {
     const rng = c.rng || Math.random, L = CONFIG.ai[c.level], O = c.offForm.pts, D = c.form.pts;
     if (!L) return randomDefense(c.form, O, c.los, c.names, rng);
-    const sit = sitKey(c.los, c.down), q = qDef(sit, c.offForm.name, c.form.name).map(v => v / 100), press = pressLook(D, c.los);
+    const sit = sitKey(c.los, c.down), q = qDef(sit, c.offForm.name, c.form.name).map((v, i) => v / 100 + learned(c.mem, 'def', DEF_PLAYS[i].id, c.offForm.name, L.learn)), press = pressLook(D, c.los);
     const plans = DEF_PLAYS.map((_, i) => defPlan(i, c.form, O, c.los, c.names));
     const offs = OFF_PLAYS.map((pl, i) => offPlan(i, c.offForm, D, c.los, c.offNames, pl.pass ? argmax(qTime(pl.id, press)) : 1));
     const oq = qOff(sit, c.offForm.name, c.form.name).map((v, i) => offs[i] ? v / 100 : -9);
     const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return plans[Math.floor(rng() * (plans.length - (L.noise >= 1 ? 1 : 0)))];   // easy never sends everyone
-    const cands = plans.map((_, i) => i).sort((a, b) => q[a] - q[b]).slice(0, L.cands + statWide(c));
-    if (L.counters && G.lam >= CONFIG.ai.adaptMin) {   // they have a habit: make sure what stops it is on the table
-      const top = offs[argmax(guess)]; for (const [, i] of plans.map((p, i) => [sim(top, p, c, rng), i]).sort((a, b) => a[0] - b[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
+    // a Live thrower picks his man after the snap: man coverage and all-out rushes cannot hold up against that, so against one it stays in zones
+    const pool = L.film && livePasser(c.mem) ? plans.map((_, i) => i).filter(i => zoneCall(plans[i])) : plans.map((_, i) => i);
+    const cands = pool.sort((a, b) => q[a] - q[b]).slice(0, L.cands + statWide(c));
+    const film = filmOf(c.mem && c.mem.off, c.offForm.name, L.film, new Set(offs.filter(Boolean).map(offSig))), seen = () => replayOff(film.obs[draw(film.w, rng)], c.offForm, c.los, c.offNames);      // what they have actually drawn, run again from this formation
+    if (L.counters && (G.lam >= CONFIG.ai.adaptMin || film)) {   // they have a habit: make sure what stops it is on the table
+      const top = (film && film.lam >= 0.5 && replayOff(film.last, c.offForm, c.los, c.offNames)) || offs[argmax(guess)]; for (const [, i] of pool.map(i => [sim(top, plans[i], c, rng), i]).sort((a, b) => a[0] - b[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
     const score = cands.map(i => L.prior * q[i]);
     for (let m = 0; m < L.samples; m++) {
-      const op = offs[draw(guess, rng)];
+      const op = (film && rng() < film.lam && seen()) || offs[draw(guess, rng)];
       cands.forEach((i, k) => score[k] += sim(op, plans[i], c, rng));
     }
     const s = score.map(v => v / (L.prior + L.samples));
     return plans[cands[L.temp ? draw(softmax(s, L.temp * sure, -1), rng) : argmax(s.map(v => -v))]];
   }
   return { OFF_PLAYS, DEF_PLAYS, TIMING, offPlan, defPlan, randomOffense, randomDefense, sitKey, vKey, qOff, qDef, qForm, qTime, V, valueOf, pressLook,
-           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, lean, offSig, defSig, pickFormation, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
+           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, learn, carry, replayOff, replayDef, lean, offSig, defSig, pickFormation, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
 })();
 
 const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, newBox, tally, boxTeam, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
@@ -1890,7 +1961,7 @@ const saveSet = () => { try { localStorage.setItem('turkeybowl', JSON.stringify(
 // saved games: one local game (vs computer or same phone), written after every completed play, plus the room code and score of an online game.
 // Never mid-play: a resumed game starts at the next down. Anything from another save version is ignored.
 const SAVE = {
-  K: { game: 'turkeybowl.game', net: 'turkeybowl.net' },
+  K: { game: 'turkeybowl.game', net: 'turkeybowl.net', scout: 'turkeybowl.scout' },
   read(k) { try { const o = JSON.parse(localStorage.getItem(k) || 'null'); return o && o.v === CONFIG.save.version ? o : null; } catch (e) { return null; } },
   write(k, o) { o = Object.assign({ v: CONFIG.save.version, at: Date.now() }, o); try { localStorage.setItem(k, JSON.stringify(o)); } catch (e) {} return o; },
   clear(k) { try { localStorage.removeItem(k); } catch (e) {} },
@@ -2732,6 +2803,7 @@ const simOpts = extra => Object.assign({ offTeam: teamPlayers(offId(), 'off'), d
 const effWin = () => 'either';      // standard: first to the touchdown target, or ahead when the clock runs out
 const localWin = () => SET.localWin === 'one' ? 'one' : effWin();
 const clockCtx = side => timed() ? { left: huddle(true), diff: game.score[side] - game.score[1 - side], running: game.pend } : null;
+const scouted = () => game.mode === 'cpu' && game.cpu && (CONFIG.ai[game.cpu.level] || {}).scout ? SAVE.read(SAVE.K.scout) : null;      // Hard has watched your last game on this device
 const aiCtx = extra => Object.assign({ level: game.cpu.level, los: ui.los, down: game.down, mem: ui.mem, clock: clockCtx(game.cpu.side) }, simOpts(), extra);
 // Grandma, from the kitchen window: a line in the caption bar at kickoff, the two-minute warning, the last minute, dinner and sudden death
 const GRANDMA = {
@@ -2755,7 +2827,7 @@ function startMatch(mode) {
   if (mode === 'net') return netStart();
   RULES.begin(); newGame({ mode, ...(mode === 'pvp' && SET.pp && TEAMS.pp0 ? { teams: ['pp0', 'pp1'] } : {}), cpu: mode === 'cpu' ? { side: 1, level: ui.level } : null, win: localWin(), cfg: RULES.cur, offense: Math.random() < 0.5 ? 0 : 1 });
   SAVE.clear(SAVE.K.game); ui.save = null; ui.dinLine = null;
-  ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null;
+  ui.mem = AI.newMemory(scouted()); ui.downs = 0; ui.paused = null;
   TRACK.start();
   wishThen(startDown);
 }
@@ -3100,7 +3172,7 @@ function tourPlay() {                // your game this round: an ordinary game a
   const t = ui.tour, r = t.round, me = TOUR.human(t), [a, b] = TOUR.matches(t, r)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
   RULES.begin(); const win = TOUR.useRules(t, r), away = tourKit(t, me, opp);
   newGame({ mode: 'cpu', cpu: { side: 1, level: t.level }, teams: [id(me), id(opp)], squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, win, cfg: RULES.cur, tour: t.id, tround: r, final: r === 2, offense: [a, b][(t.seed + r + TOUR.myMatch(t)) % 2] === me ? 0 : 1, order: { [id(me)]: { off: [0, 1, 2, 3], def: [0, 1, 2, 3] } } });
-  ui.qbPend = false; ui.mem = AI.newMemory(); ui.downs = 0; ui.paused = null; ui.dinLine = null; ui.run = ui.pb = null;
+  ui.qbPend = false; ui.mem = AI.newMemory(scouted()); ui.downs = 0; ui.paused = null; ui.dinLine = null; ui.run = ui.pb = null;
   t.stage = 'game'; t.cur = null; tsave(); TRACK.start(); wishThen(startDown);
 }
 function tourAfterGame() {           // your game is over: record it, play the rest of the round (all of it, if you are out), then turkey legs or the end
@@ -3509,7 +3581,8 @@ function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && 
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
   { const u0 = JSON.parse(ui.used0 || 'null'), n = k => u0 && game.used ? [0, 1].map(i => game.used[k][i] - u0[k][i]) : [0, 0], me = roleOf(meS) === 'off' ? game.offense : 1 - game.offense; for (const k of ['refresh', 'audible']) { const v = n(k); pre.timing[k + '_me'] = v[me]; pre.timing[k + '_opp'] = v[1 - me]; } }
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = ruled(ui.run); if (isTurns()) turnAfter(); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; if (game.mode === 'cpu' && game.cpu) AI.learn(ui.mem, ui.offPlan, ui.defPlan, { los: pre.los, down: pre.down, cpuOff: isCpu(pre.offense), result: ui.run.result, run: ui.run });
+  ui.result = ruled(ui.run); if (game.winner != null && game.mode === 'cpu' && game.cpu && !ui.tut) { const sc = AI.carry(ui.mem, game.cpu.level); if (sc) SAVE.write(SAVE.K.scout, sc); } if (isTurns()) turnAfter(); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   game.deal = (Math.random() * 2 ** 31) | 0;      // the next down's formation choices, dealt now so a reload shows the same three
