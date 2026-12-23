@@ -2649,6 +2649,12 @@ const TRACK = (() => {
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
   const me = () => game.mode === 'net' ? game.net.side : 0;      // vs computer you are side 0; on one phone, player 1 is "me"
   const tourTag = () => game.tour ? { tournament_id: game.tour, tournament_round: game.tround } : {};      // a Turkey Bowl game says which tournament and round
+  // what one player ran, in words: a preset's name ("slant", or "slant flipped"), "block", or for a hand-drawn route where it ends: "drawn 14 deep 6 in" (yards past the line, and toward or away from the middle)
+  const routeName = (p, los) => {
+    const a = p.assign; if (!a) return 'none'; if (a.type !== 'route') return a.type; if (a.preset && a.preset !== 'custom') return a.preset + (a.flip ? ' flipped' : '');
+    const e = a.pts && a.pts[a.pts.length - 1]; if (!e) return 'drawn';
+    const side = Math.round((e.x - p.x) * (p.x < CONFIG.field.width / 2 ? 1 : -1)); return `drawn ${Math.round(e.y - los)} deep` + (side ? ` ${Math.abs(side)} ${side > 0 ? 'in' : 'out'}` : '');
+  };
   const T = {
     get gid() { return gid; }, pid,
     start(resume) {                  // resume: the saved game's id, so a continued game stays one game
@@ -2661,6 +2667,7 @@ const TRACK = (() => {
       const r = run.result, a = advance(pre.los, pre.down, r), P = off.players;
       ev('play', { down: pre.down, distance: lineToGain(pre.los) - pre.los, ball_on: pre.los, off_formation: off.form, def_formation: def.form, play_type: off.playType,
         reads: (off.reads || []).map(i => { const x = P[i] && P[i].assign; return x && x.type === 'route' ? x.preset || 'drawn' : 'none'; }), def_calls: def.players.map(d => d.assign ? d.assign.type : 'none'),
+        routes: P.slice(1).map(q => ({ who: q.role, route: routeName(q, pre.los) })),
         yards: a.int ? 0 : a.gain, result: a.td ? 'td' : a.int ? 'turnover' : r.type === 'sack' ? 'sack' : r.type === 'incomplete' ? 'incomplete' : 'gain',
         off_call: AI.classifyOff(off, run, pre.los), def_call: AI.classifyDef(def, pre.los), downs: !!a.downs, me_off: pre.offense === me(), play_no: ui.downs,
         live_throw: !!off.live, throw_time: off.live && off.live.cmd ? Math.round(off.live.cmd.step * CONFIG.sim.dt * 100) / 100 : null, target: off.live && off.live.cmd ? (off.live.cmd.to === 'run' ? 'run' : off.players[off.live.cmd.to].role) : null,
