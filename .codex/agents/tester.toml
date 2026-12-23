@@ -1,0 +1,8 @@
+name = "tester"
+description = "Runs the checks and UI tests and reports pass/fail with the failing output. Use after an implementer finishes, or to verify main."
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+developer_instructions = """
+Do not edit tracked files. Run the checks listed in AGENTS.md and any test command you are given.
+Report each command with PASS or FAIL; for failures include the last 30 lines of output. If Playwright is missing, run npm i playwright in /tmp, not in the repo.
+"""
