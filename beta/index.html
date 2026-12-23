@@ -2743,7 +2743,10 @@ const ON = (() => {
       const key = (await O.fn({ action: 'vapid' })).key, sb = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
       await O.rpc('push_register', { p_kind: 'web', p_endpoint: sb.endpoint }); ls.set(K.push, sb.endpoint);
     },
-    apns(t) { if (t) ls.set(K.apns, t); const k = ls.get(K.apns); if (k && s && me && ls.get(K.push) !== k) O.rpc('push_register', { p_kind: 'apns', p_endpoint: k }).then(() => ls.set(K.push, k)).catch(() => {}); },      // the iOS app's device token
+    async apns(t) {      // the iOS app's device token: sent once someone is signed in. true once the server has it
+      if (t) ls.set(K.apns, t); const k = ls.get(K.apns), id = O.id; if (!k || !id || !me) return false; if (ls.get(K.push) === k) return true;
+      await O.rpc('push_register', { p_kind: 'apns', p_endpoint: k }); if (O.id !== id) return false; ls.set(K.push, k); return true;
+    },
   };
   return O;
 })();
@@ -3888,7 +3891,7 @@ const actions = {
   },
   qJoin() { ui.on.view = 'games'; onRun(qJoin); },
   qLeave() { onRun(async () => { await ON.rpc('queue_leave'); await onGames(); }); },
-  pushOn() { onRun(async () => { await ON.pushOn(); ui.on.msg = 'Notifications are on.'; }); },
+  pushOn() { const n = nativePush(); if (n) { n.postMessage({}); return; } onRun(async () => { await ON.pushOn(); ui.on.msg = 'Notifications are on.'; }); },      // the iOS app asks the phone itself, and answers through turkeyBowlPushToken or turkeyBowlPushStatus
   turnList() { turnList(); },
   turnQuit() { if (!onArm('turnQuit|undefined')) return; const id = ui.turn.id; turnList('', () => ON.rpc('game_forfeit', { p_game: id })); },
   netHost() {
@@ -4114,7 +4117,7 @@ function onGo(want) {                  // Play by turns: sign in, pick a name, t
 async function onIn() {                // signed in: the profile; then a friend's invite link, if one brought them here; then Your games
   const o = ui.on, me = ON.me || await ON.profile();
   if (!me) { o.view = 'name'; if (o.col == null) o.col = Math.floor(Math.random() * SQUADS.length); return; }
-  ON.apns(); linkDevice(); const f = ON.pend(); ON.pend(null);
+  ON.apns().catch(() => {}); linkDevice(); const f = ON.pend(); ON.pend(null);
   if (f && f.toLowerCase() !== me.username.toLowerCase()) { o.view = 'friends'; try { const r = await ON.rpc('friend_request', { p_username: f }); o.msg = r === 'accepted' ? `You and ${f} are friends.` : `Asked ${f} to be friends.`; } catch (e) { o.err = e.message; } return onFriends(); }
   if (o.want === 'profile') { o.want = null; o.view = 'profile'; o.oname = me.username; o.col = me.colors; return onStats(); }
   if (o.want === 'challenge') { o.want = null; o.view = 'challenge'; return onFriends(); }
@@ -4154,7 +4157,7 @@ function onHTML(big, par, card) {
           return card(`${g.opp.username} (${g.opp.rating})`, (g.status === 'invited' ? '' : hd(`You ${sc[g.me]} - ${sc[1 - g.me]}${g.rated ? ', rated' : ''}`)) + hd(s.t, s.mine ? PAL.glow : PAL.dim)
             + (s.k === 'invite' ? row(b('accept', 'Accept', true) + b('decline', 'No thanks')) : s.k === 'asked' ? b('quit', 'Take it back') : s.k === 'watch' ? b('open', 'Watch', true) : s.k === 'play' ? row(b('open', 'Play', true) + b('quit', 'Forfeit')) : s.k === 'wait' ? b('quit', 'Forfeit') : '')); }).join('')
       + (L && L.queued ? card('Find random opponent', hd('Searching...', PAL.dim) + btn('qLeave', 'Stop searching')) : btn('qJoin', 'Find random opponent')) + orow(btn('onView', 'Challenge', { v: 'challenge' }) + btn('onView', 'Friends', { v: 'friends' }))
-      + (ON.pushOk() && !ON.pushed ? btn('pushOn', 'Turn alerts on') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Back')); }
+      + ((nativePush() || ON.pushOk()) && !ON.pushed ? btn('pushOn', 'Turn alerts on') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Back')); }
   if (v === 'challenge') { const F = (o.fr || { friends: [] }).friends.filter(f => f.status === 'accepted');      // a friend from the list, or anyone by username
     return big('Challenge') + say + (o.fr && !F.length ? par('No friends yet. Add one under Friends, or type a name below.', PAL.dim) : '')
       + F.map(f => card(`${f.username} (${f.rating})`, btn('fDo', 'Challenge', { v: `play:${o.fr.friends.indexOf(f)}`, cls: 'go' }))).join('')
@@ -4229,7 +4232,10 @@ function turnList(msg, first) {        // step away to Your games (the game stay
   onRun(async () => { if (first) await first(); await onGames(); });
 }
 window.turkeyBowlAppleToken = (token, nonce) => { if (ui.phase !== 'on' || !ui.on) onGo(); ui.on.busy = ''; onRun(async () => { await ON.appleToken(token, nonce); await onIn(); }); updateUI(); };      // the iOS app: Sign in with Apple, done natively
-window.turkeyBowlPushToken = token => ON.apns(String(token));      // the iOS app: this device's push token
+const nativePush = () => window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.turkeyBowlRequestPush;      // the iOS app: asks the phone for notification permission
+window.turkeyBowlPushStatus = message => { if (ui.phase === 'on' && ui.on) { ui.on.msg = String(message); updateUI(); } };      // the iOS app: why notifications could not be turned on
+window.turkeyBowlPushToken = token => { ON.apns(String(token)).then(ok => { if (ok) window.turkeyBowlPushStatus('Notifications are on.'); }, () => window.turkeyBowlPushStatus('Could not turn on notifications. Try again.')); };      // the iOS app: this device's push token
+window.turkeyBowlOpenGames = () => { ui.openGames = true; if (ui.phase === 'on' && ui.on && !ui.on.busy) { ui.openGames = false; onGo(); } updateUI(); };      // the iOS app: a notification was tapped. Your games opens now, or as soon as the title screen is next up (never over a game being played)
 /* ---------- remote play: the host owns the game; the guest sends picks and plans, and replays what the host recorded ---------- */
 function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
 function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
@@ -4901,6 +4907,7 @@ function drawMid() {
   setHTML($('mid'), h);
 }
 function updateUI() {
+  if (ui.openGames && ui.phase === 'title' && !ui.settings) { ui.openGames = false; onGo(); }
   if (!ui.tour) { if (ui.card && ui.card.team != null) ui.card = null; if (TPH.includes(ui.phase) && ui.phase !== 'tSetup') actions.menu(); }      // no Turkey Bowl in hand: nothing of one may be drawn
   const ph = ui.phase, off = game.offense, ltg = lineToGain(game.los), goal = ltg >= CONFIG.field.length;
   if (game.teams) {
