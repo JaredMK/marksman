@@ -12,7 +12,7 @@ const APP = path.join(__dirname, '..'), ROOT = path.join(APP, '..');
 
 // What app.js needs from the game's page to run it. tools/tests/app-live.js runs the same check on every change to the game.
 function checkPage(html) {
-  if (!/<script src="https:\/\/unpkg\.com\/peerjs@[^"]+"[^>]*><\/script>/.test(html)) throw new Error('PeerJS <script> tag not found in play/index.html');
+  if (!/https:\/\/unpkg\.com\/peerjs@/.test(html) || !html.includes("window.TB_APP ? 'vendor/peerjs.min.js'")) throw new Error('play/index.html does not load the PeerJS inside the app');
   if (html.split('<script>\n').length !== 2) throw new Error('expected exactly one inline <script> in play/index.html');
   if (!/<meta name="tb-shell" content="\d+">/.test(html)) throw new Error('play/index.html has no <meta name="tb-shell">');
   const other = html.match(/<(script|link|img)[^>]+(src|href)="https?:(?![^"]*peerjs)[^"]*"/);
