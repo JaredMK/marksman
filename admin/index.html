@@ -49,6 +49,9 @@
   details h3 { font-size: 15px; text-shadow: none; text-transform: none; letter-spacing: 0; color: var(--w); margin: 20px 0 0; }
   .list { display: grid; margin: 0 0 16px; }
   .list > * { border: 0; border-bottom: 2px solid var(--k2); background: none; color: var(--w); font-weight: 400; text-align: left; padding: 12px 0; display: flex; justify-content: space-between; gap: 12px; align-items: center; font-size: 15px; }
+  .list .dev { padding: 0; gap: 12px; } .dev button { flex: 1; min-width: 0; border: 0; background: none; color: var(--w); font-weight: 400; font-size: 15px; text-align: left; padding: 12px 0; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .dev .t { display: grid; justify-items: center; gap: 2px; font-size: 12px; color: var(--dim); padding: 8px 0; cursor: pointer; }
+  #tmsg { position: sticky; top: 0; background: var(--k); } #tmsg:not(:empty) { padding: 8px 0; }
   .list button:hover { background: var(--k2); }
   .list b { color: var(--glow); } .list small { display: block; color: var(--dim); font-size: 13px; }
   .list .r { text-align: right; flex: none; }
@@ -89,7 +92,7 @@ const SB = supabase.createClient('https://uksgncqhstamacsyynim.supabase.co', 'sb
 const $ = id => document.getElementById(id), esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const DAY = 864e5, day = t => new Date(t).toLocaleDateString('en-CA'), short = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '-', num = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`, avg = a => a.reduce((s, x) => s + x, 0) / a.length;
-const S = { tab: 'stats', days: 7, mine: false, site: 'live', games: null, players: null, lab: {}, ev: {}, turn: 0 };
+const S = { tab: 'stats', days: 7, noTest: true, site: 'live', games: null, players: null, lab: {}, ev: {}, turn: 0 };
 
 /* ---------- sign-in ---------- */
 $('lf').onsubmit = async e => {
@@ -127,7 +130,12 @@ async function loadPlays(days) {         // every play in the period and in the 
   const seen = new Set();                // some plays were sent twice: count each once
   return S.ev[days] = rows.filter(e => { const d = e.data || {}, k = `${e.game_id}|${e.client_ts}|${d.play_no}`; if (d.dev || seen.has(k)) return false; seen.add(k); return true; });
 }
-const leftOut = pid => !!(S.lab[pid] && S.lab[pid].is_me), counts = x => S.mine || !leftOut(x.player_id);
+try { S.noTest = localStorage.getItem('tb.admin.noTest') !== '0'; } catch (e) {}
+const tester = pid => !!(S.lab[pid] && S.lab[pid].is_me), counts = x => !S.noTest || !tester(x.player_id);      // stored as is_me: Jared's own devices and test runs
+async function label(pid, change) {      // save a device's name or tester mark, keeping the other
+  const l = S.lab[pid] || {}, row = { player_id: pid, nickname: l.nickname || null, is_me: !!l.is_me, ...change, updated_at: new Date().toISOString() };
+  const { error } = await SB.from('player_labels').upsert(row); if (!error) S.lab[pid] = row; return error;
+}
 const refOf = pid => (S.players.find(p => p.player_id === pid) || {}).ref;
 const name = pid => { const n = S.lab[pid] && S.lab[pid].nickname, r = refOf(pid); return n || (r ? `Unnamed, link "${r}"` : 'Unnamed') + ` (${pid.slice(-4)})`; };
 
@@ -160,7 +168,7 @@ async function stats(v, live) {
   const inNow = t => +new Date(t) >= from, inPrev = t => +new Date(t) >= prevFrom && +new Date(t) < from;
   const plays = P.filter(e => inNow(e.created_at)), now = sums(plays, G.filter(g => inNow(g.started_at))), was = D && G.some(g => +new Date(g.started_at) < prevFrom + DAY) ? sums(P.filter(e => inPrev(e.created_at)), G.filter(g => inPrev(g.started_at))) : null;
   const kpi = (n, label, old) => `<div class="kpi"><b>${n}</b><span>${label}</span>${was ? `<span class="muted">${old} before</span>` : ''}</div>`;
-  const head = seg('period', [[7, '7 days'], [30, '30 days'], [0, 'All time']], D), foot = `<label class="chk"><input type="checkbox" id="mine"${S.mine ? ' checked' : ''}> Include players marked "leave out of stats"</label>`;
+  const head = seg('period', [[7, '7 days'], [30, '30 days'], [0, 'All time']], D) + `<label class="chk"><input type="checkbox" id="notest"${S.noTest ? ' checked' : ''}> Exclude testers</label>`;
 
   let body;
   if (!now.played.length) body = `<p class="lead">Nobody has played ${D ? `in the last ${D} days` : 'yet'}.</p>`;
@@ -170,9 +178,9 @@ async function stats(v, live) {
       + `<section class="card"><div class="kpis">${kpi(now.people, now.people === 1 ? 'person played' : 'people played', was && was.people)}${kpi(now.back, 'came back another day', was && was.back)}${kpi(now.played.length, now.played.length === 1 ? 'game played' : 'games played', was && was.played.length)}${kpi(pct(now.done.length, now.played.length), 'of games finished', was && pct(was.done.length, was.played.length))}</div></section>`
       + timeline(now.played, from) + difficulty(now.done) + stops(now) + calls(plays);
   }
-  v.innerHTML = head + body + foot;
+  v.innerHTML = head + body;
   $('period').onclick = e => { if (e.target.dataset.v) { S.days = +e.target.dataset.v; render(); } };
-  $('mine').onchange = e => { S.mine = e.target.checked; render(); };
+  $('notest').onchange = e => { S.noTest = e.target.checked; try { localStorage.setItem('tb.admin.noTest', S.noTest ? '1' : '0'); } catch (x) {} render(); };
   const cap = $('cap'); if (cap) v.querySelectorAll('.cols button').forEach(b => b.onmouseenter = b.onfocus = b.onclick = () => { cap.textContent = b.getAttribute('aria-label'); });
 }
 function timeline(games, from) {         // games per day, or per week once that is too many columns
@@ -211,16 +219,20 @@ function calls(plays) {                  // only what people chose: the computer
 /* ---------- players ---------- */
 async function players(v, live) {
   await loadBase(); if (!live()) return;
-  const real = S.players.filter(p => p.plays > 0).sort((a, b) => new Date(b.last_seen) - new Date(a.last_seen)), show = real.filter(p => !leftOut(p.player_id)), out = real.filter(p => leftOut(p.player_id));
+  const every = S.players.slice().sort((a, b) => new Date(b.last_seen) - new Date(a.last_seen)), show = every.filter(p => p.plays > 0 && !tester(p.player_id)), idle = every.filter(p => !(p.plays > 0) && !tester(p.player_id)), out = every.filter(p => tester(p.player_id));
   const item = p => { const g = S.games.filter(x => x.player_id === p.player_id && x.plays > 0), c = g.filter(x => x.mode === 'cpu' && x.finished), w = c.filter(x => x.winner === 'me').length;
-    return `<button data-p="${esc(p.player_id)}"><span><b>${esc(name(p.player_id))}</b><small>Last seen ${short(p.last_seen)}</small></span><span class="r">${num(g.length, 'game')}<small>${c.length ? `${w}-${c.length - w} vs computer` : 'none finished vs computer'}</small></span></button>`; };
+    return `<div class="dev"><button data-p="${esc(p.player_id)}"><span><b>${esc(name(p.player_id))}</b><small>Last seen ${short(p.last_seen)}</small></span><span class="r">${num(g.length, 'game')}<small>${c.length ? `${w}-${c.length - w} vs computer` : g.length ? 'none finished' : 'opened only'}</small></span></button><label class="t"><input type="checkbox" data-t="${esc(p.player_id)}"${tester(p.player_id) ? ' checked' : ''}>Tester</label></div>`; };
   const once = p => !(S.lab[p.player_id] && S.lab[p.player_id].nickname) && S.games.filter(g => g.player_id === p.player_id && g.plays > 0).length < 2;
   const refs = {}; show.forEach(p => { const r = p.ref || ''; (refs[r] = refs[r] || { n: 0, g: 0 }).n++; refs[r].g += S.games.filter(x => x.player_id === p.player_id && x.plays > 0).length; });
-  v.innerHTML = `<p class="muted">${num(show.length, 'device')} that played at least one down. Tap one to name it or see its games. A person who switches phone or browser shows up again.</p><div class="list">${show.filter(p => !once(p)).map(item).join('')}</div>`
+  v.innerHTML = `<p class="muted">${num(show.length, 'device')} that played at least one down. Tap one to name it or see its games. Tick Tester for your own devices and test runs, and untick it to undo. A person who switches phone or browser shows up again.</p><p class="muted" id="tmsg" role="status"></p><div class="list">${show.filter(p => !once(p)).map(item).join('')}</div>`
     + (show.some(once) ? `<details class="card"><summary>Played one game (${show.filter(once).length})</summary><div class="list">${show.filter(once).map(item).join('')}</div></details>` : '')
-    + (out.length ? `<details class="card"><summary>Left out of stats (${out.length})</summary><div class="list">${out.map(item).join('')}</div></details>` : '')
+    + (idle.length ? `<details class="card"><summary>Opened it but never played (${idle.length})</summary><div class="list">${idle.map(item).join('')}</div></details>` : '')
+    + (out.length ? `<details class="card"><summary>Testers (${out.length})</summary><div class="list">${out.map(item).join('')}</div></details>` : '')
     + `<section class="card"><h2>Where do players come from?</h2><p class="muted">Share a named link, and everyone who arrives through it is counted here.</p><div class="list">${Object.entries(refs).sort((a, b) => b[1].g - a[1].g).map(([r, x]) => `<div><span>${r ? esc(r) : 'No named link'}</span><span class="r">${num(x.n, 'device')}, ${num(x.g, 'game')}</span></div>`).join('')}</div>
       <form class="row" id="lform"><label>New link name<input id="lname" placeholder="e.g. reddit" maxlength="40"></label><button>Make link</button></form><p id="lout" style="margin:12px 0 0"></p></section>`;
+  v.querySelectorAll('[data-t]').forEach(c => c.onchange = async () => {      // saved at once; the row moves to its new group the next time the page opens
+    const on = c.checked, n = name(c.dataset.t); c.disabled = true; const error = await label(c.dataset.t, { is_me: on }); if (!live()) return; c.disabled = false; if (error) c.checked = !on;
+    $('tmsg').innerHTML = error ? `<span class="err">Could not save: ${esc(error.message)}</span>` : `${esc(n)} is ${on ? 'now' : 'no longer'} marked as a tester.`; });
   v.querySelectorAll('[data-p]').forEach(b => b.onclick = () => page((v, live) => player(v, live, b.dataset.p)));
   $('lform').onsubmit = e => { e.preventDefault(); const n = $('lname').value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, ''); if (!n) return;
     const url = new URL('../play/', location.href).href + '?ref=' + encodeURIComponent(n); $('lout').innerHTML = `<code>${esc(url)}</code> <button class="ghost" id="lcopy">Copy</button>`;
@@ -231,11 +243,11 @@ async function player(v, live, pid) {
   await loadBase(); if (!live()) return; const l = S.lab[pid] || {}, G = S.games.filter(g => g.player_id === pid && g.plays > 0).sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
   v.innerHTML = `<p><button class="ghost" id="back">&larr; All players</button></p><h2>${esc(name(pid))}</h2>
     <form id="pf" class="card" style="margin:12px 0 20px"><div class="row" style="margin-bottom:12px"><label>Name<input id="nick" value="${esc(l.nickname || '')}" maxlength="40" placeholder="Who is this?"></label></div>
-      <label class="chk"><input type="checkbox" id="isme"${l.is_me ? ' checked' : ''}> Leave out of stats (me, or a test)</label><button>Save</button> <span id="pmsg" class="muted"></span></form>
+      <label class="chk"><input type="checkbox" id="isme"${l.is_me ? ' checked' : ''}> Tester (my own device, or a test run)</label><button>Save</button> <span id="pmsg" class="muted"></span></form>
     <h2>Games</h2><div class="list">${G.map(g => `<button data-g="${esc(g.game_id)}"><span>${esc(vs(g))}<small>${short(g.started_at)}, ${num(g.plays, 'play')}</small></span><span class="r">${g.finished ? `${g.winner === 'me' ? 'Won' : g.winner === 'opp' ? 'Lost' : 'Finished'} ${g.score_me == null ? '' : `${g.score_me}-${g.score_opp}`}` : 'Not finished'}</span></button>`).join('')}</div><p class="muted">Device id <code>${esc(pid)}</code></p>`;
   $('back').onclick = render;
-  $('pf').onsubmit = async e => { e.preventDefault(); const row = { player_id: pid, nickname: $('nick').value.trim() || null, is_me: $('isme').checked, updated_at: new Date().toISOString() }; $('pmsg').textContent = 'Saving...';
-    const { error } = await SB.from('player_labels').upsert(row); if (!live()) return; if (!error) { S.lab[pid] = row; v.querySelector('h2').textContent = name(pid); } $('pmsg').textContent = error ? 'Could not save: ' + error.message : 'Saved.'; };
+  $('pf').onsubmit = async e => { e.preventDefault(); $('pmsg').textContent = 'Saving...';
+    const error = await label(pid, { nickname: $('nick').value.trim() || null, is_me: $('isme').checked }); if (!live()) return; if (!error) v.querySelector('h2').textContent = name(pid); $('pmsg').textContent = error ? 'Could not save: ' + error.message : 'Saved.'; };
   v.querySelectorAll('[data-g]').forEach(b => b.onclick = () => page((v, live) => game(v, live, pid, b.dataset.g)));
 }
 const RESULT = { td: 'touchdown', turnover: 'interception', incomplete: 'incomplete', sack: 'sack' };

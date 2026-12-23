@@ -54,12 +54,18 @@ async function main() {
   assert.match(t, /2 people played 3 games in the last 7 days, up from 1 game in the 7 days before/);
   assert.match(t, /67%\s+of games finished/); assert.match(t, /Hard\s+won 1 of 2 \(50%\)/); assert.match(t, /Left before the first play\s+1 \(25%\)/);
   await page.click('summary'); t = await text(); assert.match(t, /42 plays\./); assert.match(t, /Trips/); assert.doesNotMatch(t, /Wall/);      // the computer's formation
-  await page.click('#mine'); await page.waitForFunction(() => /played 4 games/.test(document.querySelector('#view').innerText)); await page.click('#mine');
+  assert.equal(await page.isChecked('#notest'), true); await page.click('#notest'); await page.waitForFunction(() => /3 people played 4 games/.test(document.querySelector('#view').innerText));
+  await page.reload(); await page.waitForSelector('#notest'); assert.equal(await page.isChecked('#notest'), false, 'the choice is remembered'); await page.click('#notest'); await page.waitForFunction(() => /2 people played 3 games/.test(document.querySelector('#view').innerText));
   await page.click('[data-v="0"]'); await page.waitForFunction(() => /played 5 games since/.test(document.querySelector('#view').innerText));
 
   // players: only those who played, then a name saved
   await page.click('[data-t="players"]'); await page.waitForSelector('#lform'); t = await text(); await shot('players');
   assert.match(t, /2 devices/); assert.match(t, /1-1 vs computer/); assert.doesNotMatch(t, /\(ed03\)/);
+  // the Tester box: mark one, unmark another, and the name survives
+  const tick = async (id, word) => { await page.evaluate(i => document.querySelector(`[data-t="${i}"]`).click(), id); await page.waitForFunction(w => document.querySelector('#tmsg').textContent.includes(w), word); };
+  assert.match(t, /Opened it but never played \(1\)/); assert.match(t, /Testers \(1\)/);
+  await tick('tester00', 'no longer'); await tick('annie001', 'is now'); await tick('annie001', 'no longer');
+  assert.deepEqual(await page.evaluate(() => WRITES.filter(w => w[0] === 'player_labels').map(w => [w[1].player_id, w[1].is_me])), [['tester00', false], ['annie001', true], ['annie001', false]]);
   await page.click('[data-p="annie001"]'); await page.fill('#nick', 'Annie'); await page.click('#pf button'); await page.waitForFunction(() => document.querySelector('#view h2').textContent === 'Annie'); await shot('player');
   await page.click('[data-g="g1"]'); await page.waitForFunction(() => /On offense: quick pass/.test(document.querySelector('#view').innerText)); await shot('game');
 
