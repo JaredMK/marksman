@@ -69,7 +69,7 @@ async function turns() {
   const say = (re, body) => page.context().route(re, r => { if (/game_plays/.test(r.request().url())) asked = r.request().url(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); });
   try {
     await say(/rest\/v1\/profiles/, [{ id: 'u1', username: 'Me', colors: 0, rating: 1000, wins: 0, games: 0 }]); await say(/rpc\/my_games/, { games: [g] }); await say(/functions\/v1\/online/, { game: g, me: 0, sent: false, last: plays[8] }); await say(/rest\/v1\/game_plays/, plays);
-    await page.evaluate(a => localStorage.setItem('turkeybowl.acct', a), JSON.stringify(s)); await page.goto(L.ORIGIN + '/marksman/play/?games'); await page.waitForSelector('[data-a="gDo"]'); await act(page, 'gDo', 'open:0'); await page.waitForFunction(() => BB.ui.phase !== 'on');
+    await page.evaluate(a => localStorage.setItem('turkeybowl.acct', a), JSON.stringify(s)); await page.goto(L.ORIGIN + '/marksman/play/?games'); await page.waitForSelector('[data-a="gDo"]'); await act(page, 'gDo', 'open:g1'); await page.waitForFunction(() => BB.ui.phase !== 'on');
     await L.autoPlay(page, () => BB.ui.phase === 'over'); await page.waitForSelector('.bscore'); assert.match(asked, /game_id=eq\.g1/);
     assert.deepEqual(await page.evaluate(() => [0, 1].map(i => BB.game.box.t[i].plays)), [0, 1].map(i => ran.filter(p => p.play.offense === i).length));
     const got = await page.evaluate(() => { const ids = BB.game.teams.map(id => BB.teamPlayers(id).map(p => p.id)); return [0, 1].map(i => BB.boxTeam(BB.game.box, i, ids).yards); }); assert.deepEqual(got, yards);
