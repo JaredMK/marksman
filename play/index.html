@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="tb-shell" content="1">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Turkey Bowl</title>
 <style>
@@ -2662,6 +2663,7 @@ const RULES = (() => {
     // the Turkey Bowl: read once when a tournament starts and kept for all its games (tourWin is checked with the win conditions below)
     devTools: [0, 1, 0, () => {}],
     liveThrow: [0, 1, 0, () => {}], liveThrowPct: [50, 100, 75, () => {}],      // experimental live throw (vs the computer and on one phone; online ignores it), and how fast those pass plays run, in %      // the hidden dev panel can be opened in the app (7 taps on the title's SP corner)
+    appLive: [0, 1, 1, () => {}],      // the iOS app only: 1 = it may run a newer copy of this page downloaded from the website, 0 = only the copy it was built with (app/src/app.js reads this from the saved config)
     refreshPerDrive: [0, 5, 1, () => {}], audiblePerDrive: [0, 5, 1, () => {}],      // per side and drive: new lineups to pick from, and a change of lineup after the reveal. 0 = off
     tourLegs: [0, 5, 3, () => {}], tourShutout: [0, 3, 1, () => {}],
   }, WINS = ['score', 'timer', 'either'], WIN = { score: 'tds', timer: 'clock', either: 'either' };
@@ -3866,7 +3868,7 @@ const actions = {
   onOut() { onRun(async () => { await ON.out(true); ui.onNote = 0; ui.on.view = 'signin'; }); },
   onDel() { if (!onArm('onDel|undefined')) return; onRun(async () => { await ON.rpc('delete_account'); await ON.out(); ui.onNote = 0; ui.on.view = 'signin'; ui.on.msg = 'Your account and everything in it has been deleted.'; }, 'Deleting...'); },
   onAdd() { const n = ($('ofriend').value || '').trim(); if (!n) return; onRun(async () => { const r = await ON.rpc('friend_request', { p_username: n }); $('ofriend').value = ''; ui.on.msg = r === 'accepted' ? `You and ${n} are friends.` : r === 'already' ? `${n} is already on your list.` : `Asked ${n}.`; await onFriends(); }); },
-  onInvite() { const u = `${location.origin}${location.pathname}?friend=${ON.me.username}`; try { navigator.clipboard.writeText(u).catch(() => fallbackCopy(u)); } catch (e) { fallbackCopy(u); } ui.on.msg = 'Invite link copied. Send it to a friend.'; },
+  onInvite() { const u = `${window.TB_INVITE_BASE || location.origin + location.pathname}?friend=${ON.me.username}`; try { navigator.clipboard.writeText(u).catch(() => fallbackCopy(u)); } catch (e) { fallbackCopy(u); } ui.on.msg = 'Invite link copied. Send it to a friend.'; },
   fDo(v) {                           // a friend's row: play, accept, decline, remove, block, unblock
     const [k, i] = String(v).split(':'), F = ui.on.fr, f = F && (k === 'unblock' ? F.blocked : F.friends)[+i]; if (!f || ((k === 'block' || k === 'remove') && !onArm('fDo|' + v))) return;
     onRun(async () => {

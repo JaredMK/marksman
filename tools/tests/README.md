@@ -14,6 +14,7 @@ Headless Chromium through Playwright (`require('playwright')`; elsewhere `npm i 
 | `node tools/tests/result-hold.js` | The result waits for the first Next of a game; "Last play" on the board; the Live throw hint | ~60 s |
 | `node tools/tests/refresh-audible.js` | Refresh and Audible: three entirely different lineups, once per side and drive; vs the computer, Pass & play, live (two pages), saved games and the admin limits. `SHOTS=dir` also writes screenshots | ~20 s |
 | `node tools/tests/admin.js` | The admin page over a made-up database: its numbers, naming a player, what Settings saves, and that its settings match the game's `RULES.SPEC`. `SHOTS=dir` also writes screenshots | ~5 s |
+| `node tools/tests/app-live.js` | The iPhone app's shell (`app/src/app.js`) in a browser: starts offline on its built-in game, picks up a newer page from the website on the next start, and falls back when that page is broken, not the game, needs a newer app, or the admin switch is off | ~60 s |
 | `node tools/tests/monkey.js [seed=7] [taps=600]` | Seeded random taps and drags across every screen except live online; no page errors | ~75 s |
 
 Each prints `PASS` or `FAIL` and exits 0 or 1. Run both after any change to `play/index.html`, together with the sim fingerprint.
