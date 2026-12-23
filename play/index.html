@@ -500,6 +500,7 @@ const CONFIG = {
     hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2, film: 0.75, learn: 1, scout: 12 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search, film: how far it trusts your actual drawings run again (0 = never), learn: how hard its own results this game move its calls, scout: snaps of yours it takes into the next game on this device (0 = every game starts cold)
     medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 2 },
     easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0,   counters: 0 },
+    refreshGain: 1, audibleGain: 3, easyCall: 0.15,      // Refresh and Audible: what a new lineup must promise (points of scoring chance in the trained table) before the computer spends one; Easy just does it on this share of downs
   },
 };
 
@@ -1876,6 +1877,19 @@ const AI = (() => {
     const sit = sitKey(los, down), q = offered.map(f => qForm(side, sit, f.name) / 100);
     return L.temp ? draw(softmax(q, L.temp, side === 'off' ? 1 : -1), rng) : argmax(q.map(v => side === 'off' ? v : -v));
   }
+  // Refresh: is the best lineup on offer clearly worse than the best of three new ones would be on average? pool: what a refresh could deal
+  function wantsRefresh(side, level, los, down, offered, pool, rng = Math.random) {
+    const L = CONFIG.ai[level]; if (!L || L.noise >= 1) return rng() < CONFIG.ai.easyCall; if (rng() < L.noise) return false;
+    const sit = sitKey(los, down), v = f => (side === 'off' ? 1 : -1) * qForm(side, sit, f.name), q = pool.map(v); let sum = 0, n = 0;
+    for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) for (let c = b + 1; c < q.length; c++) { sum += Math.max(q[a], q[b], q[c]); n++; }
+    return n > 0 && sum / n - Math.max(...offered.map(v)) >= CONFIG.ai.refreshGain;
+  }
+  // Audible: with both lineups known, which of its other offered ones suits the matchup clearly better (its three best calls)? -1 = stay
+  function pickAudible(side, level, los, down, offered, cur, other, rng = Math.random) {
+    const L = CONFIG.ai[level]; if (!L || L.noise >= 1) return rng() < CONFIG.ai.easyCall ? (cur + 1 + Math.floor(rng() * (offered.length - 1))) % offered.length : -1; if (rng() < L.noise) return -1;
+    const sit = sitKey(los, down), q = offered.map(f => (side === 'off' ? qOff(sit, f.name, other) : qDef(sit, other, f.name).map(v => -v)).slice().sort((a, b) => b - a).slice(0, 3).reduce((s, v) => s + v, 0) / 3), i = argmax(q);
+    return i !== cur && q[i] - q[cur] >= CONFIG.ai.audibleGain ? i : -1;
+  }
   const sim = (op, dp, c, rng) => valueOf(c.los, c.down, runPlay(op, dp, c.los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: c.offTeam, defTeam: c.defTeam }).result);
   // with drafted players on the field the trained table is only a starting point (it learned on the Quick Play teams), so more ideas get tried out in the sim, which does know the stats
   const statWide = c => (c.offTeam || []).concat(c.defTeam || []).some(p => p && p.s) ? CONFIG.ai.statCands : 0;
@@ -1931,7 +1945,7 @@ const AI = (() => {
     return plans[cands[L.temp ? draw(softmax(s, L.temp * sure, -1), rng) : argmax(s.map(v => -v))]];
   }
   return { OFF_PLAYS, DEF_PLAYS, TIMING, offPlan, defPlan, randomOffense, randomDefense, sitKey, vKey, qOff, qDef, qForm, qTime, V, valueOf, pressLook,
-           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, learn, carry, replayOff, replayDef, lean, offSig, defSig, pickFormation, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
+           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, learn, carry, replayOff, replayDef, lean, offSig, defSig, pickFormation, wantsRefresh, pickAudible, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
 })();
 
 const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, newBox, tally, boxTeam, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
@@ -3462,11 +3476,13 @@ function startDown() {
 const hasLeft = (k, side) => ui.tut || isTurns() || !game.used ? 0 : Math.max(0, liveRule(k + 'PerDrive') - game.used[k][side]);
 const sideIs = sd => sd === 'off' ? game.offense : 1 - game.offense;      // 'off' or 'def' -> which team
 function downBegins() { ui.aud = null; ui.audN = 0; ui.seen = {}; ui.used0 = JSON.stringify(game.used); }
-function redeal(sd) {                  // three new lineups for this side, none of them already shown this down (while enough are left)
+function unseen(sd) {                  // what a refresh can deal: nothing already shown this down, while enough are left
   const list = sd === 'off' ? OFF_FORMS : DEF_FORMS, now = (sd === 'off' ? ui.offForms : ui.defForms).map(f => f.name), fresh = names => list.filter(f => !names.includes(f.name));
-  let seen = (ui.seen[sd] || []).concat(now); if (fresh(seen).length < 3) seen = now;
-  ui.seen[sd] = seen; game.used.refresh[sideIs(sd)]++;
-  const forms = genForms(fresh(seen), ui.los, ui.redeal[sd]);
+  let seen = (ui.seen[sd] || []).concat(now); if (fresh(seen).length < 3) seen = now; return { seen, pool: fresh(seen) };
+}
+function redeal(sd) {                  // three new lineups for this side
+  const { seen, pool } = unseen(sd); ui.seen[sd] = seen; game.used.refresh[sideIs(sd)]++;
+  const forms = genForms(pool, ui.los, ui.redeal[sd]);
   if (sd === 'off') { ui.offForms = forms; ui.offPick = 0; } else { ui.defForms = forms; ui.defPick = 0; }
   return forms;
 }
@@ -3475,11 +3491,23 @@ function newLineup(sd, form) {         // an audible: this side starts a new pla
   if (sd === 'off') { ui.offPlan = makeOffPlan(form, teamNames(offId(), 'off')); if (i >= 0) ui.offPick = i; } else { ui.defPlan = makeDefPlan(form, teamNames(defId(), 'def')); if (i >= 0) ui.defPick = i; }
 }
 const cpuDefense = () => { ui.defPlan = AI.planDefense(aiCtx({ form: ui.defForms[ui.defPick], offForm: ui.offForms[ui.offPick], names: teamNames(defId(), 'def'), offNames: teamNames(offId(), 'off') })); };
+// the computer plays by the same limits. It picks its lineup, refreshing first if what it was dealt is poor...
+function cpuLineup(sd) {
+  const lv = game.cpu.level, forms = () => sd === 'off' ? ui.offForms : ui.defForms;
+  while (hasLeft('refresh', game.cpu.side) && AI.wantsRefresh(sd, lv, ui.los, game.down, forms(), unseen(sd).pool)) { redeal(sd); if (!ui.say) announce(`${tn(game.cpu.side)} used a refresh.`, 'Refresh!'); }
+  const i = AI.pickFormation(sd, lv, ui.los, game.down, forms()); if (sd === 'off') ui.offPick = i; else ui.defPick = i;
+}
+// ...and once both lineups are up (or you have changed yours) it may call an audible, before you draw, so you always plan against its final lineup
+function cpuAudible() {
+  if (game.mode !== 'cpu' || !hasLeft('audible', game.cpu.side)) return;
+  const sd = isCpu(game.offense) ? 'off' : 'def', off = sd === 'off', forms = off ? ui.offForms : ui.defForms, cur = off ? ui.offPick : ui.defPick, i = AI.pickAudible(sd, game.cpu.level, ui.los, game.down, forms, cur, (off ? ui.defPlan : ui.offPlan).form); if (i < 0) return;
+  game.used.audible[game.cpu.side]++; newLineup(sd, forms[i]); announce(`${tn(game.cpu.side)} switched from ${forms[cur].name} to ${forms[i].name}.`, 'Audible!');
+}
 function callAudible() {               // the lineup picked on the audible screen goes in
   const sd = sideOf(ui.phase), i = sd === 'off' ? ui.offPick : ui.defPick, form = (sd === 'off' ? ui.offForms : ui.defForms)[i];
   if (i === ui.aud.from) return audBack();
   if (isNet()) { waitFor('audible'); if (isHost()) netAudible(sd, i); else NET.send({ t: 'audible', side: sd, i }); return; }
-  ui.aud = null; game.used.audible[sideIs(sd)]++; newLineup(sd, form);
+  ui.aud = null; game.used.audible[sideIs(sd)]++; newLineup(sd, form); cpuAudible();
   if (sd === 'def') return setPhase('planDef');
   if (isCpu(1 - game.offense)) { cpuDefense(); return setPhase('planOff'); }
   const d = tn(1 - game.offense);      // on one phone the defense has already drawn: it gets the phone back to adjust
@@ -3489,13 +3517,14 @@ function audBack() { const A = ui.aud, sd = sideOf(curPh()); if (!A) return; ui.
 function nextDown() {
   const los = ui.los, o = game.offense;
   if (isNet()) return netDown();
-  if (isCpu(o)) { ui.offPick = AI.pickFormation('off', game.cpu.level, los, game.down, ui.offForms); setPhase('formDef'); }
+  if (isCpu(o)) { cpuLineup('off'); setPhase('formDef'); }
   else if (game.mode === 'cpu') setPhase('formOff');
   else cover(`${tn(o)}: offense`, 'Pick your formation in secret. Both lineups are revealed before anyone draws.', 'Ready', () => setPhase('formOff'));
 }
 function reveal() {                    // both formations are locked: show them, then the defense draws first
   const o = game.offense, of = ui.offForms[ui.offPick], df = ui.defForms[ui.defPick];
   ui.offPlan = makeOffPlan(of, teamNames(offId(), 'off')); ui.defPlan = makeDefPlan(df, teamNames(defId(), 'def'));
+  cpuAudible();
   if (isCpu(1 - o)) { cpuDefense(); setPhase('planOff'); }
   else setPhase('planDef');
 }
@@ -3923,7 +3952,7 @@ const actions = {
       return;
     }
     if (ui.phase === 'formDef') return reveal();
-    if (isCpu(1 - game.offense)) { ui.defPick = AI.pickFormation('def', game.cpu.level, ui.los, game.down, ui.defForms); return reveal(); }
+    if (isCpu(1 - game.offense)) { cpuLineup('def'); return reveal(); }
     cover(`Pass to ${tn(1 - game.offense)}`, 'DEFENSE: pick your formation in secret.', 'Ready', () => setPhase('formDef'));
   },
   // planning: steps, then offense

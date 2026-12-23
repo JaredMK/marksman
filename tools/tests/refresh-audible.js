@@ -1,5 +1,5 @@
 // Refresh and Audible: three entirely different lineups, once per side and drive, and a change of lineup after the reveal.
-// Vs the computer (offense and defense), Pass & play, live online (two pages), and the admin limits. SHOTS=dir also writes screenshots.
+// Vs the computer (offense and defense, and the computer's own), Pass & play, live online (two pages), and the admin limits. SHOTS=dir also writes screenshots.
 const assert = require('node:assert/strict');
 const { open, act, autoPlay, sleep, ORIGIN } = require('./lib');
 const shot = async (page, n) => { if (process.env.SHOTS) { await sleep(700); await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); } };
@@ -9,7 +9,8 @@ const cpu = (offense, extra) => save('cpu', { teams: ['pie', 'gravy'], cpu: { si
 const names = (page, k) => page.evaluate(k => BB.ui[k].map(f => f.name), k), st = page => page.evaluate(() => ({ ph: BB.ui.phase, used: BB.game.used, off: BB.ui.offPlan && BB.ui.offPlan.form, def: BB.ui.defPlan && BB.ui.defPlan.form }));
 const has = (page, a) => page.evaluate(a => [...document.querySelectorAll(`[data-a="${a}"]`)].some(b => b.offsetParent && !b.disabled), a);
 const ph = (page, p) => page.waitForFunction(p => BB.ui.phase === p, p, { timeout: 15000 });
-async function game(seedStorage, steps) { const t = await open({ seedStorage }); try { await act(t.page, 'saveGo'); await steps(t.page); assert.deepEqual(t.errors, []); } finally { await t.browser.close(); } }
+async function game(seedStorage, steps, cpuDoes = [false, false]) {      // cpuDoes: make the computer always (or never) refresh and call audibles; null = its own judgment
+  const t = await open({ seedStorage }); try { await t.page.evaluate(([r, a]) => { if (r != null) BB.AI.wantsRefresh = () => r; if (a != null) BB.AI.pickAudible = (s, l, los, d, forms, cur) => a ? (cur + 1) % 3 : -1; }, cpuDoes); await act(t.page, 'saveGo'); await steps(t.page); assert.deepEqual(t.errors, []); } finally { await t.browser.close(); } }
 async function refresh(page, k) { const a = await names(page, k); await act(page, 'refresh'); await page.waitForFunction(() => BB.ui.phase !== 'wait'); const b = await names(page, k); assert.equal(new Set(a.concat(b)).size, a.length + 3, 'three entirely different lineups'); return b; }
 async function offense() {
   await game(cpu(0), async page => {
@@ -34,6 +35,18 @@ async function defense() {
     const b = await st(page); assert.equal(b.ph, 'planDef'); assert.notEqual(b.def, a.def); assert.equal(b.off, a.off); assert.deepEqual(b.used, { refresh: [1, 0], audible: [1, 0] });
     await autoPlay(page, () => BB.ui.phase === 'result');
   });
+}
+async function computer() {
+  for (const offense of [0, 1]) await game(cpu(offense), async page => {      // it wants to every time, and still gets one of each per drive
+    const [mineForm, plan, k] = offense ? ['formDef', 'planDef', 'offForms'] : ['formOff', 'planOff', 'defForms']; await ph(page, mineForm); const dealt = offense ? null : await names(page, k);
+    if (offense) await shot(page, 'cpu-refresh'); await act(page, 'lockForm'); await ph(page, plan); await shot(page, offense ? 'cpu-audible-offense' : 'cpu-audible-defense');
+    const now = await names(page, k); if (dealt) assert.equal(new Set(dealt.concat(now)).size, 6); assert.deepEqual((await st(page)).used, { refresh: [0, 1], audible: [0, 1] });
+    assert.equal(await page.evaluate(o => { const u = BB.ui; return o ? u.offPlan.form === u.offForms[u.offPick].name : u.defPlan.form === u.defForms[u.defPick].name && u.defPlan.players.every(p => p.assign); }, offense), true);
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-a="audible"]')].some(b => b.offsetParent), null, { timeout: 8000 });
+    await act(page, 'audible'); const i = await page.evaluate(() => (BB.ui.aud.from + 1) % 3); await act(page, 'form', i); await act(page, 'lockForm'); assert.deepEqual((await st(page)).used, { refresh: [0, 1], audible: [1, 1] });
+    await autoPlay(page, () => BB.ui.phase === 'result');
+  }, [true, true]);
+  await game(cpu(1, { cfg: { settings: { refreshPerDrive: 0, audiblePerDrive: 0 } } }), async page => { await ph(page, 'formDef'); await act(page, 'lockForm'); await ph(page, 'planDef'); assert.deepEqual((await st(page)).used, { refresh: [0, 0], audible: [0, 0] }); }, [true, true]);
 }
 async function limits() {
   await game(cpu(0, { cfg: { settings: { refreshPerDrive: 0, audiblePerDrive: 0 } } }), async page => { await ph(page, 'formOff'); assert.equal(await page.locator('[data-a="refresh"]').count(), 0); await act(page, 'lockForm'); await ph(page, 'planOff'); assert.equal(await has(page, 'audible'), false); });
@@ -74,4 +87,4 @@ async function live() {
     assert.deepEqual(t.errors.concat(errs), []);
   } finally { await t.browser.close(); }
 }
-(async () => { await Promise.all([offense, defense, limits, passPlay, live].map(f => f().then(() => console.log('  ok ' + f.name)))); console.log('PASS refresh and audible: vs computer, Pass & play, live, admin limits'); })().catch(e => { console.error(e); process.exit(1); });
+(async () => { await Promise.all([offense, defense, computer, limits, passPlay, live].map(f => f().then(() => console.log('  ok ' + f.name)))); console.log('PASS refresh and audible: vs computer, its own calls, Pass & play, live, admin limits'); })().catch(e => { console.error(e); process.exit(1); });
