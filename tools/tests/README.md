@@ -9,6 +9,7 @@ Headless Chromium through Playwright (`require('playwright')`; elsewhere `npm i 
 | `node tools/tests/routes-log.js` | The play log names each receiver's route: a preset, a flipped preset, a drawn route on a Live throw, and the computer's | ~30 s |
 | `node tools/tests/box-score.js` | The final stats: 3,840 plays add up, then the end screen after Quick Play, Pass & play, Turkey Bowl, live (two pages) and by turns (a stubbed server); a saved game keeps its stats. `SHOTS=dir` also writes screenshots | ~85 s |
 | `node tools/tests/refresh-audible.js` | Refresh and Audible: three entirely different lineups, once per side and drive; vs the computer, Pass & play, live (two pages), saved games and the admin limits. `SHOTS=dir` also writes screenshots | ~20 s |
+| `node tools/tests/admin.js` | The admin page over a made-up database: its numbers, naming a player, what Settings saves, and that its settings match the game's `RULES.SPEC`. `SHOTS=dir` also writes screenshots | ~5 s |
 | `node tools/tests/monkey.js [seed=7] [taps=600]` | Seeded random taps and drags across every screen except live online; no page errors | ~75 s |
 
 Each prints `PASS` or `FAIL` and exits 0 or 1. Run both after any change to `play/index.html`, together with the sim fingerprint.
