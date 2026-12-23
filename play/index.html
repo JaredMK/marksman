@@ -42,6 +42,8 @@ canvas{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:
 .st.cur{background:var(--w);border-color:var(--w)}
 .st.done{border-color:#4f8a62}
 .st.fut{opacity:.5}
+#cap.steps .st.aud{border-color:var(--glow);background:#3a2a10}
+@media (max-width:370px){.st.aud .n{display:none}}
 .chev{flex:none;display:flex;align-items:center}
 .chev img.px{margin:0 1px}
 @media (max-width:370px){.st.done .lbl{display:none}}
@@ -499,6 +501,7 @@ const CONFIG = {
     hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2, film: 0.75, learn: 1, scout: 12 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search, film: how far it trusts your actual drawings run again (0 = never), learn: how hard its own results this game move its calls, scout: snaps of yours it takes into the next game on this device (0 = every game starts cold)
     medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 2 },
     easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0,   counters: 0 },
+    refreshGain: 1, audibleGain: 3, easyCall: 0.15,      // Refresh and Audible: what a new lineup must promise (points of scoring chance in the trained table) before the computer spends one; Easy just does it on this share of downs
   },
 };
 
@@ -658,9 +661,10 @@ function routeLen(p) { return p.assign && p.assign.type === 'route' ? buildPath(
    ===================================================================== */
 const game = {};
 const lineToGain = los => { const fd = CONFIG.rules.firstDownAt; return fd && los < fd ? fd : CONFIG.field.length; };
+const newUsed = () => ({ refresh: [0, 0], audible: [0, 0] });      // what each side has used on this drive
 function newGame(setup) {           // setup: { teams:[idA,idB], mode:'pvp'|'cpu', cpu:{ side, level }, win: 'tds'|'clock'|'either'|'one' }
   Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null, teams: ['pie', 'gravy'], mode: 'pvp', cpu: null,
-    win: 'tds', onePhase: 'opening', clock: CONFIG.clock.length, pend: false, sudden: false, warn2: false, warn1: false, dinner: false, say: [], squads: null, tour: null, tround: null, final: false, order: null, dev: false, box: newBox() }, setup);
+    win: 'tds', onePhase: 'opening', clock: CONFIG.clock.length, pend: false, sudden: false, warn2: false, warn1: false, dinner: false, say: [], squads: null, tour: null, tround: null, final: false, order: null, dev: false, box: newBox(), used: newUsed() }, setup);
   if (timed()) game.say = ['kick'];
 }
 // the clock: 'tds' = first to tdsToWin, 'clock' = most touchdowns at 4:00 (dinner), 'either' = whichever comes first. A tie at 4:00 goes to sudden death
@@ -715,7 +719,7 @@ function applyResult(r) {            // mutates game, returns banner text
     if (game.score[0] !== game.score[1]) game.winner = game.score[0] > game.score[1] ? 0 : 1;
     else if (!game.sudden) { game.sudden = true; game.say.push('sudden'); }
   }
-  if (a.over) { game.offense = 1 - off; game.down = 1; game.los = CONFIG.field.startYard; } else { game.los = a.los; game.down = a.down; }
+  if (a.over) { game.offense = 1 - off; game.down = 1; game.los = CONFIG.field.startYard; game.used = newUsed(); } else { game.los = a.los; game.down = a.down; }
   return { head, sub };
 }
 // The opening score triggers a reply. Once both teams have had a drive, a tied game is sudden death.
@@ -1875,6 +1879,19 @@ const AI = (() => {
     const sit = sitKey(los, down), q = offered.map(f => qForm(side, sit, f.name) / 100);
     return L.temp ? draw(softmax(q, L.temp, side === 'off' ? 1 : -1), rng) : argmax(q.map(v => side === 'off' ? v : -v));
   }
+  // Refresh: is the best lineup on offer clearly worse than the best of three new ones would be on average? pool: what a refresh could deal
+  function wantsRefresh(side, level, los, down, offered, pool, rng = Math.random) {
+    const L = CONFIG.ai[level]; if (!L || L.noise >= 1) return rng() < CONFIG.ai.easyCall; if (rng() < L.noise) return false;
+    const sit = sitKey(los, down), v = f => (side === 'off' ? 1 : -1) * qForm(side, sit, f.name), q = pool.map(v); let sum = 0, n = 0;
+    for (let a = 0; a < q.length; a++) for (let b = a + 1; b < q.length; b++) for (let c = b + 1; c < q.length; c++) { sum += Math.max(q[a], q[b], q[c]); n++; }
+    return n > 0 && sum / n - Math.max(...offered.map(v)) >= CONFIG.ai.refreshGain;
+  }
+  // Audible: with both lineups known, which of its other offered ones suits the matchup clearly better (its three best calls)? -1 = stay
+  function pickAudible(side, level, los, down, offered, cur, other, rng = Math.random) {
+    const L = CONFIG.ai[level]; if (!L || L.noise >= 1) return rng() < CONFIG.ai.easyCall ? (cur + 1 + Math.floor(rng() * (offered.length - 1))) % offered.length : -1; if (rng() < L.noise) return -1;
+    const sit = sitKey(los, down), q = offered.map(f => (side === 'off' ? qOff(sit, f.name, other) : qDef(sit, other, f.name).map(v => -v)).slice().sort((a, b) => b - a).slice(0, 3).reduce((s, v) => s + v, 0) / 3), i = argmax(q);
+    return i !== cur && q[i] - q[cur] >= CONFIG.ai.audibleGain ? i : -1;
+  }
   const sim = (op, dp, c, rng) => valueOf(c.los, c.down, runPlay(op, dp, c.los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: c.offTeam, defTeam: c.defTeam }).result);
   // with drafted players on the field the trained table is only a starting point (it learned on the Quick Play teams), so more ideas get tried out in the sim, which does know the stats
   const statWide = c => (c.offTeam || []).concat(c.defTeam || []).some(p => p && p.s) ? CONFIG.ai.statCands : 0;
@@ -1930,7 +1947,7 @@ const AI = (() => {
     return plans[cands[L.temp ? draw(softmax(s, L.temp * sure, -1), rng) : argmax(s.map(v => -v))]];
   }
   return { OFF_PLAYS, DEF_PLAYS, TIMING, offPlan, defPlan, randomOffense, randomDefense, sitKey, vKey, qOff, qDef, qForm, qTime, V, valueOf, pressLook,
-           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, learn, carry, replayOff, replayDef, lean, offSig, defSig, pickFormation, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
+           softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, learn, carry, replayOff, replayDef, lean, offSig, defSig, pickFormation, wantsRefresh, pickAudible, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
 })();
 
 const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, newBox, tally, boxTeam, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
@@ -2645,6 +2662,7 @@ const RULES = (() => {
     // the Turkey Bowl: read once when a tournament starts and kept for all its games (tourWin is checked with the win conditions below)
     devTools: [0, 1, 0, () => {}],
     liveThrow: [0, 1, 0, () => {}], liveThrowPct: [50, 100, 75, () => {}],      // experimental live throw (vs the computer and on one phone; online ignores it), and how fast those pass plays run, in %      // the hidden dev panel can be opened in the app (7 taps on the title's SP corner)
+    refreshPerDrive: [0, 5, 1, () => {}], audiblePerDrive: [0, 5, 1, () => {}],      // per side and drive: new lineups to pick from, and a change of lineup after the reveal. 0 = off
     tourLegs: [0, 5, 3, () => {}], tourShutout: [0, 3, 1, () => {}],
   }, WINS = ['score', 'timer', 'either'], WIN = { score: 'tds', timer: 'clock', either: 'either' };
   const clean = o => {        // whitelisted keys only, in range; the rest of the row is dropped
@@ -2675,7 +2693,7 @@ const RULES = (() => {
   if (typeof document !== 'undefined') setTimeout(fetchCfg, 0);
   return api;
 })();
-const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg', 'box'], clockState = () => Object.assign({}, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
+const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg', 'box', 'used'], clockState = () => Object.assign({}, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
 const netGame = () => Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() }, clockState());
 /* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
 /* ---------- accounts, friends, play by turns: this phone's line to the server (design: analysis/ONLINE.md). Nothing here runs until someone signs in ---------- */
@@ -3470,23 +3488,68 @@ function startDown() {
   if (two && game.tour && !scene) { SFX.play('whistle'); announce('Two-minute warning.', 'Ref:'); }
   if (ui.qbPend && game.tour && ui.tour && game.offense !== 0) { const t = ui.tour, me = TOUR.human(t), id = TOUR.tid(me); game.squads[id] = TOUR.squadOf(t.teams[me]); game.order[id] = { off: [0, 1, 2, 3], def: [0, 1, 2, 3] }; ui.qbPend = false; }      // a new QB: between possessions
   const los = ui.los = game.los, o = game.offense;
-  { const rd = game.deal != null && !isNet() ? rngOf(game.deal) : Math.random; game.deal = null; ui.offForms = genForms(OFF_FORMS, los, rd); ui.defForms = genForms(DEF_FORMS, los, rd); }
+  { const rd = game.deal != null && !isNet() ? rngOf(game.deal) : Math.random; game.deal = null; ui.offForms = genForms(OFF_FORMS, los, rd); ui.defForms = genForms(DEF_FORMS, los, rd);
+    const seed = (rd() * 2 ** 31) | 0; ui.redeal = { off: rngOf(seed), def: rngOf(seed + 1) }; downBegins(); }      // a refresh is dealt from the same seed, so a reload can't fish for better ones
   ui.offPick = 0; ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++;
   const go = scene ? () => g2Then(nextDown) : nextDown;
   if (ui.walkPend && !isNet()) return walkThen(go);      // online, the host sends the next down first and walks while the guest does
   go();
 }
+// Refresh and Audible: each side gets so many per drive (admin rules refreshPerDrive and audiblePerDrive).
+// Refresh: three lineups you haven't been shown this down. Audible: once both lineups are revealed, change yours to another of the three you were offered; the other side sees it and may adjust.
+const hasLeft = (k, side) => ui.tut || isTurns() || !game.used ? 0 : Math.max(0, liveRule(k + 'PerDrive') - game.used[k][side]);
+const sideIs = sd => sd === 'off' ? game.offense : 1 - game.offense;      // 'off' or 'def' -> which team
+function downBegins() { ui.aud = null; ui.audN = 0; ui.seen = {}; ui.used0 = JSON.stringify(game.used); }
+function unseen(sd) {                  // what a refresh can deal: nothing already shown this down, while enough are left
+  const list = sd === 'off' ? OFF_FORMS : DEF_FORMS, now = (sd === 'off' ? ui.offForms : ui.defForms).map(f => f.name), fresh = names => list.filter(f => !names.includes(f.name));
+  let seen = (ui.seen[sd] || []).concat(now); if (fresh(seen).length < 3) seen = now; return { seen, pool: fresh(seen) };
+}
+function redeal(sd) {                  // three new lineups for this side
+  const { seen, pool } = unseen(sd); ui.seen[sd] = seen; game.used.refresh[sideIs(sd)]++;
+  const forms = genForms(pool, ui.los, ui.redeal[sd]);
+  if (sd === 'off') { ui.offForms = forms; ui.offPick = 0; } else { ui.defForms = forms; ui.defPick = 0; }
+  return forms;
+}
+function newLineup(sd, form) {         // an audible: this side starts a new plan from its new lineup; the other side's plan stands until it changes it
+  const forms = sd === 'off' ? ui.offForms : ui.defForms, i = forms ? forms.findIndex(f => f.name === form.name) : -1;
+  if (sd === 'off') { ui.offPlan = makeOffPlan(form, teamNames(offId(), 'off')); if (i >= 0) ui.offPick = i; } else { ui.defPlan = makeDefPlan(form, teamNames(defId(), 'def')); if (i >= 0) ui.defPick = i; }
+}
+const cpuDefense = () => { ui.defPlan = AI.planDefense(aiCtx({ form: ui.defForms[ui.defPick], offForm: ui.offForms[ui.offPick], names: teamNames(defId(), 'def'), offNames: teamNames(offId(), 'off') })); };
+// the computer plays by the same limits. It picks its lineup, refreshing first if what it was dealt is poor...
+function cpuLineup(sd) {
+  const lv = game.cpu.level, forms = () => sd === 'off' ? ui.offForms : ui.defForms;
+  while (hasLeft('refresh', game.cpu.side) && AI.wantsRefresh(sd, lv, ui.los, game.down, forms(), unseen(sd).pool)) { redeal(sd); if (!ui.say) announce(`${tn(game.cpu.side)} used a refresh.`, 'Refresh!'); }
+  const i = AI.pickFormation(sd, lv, ui.los, game.down, forms()); if (sd === 'off') ui.offPick = i; else ui.defPick = i;
+}
+// ...and once both lineups are up (or you have changed yours) it may call an audible, before you draw, so you always plan against its final lineup
+function cpuAudible() {
+  if (game.mode !== 'cpu' || !hasLeft('audible', game.cpu.side)) return;
+  const sd = isCpu(game.offense) ? 'off' : 'def', off = sd === 'off', forms = off ? ui.offForms : ui.defForms, cur = off ? ui.offPick : ui.defPick, i = AI.pickAudible(sd, game.cpu.level, ui.los, game.down, forms, cur, (off ? ui.defPlan : ui.offPlan).form); if (i < 0) return;
+  game.used.audible[game.cpu.side]++; newLineup(sd, forms[i]); announce(`${tn(game.cpu.side)} switched from ${forms[cur].name} to ${forms[i].name}.`, 'Audible!');
+}
+function callAudible() {               // the lineup picked on the audible screen goes in
+  const sd = sideOf(ui.phase), i = sd === 'off' ? ui.offPick : ui.defPick, form = (sd === 'off' ? ui.offForms : ui.defForms)[i];
+  if (i === ui.aud.from) return audBack();
+  if (isNet()) { waitFor('audible'); if (isHost()) netAudible(sd, i); else NET.send({ t: 'audible', side: sd, i }); return; }
+  ui.aud = null; game.used.audible[sideIs(sd)]++; newLineup(sd, form); cpuAudible();
+  if (sd === 'def') return setPhase('planDef');
+  if (isCpu(1 - game.offense)) { cpuDefense(); return setPhase('planOff'); }
+  const d = tn(1 - game.offense);      // on one phone the defense has already drawn: it gets the phone back to adjust
+  cover(`Audible! Pass to ${d}`, `${tn(game.offense)} switched to ${form.name}. DEFENSE: change your assignments, or lock in the same ones.`, 'Ready', () => setPhase('planDef'));
+}
+function audBack() { const A = ui.aud, sd = sideOf(curPh()); if (!A) return; ui.aud = null; if (sd === 'off') ui.offPick = A.from; else ui.defPick = A.from; ui.phase = A.ph; }      // never mind: back to the plan as it was
 function nextDown() {
   const los = ui.los, o = game.offense;
   if (isNet()) return netDown();
-  if (isCpu(o)) { ui.offPick = AI.pickFormation('off', game.cpu.level, los, game.down, ui.offForms); setPhase('formDef'); }
+  if (isCpu(o)) { cpuLineup('off'); setPhase('formDef'); }
   else if (game.mode === 'cpu') setPhase('formOff');
   else cover(`${tn(o)}: offense`, 'Pick your formation in secret. Both lineups are revealed before anyone draws.', 'Ready', () => setPhase('formOff'));
 }
 function reveal() {                    // both formations are locked: show them, then the defense draws first
   const o = game.offense, of = ui.offForms[ui.offPick], df = ui.defForms[ui.defPick];
   ui.offPlan = makeOffPlan(of, teamNames(offId(), 'off')); ui.defPlan = makeDefPlan(df, teamNames(defId(), 'def'));
-  if (isCpu(1 - o)) { ui.defPlan = AI.planDefense(aiCtx({ form: df, offForm: of, names: teamNames(defId(), 'def'), offNames: teamNames(offId(), 'off') })); setPhase('planOff'); }
+  cpuAudible();
+  if (isCpu(1 - o)) { cpuDefense(); setPhase('planOff'); }
   else setPhase('planDef');
 }
 // planning timers for analytics, per side: f0 formation shown, f1 formation locked, p0 planning shown, q0 QB step, done at Lock In
@@ -3571,6 +3634,7 @@ function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && 
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
+  { const u0 = JSON.parse(ui.used0 || 'null'), n = k => u0 && game.used ? [0, 1].map(i => game.used[k][i] - u0[k][i]) : [0, 0], me = roleOf(meS) === 'off' ? game.offense : 1 - game.offense; for (const k of ['refresh', 'audible']) { const v = n(k); pre.timing[k + '_me'] = v[me]; pre.timing[k + '_opp'] = v[1 - me]; } }
   ui.planStats = {}; ui.toNext = ui.toSnap = null; if (game.mode === 'cpu' && game.cpu) AI.learn(ui.mem, ui.offPlan, ui.defPlan, { los: pre.los, down: pre.down, cpuOff: isCpu(pre.offense), result: ui.run.result, run: ui.run });
   ui.result = ruled(ui.run); if (game.winner != null && game.mode === 'cpu' && game.cpu && !ui.tut) { const sc = AI.carry(ui.mem, game.cpu.level); if (sc) SAVE.write(SAVE.K.scout, sc); } if (isTurns()) turnAfter(); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
@@ -3903,7 +3967,14 @@ const actions = {
   tFeastX() { feastDone(); },
   // formations
   form(v) { if (ui.phase === 'formOff') ui.offPick = v; else ui.defPick = v; },
+  refresh() { const sd = sideOf(ui.phase); if (ui.aud || !(ui.phase === 'formOff' || ui.phase === 'formDef') || !hasLeft('refresh', sideIs(sd))) return;
+    if (isNet() && !isHost()) { waitFor('refresh'); NET.send({ t: 'refresh', side: sd }); return; }
+    redeal(sd); },
+  audible() { const sd = sideOf(ui.phase); if (!(ui.phase === 'planOff' || ui.phase === 'planDef') || !hasLeft('audible', sideIs(sd))) return;
+    clearTimeout(ui.stepT); ui.pvPlay = false; ui.scrub = 0; ui.blockPick = -1; ui.arm = false;
+    ui.aud = { ph: ui.phase, from: sd === 'off' ? ui.offPick : ui.defPick }; ui.phase = sd === 'off' ? 'formOff' : 'formDef'; },
   lockForm() {
+    if (ui.aud) { SFX.play('lock'); return callAudible(); }
     SFX.play('lock'); { const sd = sideOf(ui.phase); if (ui.tm && ui.tm[sd]) ui.tm[sd].f1 = performance.now(); }
     if (isNet()) {                     // both sides pick at the same time; the host reveals once both are in
       const side = ui.phase === 'formOff' ? 'off' : 'def', i = side === 'off' ? ui.offPick : ui.defPick;
@@ -3912,7 +3983,7 @@ const actions = {
       return;
     }
     if (ui.phase === 'formDef') return reveal();
-    if (isCpu(1 - game.offense)) { ui.defPick = AI.pickFormation('def', game.cpu.level, ui.los, game.down, ui.defForms); return reveal(); }
+    if (isCpu(1 - game.offense)) { cpuLineup('def'); return reveal(); }
     cover(`Pass to ${tn(1 - game.offense)}`, 'DEFENSE: pick your formation in secret.', 'Ready', () => setPhase('formDef'));
   },
   // planning: steps, then offense
@@ -3993,7 +4064,7 @@ const actions = {
       const side = ui.phase === 'planOff' ? 'off' : 'def', plan = side === 'off' ? ui.offPlan : ui.defPlan;
       if (isTurns()) return turnSend(plan);
       waitFor('plan');
-      if (isHost()) netPlan(side, plan); else NET.send({ t: 'plan', side, plan });
+      if (isHost()) netPlan(side, plan); else NET.send({ t: 'plan', side, plan, n: ui.audN | 0 });
       return;
     }
     if (ui.phase === 'planDef') {
@@ -4178,6 +4249,22 @@ function netPick(side, i) {
   NET.send({ t: 'reveal', off: of, def: df });
   netReveal(of, df);
 }
+function netRefresh(side) {            // host: new lineups for whoever asked, if they have a refresh left and haven't picked yet
+  const guest = sideIs(side) !== mine(); if (!guest || !ui.netPick || ui.netPick[side] != null) return;
+  if (hasLeft('refresh', sideIs(side))) redeal(side);
+  NET.send({ t: 'forms', forms: side === 'off' ? ui.offForms : ui.defForms, used: game.used });
+}
+function netAudible(side, i) {         // host: a change of lineup, as long as the play hasn't been run. Both sides are back to planning; plans sent for the old lineup no longer count
+  const forms = side === 'off' ? ui.offForms : ui.defForms, P = ui.netPick, N = ui.netPlan; if (!P || P.off == null || P.def == null || (N.off && N.def)) return;
+  if (hasLeft('audible', sideIs(side)) && i !== P[side]) { game.used.audible[sideIs(side)]++; P[side] = i; ui.audN++; ui.netPlan = {}; }
+  const m = { t: 'reveal', off: ui.offForms[P.off], def: ui.defForms[P.def], aud: side, n: ui.audN, used: game.used };
+  NET.send(m); netAudibled(m);
+}
+function netAudibled(m) {              // both: the new lineup is in. The side that called it draws again, the other keeps its plan and can adjust
+  const my = game.offense === mine() ? 'off' : 'def'; if (m.used) game.used = m.used; ui.audN = m.n | 0;
+  if (ui.aud && m.aud !== my) audBack(); ui.aud = null; newLineup(m.aud, m[m.aud]);
+  setPhase(my === 'off' ? 'planOff' : 'planDef'); if (m.aud !== my) announce(`${tn(1 - mine())} switched to ${m[m.aud].name}.`, 'Audible!');
+}
 function netReveal(of, df) {           // both: show both lineups, then each side draws its own play
   ui.offPlan = makeOffPlan(of, teamNames(offId(), 'off')); ui.defPlan = makeDefPlan(df, teamNames(defId(), 'def'));
   setPhase(game.offense === mine() ? 'planOff' : 'planDef');
@@ -4210,14 +4297,16 @@ function netMsg(m) {
   const host = isNet() && isHost();
   if (host) {
     if (m.t === 'form') netPick(m.side === 'off' ? 'off' : 'def', clamp(m.i | 0, 0, 2));
-    else if (m.t === 'plan' && m.plan && m.plan.players) netPlan(m.side === 'off' ? 'off' : 'def', m.plan);
+    else if (m.t === 'refresh') netRefresh(m.side === 'off' ? 'off' : 'def');
+    else if (m.t === 'audible') netAudible(m.side === 'off' ? 'off' : 'def', clamp(m.i | 0, 0, 2));
+    else if (m.t === 'plan' && m.plan && m.plan.players && (m.n == null || m.n === ui.audN)) netPlan(m.side === 'off' ? 'off' : 'def', m.plan);
     else if (m.t === 'ready') netReady('guest');
     else if (m.t === 'pull') wishPull(true);
   } else {
     if (m.t === 'start') { RULES.apply(m.game && m.game.cfg ? { profile: m.game.cfg.profile, version: m.game.cfg.version, settings: m.game.cfg.settings } : null); const fresh = !TRACK.gid || game.mode !== 'net' || (!m.game.score[0] && !m.game.score[1] && m.game.down === 1 && m.game.los === CONFIG.field.startYard && m.game.offense === 0) || !!m.wish;      /* a new match or a rematch; a resync after a dropout keeps the same game */ newGame({ mode: 'net', net: { role: 'guest', side: 1 } }); Object.assign(game, m.game); if (fresh) { TRACK.end(false); TRACK.start(); if (timed()) game.say = ['kick']; } saveGame(); ui.downs = 0; ui.nextTapped = false; ui.paused = null; ui.rematch = false; ui.overNote = ''; ui.phase = 'net'; ui.net = { view: 'joining', code: '', msg: 'Starting the game...' }; clearRoomParam(); if (m.wish) wishThen(() => { ui.phase = 'net'; }); }
     else if (m.t === 'pull') wishPull(true);
     else if (m.t === 'down') {
-      ui.wish = null; Object.assign(game, m.game); ui.los = game.los;
+      ui.wish = null; Object.assign(game, m.game); if (!m.game.used) game.used = null; ui.los = game.los; downBegins();      // a host on an older page can't do a refresh or an audible
       const off = game.offense === mine();
       if (off) { ui.offForms = m.forms; ui.offPick = 0; } else { ui.defForms = m.forms; ui.defPick = 0; }
       ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs++; if (ui.resultAt) ui.toNext = Math.round(performance.now() - ui.resultAt);
@@ -4225,7 +4314,8 @@ function netMsg(m) {
       const otherForms = off ? 'defForms' : 'offForms'; ui[otherForms] = null;
       walkThen(() => setPhase(off ? 'formOff' : 'formDef'));
     }
-    else if (m.t === 'reveal') netReveal(m.off, m.def);
+    else if (m.t === 'forms') { game.used = m.used; if (game.offense === mine()) { ui.offForms = m.forms; ui.offPick = 0; } else { ui.defForms = m.forms; ui.defPick = 0; } if (ui.phase === 'wait' && ui.waitWhat === 'refresh') ui.phase = ui.waitFrom; }
+    else if (m.t === 'reveal') { if (m.aud) netAudibled(m); else netReveal(m.off, m.def); }
     else if (m.t === 'over') { Object.assign(game, m.game); ui.phase = 'over'; ui.rematch = false; ui.overNote = ''; netForget(); }
     else if (m.t === 'play') { if (ui.resultAt) ui.toSnap = Math.round(performance.now() - ui.resultAt); Object.assign(game, m.game); ui.offPlan = m.off; ui.defPlan = m.def; ui.run = unpackRun(m.run); showRun(); }
   }
@@ -4522,7 +4612,7 @@ function playerAt(p) {
 }
 // which of your own players (never the quarterback on offense) is within r of p while you pick the formation; -1 when it isn't your lineup on screen
 function swapAt(p, not, r = CONFIG.ui.hit) {
-  const off = ui.phase === 'formOff', id = off ? offId() : defId(); if (id !== game.teams[0] || !game.order || !game.order[id]) return -1;
+  const off = ui.phase === 'formOff', id = off ? offId() : defId(); if (ui.aud || id !== game.teams[0] || !game.order || !game.order[id]) return -1;
   let b = -1, bd = r; (off ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).pts.forEach((q, i) => { if (i === not || (off && i === 0)) return; const d = Math.min(dist(q, p), dist(q, bodyAt(p))); if (d < bd) { bd = d; b = i; } }); return b;
 }
 function hitHandle(plan, p) {
@@ -4821,6 +4911,8 @@ function updateUI() {
   // stepper pills: white = the step you're on, green tick = done, blinking = still needs something, dim = not yet
   const SC = { cur: PAL.k, done: '#8fd0a0', need: PAL.glow, fut: PAL.dim };
   const pill = (label, st, v) => `<button class="st ${st}"${v ? ` data-a="step" data-v="${v}"` : ' disabled'}>${st === 'done' ? I('check', { c: SC.done }) : ''}<span class="lbl">${T(label, { c: SC[st] })}</span></button>`;
+  const sdNow = sideOf(ph), audN = (ph === 'planOff' || ph === 'planDef') ? hasLeft('audible', sideIs(sdNow)) : 0, times = n => n > 1 ? ` x${n}` : '';
+  const formPill = () => audN ? `<button class="st aud" data-a="audible" aria-label="Audible: change your lineup">${T('Audible', { c: PAL.glow })}<span class="n">${T(times(audN).trim(), { c: PAL.glow })}</span></button>` : pill('Formation', 'done');      // the lineup is locked, but an audible can still change it
   const stepper = pills => pills.join(`<span class="chev">${I('chev', { c: PAL.dim })}</span>`);
   // one chip per player: his number, and under it what he's doing right now
   const chip = (i, n, job, on, need) => `<button data-a="sel" data-v="${i}" class="${on ? 'on' : ''} ${need ? 'need' : ''}">${T(n, { c: on ? PAL.k : PAL.w })}${T(job, { s: 1, c: on ? PAL.k : need ? PAL.glow : PAL.dim })}</button>`;
@@ -4837,14 +4929,16 @@ function updateUI() {
     + btn('clear', ui.clearArm ? 'Sure?' : 'Clear', { cls: 'sm' + (ui.clearArm ? ' warn' : ''), s: 1 }) + btn('pv', ui.pvPlay ? 'Pause' : 'Preview', { cls: 'sm', on: !!ui.pvPlay }) + lockBtn(miss);
   if (ph === 'formOff' || ph === 'formDef') {
     const isOff = ph === 'formOff', opts = isOff ? ui.offForms : ui.defForms, pick = isOff ? ui.offPick : ui.defPick, col = TEAMS[isOff ? offId() : defId()].color;
-    steps = stepper([pill('Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
+    const nR = hasLeft('refresh', sideIs(sdNow)), same = ui.aud && pick === ui.aud.from;
+    steps = stepper([pill(ui.aud ? 'Audible' : 'Formation', 'cur'), ...(isOff ? ['Routes', 'QB'] : ['Assignments']).map(l => pill(l, 'fut'))]);
     top = row(opts.map((f, i) => btn('form', f.name, { s: f.name.length > 7 && innerWidth < 360 ? 1 : 2, v: i, on: pick === i, cls: 'form', raw: `<img class="th" alt="" src="${thumb(f, isOff, col)}">` })).join(''));
-    barR = btn('lockForm', 'Lock formation', { cls: 'go' }); wide = true;
+    if (!ui.aud && !ui.tut && !isTurns() && game.used && liveRule('refreshPerDrive')) barL = btn('refresh', nR ? 'Refresh' + times(nR) : 'Refresh used', { cls: 'sm', dis: !nR, s: nR ? 2 : 1 });
+    barR = btn('lockForm', ui.aud ? (same ? 'Keep lineup' : 'Call audible') : 'Lock formation', { cls: 'go' }); wide = true;
   } else if (ph === 'planOff') {
     const p = ui.offPlan, P = p.players, a = P[ui.sel].assign, miss = missing().length, need = stepState(p, ui.preview), qb = ui.step === 'qb', num = i => jerseyOf(P[i].role);
     const isOn = n => !!a && (a.type === 'block' ? n === 'block' : a.preset === n), pb = (n, l) => btn('preset', l || n, { v: n, on: isOn(n), s: 1, cls: 'rt' + (n === 'custom' && ui.arm ? ' need' : ''), raw: routeIcon(n, isOn(n) ? PAL.k : PAL.w, n === 'custom' || n === 'block' ? 0 : isOn(n) ? Math.sign(Math.round((a.pts[a.pts.length - 1].x - P[ui.sel].x) * 2)) : routeSide(n, P[ui.sel], ui.los, false)) });      // each picture breaks the way this player would run it
     const drawn = pb('custom', 'Drawn');
-    steps = btn('step', '<', { v: 'routes', dis: !qb, cls: 'ic' }) + stepper([pill('Formation', 'done'),
+    steps = btn('step', '<', { v: 'routes', dis: !qb, cls: 'ic' }) + stepper([formPill(),
       pill('Routes', !qb ? 'cur' : need.routes ? 'need' : 'done', 'routes'), pill('QB', qb ? 'cur' : !need.qb ? 'done' : need.routes ? 'fut' : 'need', 'qb')]);
     if (!qb) {                       // green: one teammate's job
       const job = q => !q.assign ? '?' : q.assign.type === 'block' ? blockLabel(P, q.assign) : q.assign.preset === 'custom' ? 'Drawn' : q.assign.preset;
@@ -4873,7 +4967,7 @@ function updateUI() {
   } else if (ph === 'planDef') {
     const p = ui.defPlan, a = p.players[ui.sel].assign, n = q => jerseyOf(q.role);
     const job = q => !q.assign ? '?' : q.assign.type === 'man' ? 'Man ' + n(ui.offPlan.players[q.assign.target]) : q.assign.type;
-    steps = stepper([pill('Formation', 'done'), pill('Assignments', 'cur')]);
+    steps = stepper([formPill(), pill('Assignments', 'cur')]);
     top = lab('Players') + row(lrOrder(p.players, 0).map(i => chip(i, n(p.players[i]), job(p.players[i]), ui.sel === i, !p.players[i].assign, teamPlayers(defId(), 'def')[i], ['speed', 'coverage'])).join(''), 'chips')
       + lab('Job') + pan('dfn', row(['Man', 'Zone', 'Blitz'].map((l, i) => btn('dmode', l, { v: i, on: !!a && a.type === l.toLowerCase() })).join(''))) + bookRow('def');
     showTl = ui.pvPlay || ui.scrub > 0.03 || !!ui.tlDrag ? 'float' : false; act = planBar(missing().length);
@@ -5150,6 +5244,7 @@ function autoCam(ph) {
     const drag = !!(g && g.moved && g.cy != null && (g.kind === 'draw' || g.kind === 'handle' || g.kind === 'zoneMove' || g.kind === 'newZone')); if (drag) hi = Math.max(hi, g.cy + C.planOver);
     return fit(Math.min(...O.map(q => q.y)) - C.planBelow, hi, drag);
   }
+  if (ui.aud && (ph === 'formOff' || ph === 'formDef')) { const O = ph === 'formOff' ? ui.offForms[ui.offPick].pts : ui.offPlan.players, D = ph === 'formOff' ? ui.defPlan.players : ui.defForms[ui.defPick].pts; return fit(Math.min(...O.map(q => q.y)) - C.planBelow, Math.max(ui.los + C.planAhead, ...D.map(q => q.y + C.planOver))); }
   if (ph === 'formOff' && ui.offForms) return fit(Math.min(...ui.offForms[ui.offPick].pts.map(q => q.y)) - C.planBelow, ui.los + C.planAhead);
   if (ph === 'formDef' && ui.defForms) return fit(ui.los - C.planBelow, Math.max(...ui.defForms[ui.defPick].pts.map(q => q.y)) + C.planOver);
   return { x, y, z: 1 };
@@ -5397,6 +5492,7 @@ function draw(now) {
   else if (ph === 'g2' && ui.g2) { drawTeam(still(ui.defForms[0].pts), dR, dT, { face: true }); drawTeam(still(ui.offForms[0].pts), oR, oT, {}); drawGrandma(now); }
   else if (ph === 'formOff' || ph === 'formDef') {      // your lineup: drag a player onto a teammate and they trade spots (the first time, two ghosts show how)
     const isO = ph === 'formOff', pts = (isO ? ui.offForms[ui.offPick] : ui.defForms[ui.defPick]).pts, G = ui.ptr, sw = G && G.kind === 'swap' && G.moved && G.at ? G : null, tg = sw ? swapAt(sw.at, sw.pi, CONFIG.ui.swapR) : -1;
+    if (ui.aud) drawTeam(still((isO ? ui.defPlan : ui.offPlan).players), isO ? dR : oR, isO ? dT : oT, { face: isO });      // an audible: the other lineup is known
     drawTeam(pts.map((q, i) => sw && i === sw.pi ? { x: sw.at.x, y: sw.at.y, o: { lift: 3, sel: true } } : { x: q.x, y: q.y, o: { tgt: i === tg, idle: true } }), isO ? oR : dR, isO ? oT : dT, { face: !isO });
     const Hn = ui.swapHint; if (Hn && !sw) { const T0 = CONFIG.ui.swapHintMs, el = now - Hn.t0 - 500, a = isO ? 1 : 0, b = a + 1, R_ = isO ? oR : dR, Tm = isO ? oT : dT;
       if (el > 2 * T0) { ui.swapHint = null; SET.seenSwap = true; saveSet(); }

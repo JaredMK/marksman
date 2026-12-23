@@ -64,7 +64,7 @@ Then regenerate the beta copy with `node tools/sync-beta.js`. After the merge, r
 - Pixel art is drawn on canvas. Text is rendered by `T()` from a custom 5x7 pixel font (uppercase only, **no underscore**; see `norm()` and the glyph table just above `T()`).
 
 **Rules and admin**
-- Admin-tunable rules live in Supabase `game_config` (`profile` live or beta, `settings` jsonb). The page applies them through `RULES.SPEC` (a whitelist with min, max and default). `admin/index.html` edits them (magic-link login, allow-list in table `admins`; its list `RULESPEC` must be kept in step with `RULES.SPEC`).
+- Admin-tunable rules live in Supabase `game_config` (`profile` live or beta, `settings` jsonb). The page applies them through `RULES.SPEC` (a whitelist with min, max and default). `admin/index.html` edits them (magic-link login, allow-list in table `admins`; its list `GROUPS` must be kept in step with `RULES.SPEC`; `node tools/tests/admin.js` checks that).
 - Anonymous analytics go to the insert-only `events` table (`CONFIG.analytics`; the publishable key there is public by design). The `type` column has a CHECK list; do not invent event types without extending it.
 
 **Play by turns (`analysis/ONLINE.md` has the one-page design)**

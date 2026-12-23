@@ -12,6 +12,8 @@ Headless Chromium through Playwright (`require('playwright')`; elsewhere `npm i 
 | `node tools/tests/forfeit-id.js` | Play by turns: the game tapped is the one forfeited, even if the list reorders before "Sure?" | ~5 s |
 | `node tools/tests/goal-line.js` | An end-zone catch scores before a same-step tackle; server-resolved plays keep the old ruling | ~2 s |
 | `node tools/tests/result-hold.js` | The result waits for the first Next of a game; "Last play" on the board; the Live throw hint | ~60 s |
+| `node tools/tests/refresh-audible.js` | Refresh and Audible: three entirely different lineups, once per side and drive; vs the computer, Pass & play, live (two pages), saved games and the admin limits. `SHOTS=dir` also writes screenshots | ~20 s |
+| `node tools/tests/admin.js` | The admin page over a made-up database: its numbers, naming a player, what Settings saves, and that its settings match the game's `RULES.SPEC`. `SHOTS=dir` also writes screenshots | ~5 s |
 | `node tools/tests/monkey.js [seed=7] [taps=600]` | Seeded random taps and drags across every screen except live online; no page errors | ~75 s |
 
 Each prints `PASS` or `FAIL` and exits 0 or 1. Run both after any change to `play/index.html`, together with the sim fingerprint.
