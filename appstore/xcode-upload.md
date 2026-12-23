@@ -57,6 +57,13 @@ App Store Connect > your app > iOS App 1.0:
    Join with the code on another (or at https://jaredmk.github.io/marksman/play/). Everything else works offline."
 6. **Add for Review** > **Submit**.
 
+## Notifications
+
+Debug builds (Run from Xcode) register with Apple's test push server, Release builds (Archive, TestFlight, App Store) with
+the real one: `APS_ENVIRONMENT` in the Xcode build settings feeds App/App.entitlements. The server sends to the real one
+unless the Supabase secret `APNS_HOST` says otherwise, so test alerts on a TestFlight build, not a build run from Xcode.
+The app asks for permission when a signed-in player taps "Turn alerts on" in Your games. A tapped alert opens Your games.
+
 ## Next releases
 
 Most changes need no release. The app carries the game as it was when the app was built, and after each start it looks at
