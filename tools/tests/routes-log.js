@@ -30,7 +30,7 @@ const config = [{ profile: 'live', version: 1, settings: { liveThrow: true } }];
   assert.ok(mine, 'no play event was sent'); assert.equal(mine.live_throw, true);
   assert.deepEqual(mine.routes, want);
   // the computer's plays name their routes too
-  await autoPlay(page, () => BB.game.offense === 1 && BB.ui.phase === 'result', { maxSteps: 1500 });
+  await autoPlay(page, () => BB.ui.phase === 'result' && BB.ui.sides.o === BB.game.teams[1], { maxSteps: 1500 });
   for (let i = 0; i < 40 && !plays.some(p => !p.me_off); i++) await sleep(500);
   const cpu = plays.find(p => !p.me_off); assert.ok(cpu, 'no computer play was sent'); assert.equal(cpu.routes.length, 3); assert.ok(cpu.routes.every(r => r.who && r.route));
   console.log('mine', JSON.stringify(mine.routes), 'target', mine.target, '| computer', JSON.stringify(cpu.routes), '| event bytes', JSON.stringify(mine).length);
