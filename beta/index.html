@@ -308,6 +308,16 @@ button.form img.th{width:auto;max-width:100%;height:40px;margin:0 auto 2px}
 .tname{position:relative;align-self:center;min-width:240px;padding:8px 10px 6px;background:#efe2bf;border-bottom:4px solid #2a1810;text-align:center;line-height:0;cursor:text}
 .tname input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0}
 .tname .cur{display:inline-block;width:12px;height:21px;margin-left:2px;background:#2a1810;vertical-align:middle;animation:fade 1s steps(1) infinite}
+/* the end of a game: the result, the stats, and the buttons held at the bottom. It starts from the top, so the tabs stay put when the table under them changes height */
+#cover.end{justify-content:flex-start;overflow-y:auto;gap:8px;padding:14px 10px 0}#cover.end>*{flex:none}@media(min-height:700px){#cover.end{padding-top:7vh}}
+#cover .bar{position:sticky;bottom:0;display:flex;gap:6px;width:100%;max-width:350px;padding:6px 0 calc(12px + env(safe-area-inset-bottom));background:#120a06}#cover .bar button{flex:1;min-width:0}
+.bscore{width:100%;max-width:350px;line-height:0}
+#cover .btabs button{flex:1;min-width:0;min-height:40px}#cover .btabs button:first-child{flex:0 0 84px}
+.bteam,.bplay{margin-top:6px;border:2px solid var(--glow);background:rgba(42,32,12,.9);padding:3px 6px}
+.bteam>div,.bplay>div{display:grid;align-items:center;min-height:23px;border-top:1px solid #4a3820}.bteam>:first-child,.bplay>:first-child{border-top:0}
+.bteam>div{grid-template-columns:70px 1fr 70px}.bteam b:first-child{text-align:left}.bteam b{text-align:right}.bteam>.nm{display:flex;justify-content:space-between}.bteam .nm span:first-child img.px{margin:2px 10px 2px 0}.bteam .nm span:last-child img.px{margin:2px 2px 2px 8px}
+.bplay>div{grid-template-columns:minmax(0,1fr) 54px repeat(3,46px);min-height:26px}.bplay b{text-align:right}.bplay b img.px,.bteam b img.px{margin-left:0;margin-right:2px}
+.bplay span{display:flex;align-items:center;overflow:hidden;white-space:nowrap}.bplay span img.px{margin-left:2px}.bplay i{flex:none;width:22px;height:24px;overflow:hidden}.bplay i img.px{margin:0}.bplay .th{background:#1c120b}@media(max-width:370px){.bteam>div{grid-template-columns:minmax(36px,auto) 1fr minmax(36px,auto)}.bteam span img.px{margin:2px 3px}}
 #cover.on{justify-content:flex-start;overflow-y:auto;gap:10px;padding:16px 10px 28px}#cover.on>*{flex:none}#cover.busy button{opacity:.5;pointer-events:none}
 .tag{margin-left:10px;padding:0 3px;border:2px solid;background:transparent!important;display:inline-flex;vertical-align:middle;white-space:nowrap}
 #cover .card .sws{width:100%}#cover .card .sws button{width:52px}#cover .card .oin{width:100%;box-sizing:border-box}
@@ -649,7 +659,7 @@ const game = {};
 const lineToGain = los => { const fd = CONFIG.rules.firstDownAt; return fd && los < fd ? fd : CONFIG.field.length; };
 function newGame(setup) {           // setup: { teams:[idA,idB], mode:'pvp'|'cpu', cpu:{ side, level }, win: 'tds'|'clock'|'either'|'one' }
   Object.assign(game, { score: [0, 0], offense: 0, down: 1, los: CONFIG.field.startYard, winner: null, teams: ['pie', 'gravy'], mode: 'pvp', cpu: null,
-    win: 'tds', onePhase: 'opening', clock: CONFIG.clock.length, pend: false, sudden: false, warn2: false, warn1: false, dinner: false, say: [], squads: null, tour: null, tround: null, final: false, order: null, dev: false }, setup);
+    win: 'tds', onePhase: 'opening', clock: CONFIG.clock.length, pend: false, sudden: false, warn2: false, warn1: false, dinner: false, say: [], squads: null, tour: null, tround: null, final: false, order: null, dev: false, box: newBox() }, setup);
   if (timed()) game.say = ['kick'];
 }
 // the clock: 'tds' = first to tdsToWin, 'clock' = most touchdowns at 4:00 (dinner), 'either' = whichever comes first. A tie at 4:00 goes to sudden death
@@ -719,6 +729,31 @@ function finishOneDrive(off, scored) {
     game.winner = 1 - off;
   } else if (scored) game.winner = off;
   return '';
+}
+
+/* ---------- the box score: football stats for a game, counted play by play ----------
+   game.box = { t: [side 0, side 1] of { plays, first, downs }, pl: { player id: counts } }; a count that is not there is 0. null: no stats for this game.
+   Yards are the ones the play was ruled to gain (advance). A sack is not a run or a pass: it counts apart, so a team's total is passing + rushing - lost to sacks.
+   att cmp py ptd int sk sl: passing (sl: yards lost to sacks) | car ry rtd rl: rushing | tgt rec cy ctd cl: receiving (rl, cl: longest) | tk ds di pd: tackles (sacks included), sacks, interceptions, passes broken up */
+const newBox = () => ({ t: [0, 1].map(() => ({ plays: 0, first: 0, downs: 0 })), pl: {} });
+function tally(box, run, los, down, side, offP, defP) {      // call it before applyResult moves the ball. offP, defP: who stood in each spot
+  if (!box) return;
+  const r = run.result, a = advance(los, down, r), g = a.gain, find = ty => run.events.find(e => e.type === ty), th = find('throw'), c = find('catch'), t = box.t[side];
+  const at = (team, i) => team[i] ? box.pl[team[i].id] = box.pl[team[i].id] || {} : {}, add = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; }, long = (o, k) => { o[k] = o[k] == null ? g : Math.max(o[k], g); };
+  const qb = at(offP, 0), dfn = r.byI >= 0 ? at(defP, r.byI) : {};
+  add(t, 'plays'); if (a.first) add(t, 'first'); if (a.downs) add(t, 'downs');
+  if (th || find('throwaway')) add(qb, 'att');
+  if (th) add(at(offP, th.to), 'tgt');
+  if (r.type === 'int') { add(qb, 'int'); add(dfn, 'di'); return; }
+  if (r.type === 'incomplete') { if (r.why === 'breakup' || r.why === 'tipped') add(dfn, 'pd'); return; }
+  if (r.type === 'sack') { add(qb, 'sk'); add(qb, 'sl', -g); add(dfn, 'ds'); add(dfn, 'tk'); return; }
+  if (r.type === 'tackle') add(dfn, 'tk');
+  if (c) { const w = at(offP, c.who); add(qb, 'cmp'); add(qb, 'py', g); add(w, 'rec'); add(w, 'cy', g); long(w, 'cl'); if (a.td) { add(qb, 'ptd'); add(w, 'ctd'); } }
+  else { const w = at(offP, r.who); add(w, 'car'); add(w, 'ry', g); long(w, 'rl'); if (a.td) add(w, 'rtd'); }
+}
+function boxTeam(box, side, ids) {   // a team's line: its players added up. ids: [side 0's player ids, side 1's]
+  const sum = (sd, k) => ids[sd].reduce((n, id) => n + ((box.pl[id] || {})[k] | 0), 0), o = k => sum(side, k), t = box.t[side], yards = o('py') + o('ry') - o('sl');
+  return { yards, pass: o('py'), rush: o('ry'), lost: o('sl'), cmp: o('cmp'), att: o('att'), first: t.first | 0, plays: t.plays | 0, avg: t.plays ? yards / t.plays : 0, ints: o('di'), sacks: o('ds'), pd: o('pd'), downs: t.downs | 0 };
 }
 
 /* =====================================================================
@@ -1826,7 +1861,7 @@ const AI = (() => {
            softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, lean, offSig, defSig, pickFormation, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
 })();
 
-const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
+const BB = { ROSTER, TEAMS, teamPlayers, teamNames, AI, lineToGain, timed, huddle, clockLabel, advance, CONFIG, game, newGame, applyResult, newBox, tally, boxTeam, runPlay, createSim, stepSim, analyze, throwWindow, makeOffPlan, makeDefPlan, placeForm, genForms,
              OFF_FORMS, DEF_FORMS, presetRoute, resolveRoute, routeSide, routeGlyph, presetSided, rngMake, STATS, PLAYERS, PLAYER, SQUADS, simPlayer, squad, DRAFT, TOUR, TEAM_NAMES, shirt };
 (typeof window !== 'undefined' ? window : globalThis).BB = BB;
 
@@ -2566,7 +2601,7 @@ const RULES = (() => {
   if (typeof document !== 'undefined') setTimeout(fetchCfg, 0);
   return api;
 })();
-const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg'], clockState = () => Object.assign({}, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
+const CLOCK_KEYS = ['win', 'clock', 'pend', 'sudden', 'warn2', 'warn1', 'dinner', 'cfg', 'box'], clockState = () => Object.assign({}, ...CLOCK_KEYS.map(k => ({ [k]: game[k] })));
 const netGame = () => Object.assign({ score: game.score.slice(), offense: game.offense, down: game.down, los: game.los, winner: game.winner, teams: game.teams.slice() }, clockState());
 /* ---------- anonymous gameplay analytics: batched, fire-and-forget, never allowed to break the game ---------- */
 /* ---------- accounts, friends, play by turns: this phone's line to the server (design: analysis/ONLINE.md). Nothing here runs until someone signs in ---------- */
@@ -2591,6 +2626,7 @@ const ON = (() => {
   }
   const O = {
     get id() { return s ? s.id : null; }, get me() { return me; },
+    plays: id => call(`/rest/v1/game_plays?game_id=eq.${id}&select=turn,play&order=turn`, null, 'GET'),      // every play of one of your games by turns
     rpc: (fn, a) => call('/rest/v1/rpc/' + fn, a || {}), fn: b => call('/functions/v1/online', b),
     async profile() { me = (await call(`/rest/v1/profiles?id=eq.${s.id}&select=*`, null, 'GET'))[0] || null; return me; },
     async name(n, c) { me = await O.rpc('set_profile', { p_username: n, p_colors: c }); return me; },
@@ -3112,7 +3148,7 @@ function tourResume() {
   if (t.stage === 'game' && t.cur) {
     const c = t.cur, me = TOUR.human(t), [a, b] = TOUR.matches(t, t.round)[TOUR.myMatch(t)], opp = a === me ? b : a, id = TOUR.tid;
     RULES.apply(c.game.cfg || null); TOUR.useRules(t, t.round); const away = tourKit(t, me, opp);
-    newGame(Object.assign({ mode: 'cpu', squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, tour: t.id, tround: t.round, final: t.round === 2 }, c.game)); game.say = []; game.deal = c.game.deal;
+    newGame(Object.assign({ mode: 'cpu', squads: { [id(me)]: TOUR.squadOf(t.teams[me]), [id(opp)]: TOUR.squadOf(t.teams[opp], away) }, tour: t.id, tround: t.round, final: t.round === 2, box: null }, c.game)); game.say = []; game.deal = c.game.deal;
     ui.mem = c.mem && c.mem.off && c.mem.def ? c.mem : AI.newMemory(); ui.downs = c.downs | 0; ui.paused = null; ui.run = ui.pb = null;
     if (game.winner != null) { ui.phase = 'over'; return; }
     TRACK.start(c.gid || null); if (!c.gid) TRACK.start(); return startDown();
@@ -3277,7 +3313,7 @@ function devFinish() {
       const o = game.offense, d = 1 - o, los = game.los, down = game.down, T0 = teamPlayers(offId(), 'off'), T1 = teamPlayers(defId(), 'def'), oF = genForms(OFF_FORMS, los, rng), dF = genForms(DEF_FORMS, los, rng);
       const of = oF[AI.pickFormation('off', 'easy', los, down, oF, rng)], df = dF[AI.pickFormation('def', 'easy', los, down, dF, rng)], base = { level: 'easy', los, down, rng, offTeam: T0, defTeam: T1 };
       const dp = AI.planDefense(Object.assign({ form: df, offForm: of, mem: mem[d], names: nm(T1), offNames: nm(T0), clock: clockCtx(d) }, base)), op = AI.planOffense(Object.assign({ form: of, defForm: df, mem: mem[o], names: nm(T0), defNames: nm(T1), clock: clockCtx(o) }, base));
-      applyResult(runPlay(op, dp, los, { lite: true, offTeam: T0, defTeam: T1 }).result); ui.downs++;
+      ruled(runPlay(op, dp, los, { lite: true, offTeam: T0, defTeam: T1 })); ui.downs++;
     }
     if (game.winner == null) game.winner = game.score[0] >= game.score[1] ? 0 : 1;
   }
@@ -3434,11 +3470,12 @@ function tuneNow() {      // [tune, level]: menus, the Turkey Bowl draft, the ga
   if (['title', 'mantel', 'levels', 'how', 'net', 'netmsg', 'tutAsk', 'tutDone'].includes(ph) || !game.teams) return ['title', 1];
   return [game.warn2 || lineToGain(game.los) >= CONFIG.field.length ? 'two' : game.final ? 'final' : 'plan', ph === 'play' ? 0.45 : ph === 'wish' || ph === 'g2' ? 0.6 : 1];
 }
+const ruled = run => { tally(game.box, run, game.los, game.down, game.offense, teamPlayers(offId(), 'off'), teamPlayers(defId(), 'def')); return applyResult(run.result); };      // the play goes into the stats, then onto the scoreboard
 function finishPlay() { ui.resultAt = performance.now(); ui.autoAt = !ui.tut && !ui.paused ? ui.resultAt + CONFIG.ui.autoNextMs : null; const meS = isNet() ? mine() : 0, roleOf = side => side === game.offense ? 'off' : 'def', st = ui.planStats || {}, mineP = st[roleOf(meS)], oppP = game.mode === 'pvp' ? st[roleOf(1 - meS)] : null;
   const pre = { los: ui.los, down: game.down, offense: game.offense, timed: timed(), clock: huddle(true), pend: game.pend,
     timing: { plan_ms: mineP ? mineP.plan_ms : null, plan_steps: mineP ? mineP.steps : null, playbook: mineP ? mineP.playbook : null, plan_ms_opp: oppP ? oppP.plan_ms : null,
       skipped_replay: !!ui.skipped, prev_result_to_next_ms: ui.toNext == null ? null : ui.toNext, prev_result_to_snap_ms: ui.toSnap == null ? null : ui.toSnap } };
-  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = applyResult(ui.run.result); if (isTurns()) turnAfter(); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
+  ui.planStats = {}; ui.toNext = ui.toSnap = null; ui.result = ruled(ui.run); if (isTurns()) turnAfter(); dadCall(ui.run, pre); crowdCall(ui.run.result.type, pre.offense === meS); walkFrom(pre.offense); unlockCheck(); TRACK.play(ui.run, ui.offPlan, ui.defPlan, pre); if (game.winner != null) TRACK.end(true); ui.phase = 'result'; saveGame(); updateUI(); }
 function saveGame() {                  // called after every completed play
   if (ui.tut) return;                  // tutorial downs are never saved
   game.deal = (Math.random() * 2 ** 31) | 0;      // the next down's formation choices, dealt now so a reload shows the same three
@@ -3611,7 +3648,7 @@ const actions = {
   fit() { ui.camMan = false; },
   saveGo() {                         // Continue: pick the saved game up at the start of its next down
     const s = ui.save; if (!s) return;
-    RULES.apply(s.game.cfg || null); newGame(Object.assign({ mode: s.mode }, s.game)); game.say = []; game.deal = s.game.deal; ui.mem = s.mem && s.mem.off && s.mem.def ? s.mem : AI.newMemory(); ui.downs = s.downs | 0; ui.paused = null;
+    RULES.apply(s.game.cfg || null); newGame(Object.assign({ mode: s.mode, box: null }, s.game)); game.say = []; game.deal = s.game.deal; ui.mem = s.mem && s.mem.off && s.mem.def ? s.mem : AI.newMemory(); ui.downs = s.downs | 0; ui.paused = null;
     if (game.cpu) ui.level = game.cpu.level;
     TRACK.start(s.gid || null); if (!s.gid) TRACK.start();
     startDown();
@@ -3641,6 +3678,7 @@ const actions = {
   how() { startTut(); },
   menu() { if (isNet()) NET.close(); clearTimeout(ui.tT); ui.tut = null; ui.tutTo = null; ui.phase = 'title'; ui.paused = null; ui.tAbArm = false; ui.card = null; probeSaved(); },
   again() { startMatch(game.mode); },
+  boxTab(v) { ui.boxTab = v; ui.boxOf = game.box; },      // the final stats: both teams, or one team's players
   pause() { if (ui.paused !== 'lost') ui.paused = isTurns() ? 'turns' : isNet() ? 'forfeit' : 'menu'; },
   resume() { ui.paused = null; },
   restart() { const live = ui.phase === 'play'; ui.paused = null; ui.pb = { t: 0, o: 0, playing: true, live, hold: 0, didHold: live }; if (live) SFX.play('snap'); },
@@ -3967,7 +4005,7 @@ function turnSync() {                  // the score, the ball and the down are a
 function turnShow(v, opp) {            // the game as the server has it: replay the last play if this phone has not shown it, then whatever comes next
   const g = v.game, same = isTurns() && ui.turn.id === g.id; opp = opp || (same && ui.turn.opp); if (!opp) return;
   ui.turn = { id: g.id, v, opp };
-  if (!same) { TRACK.end(false); turnTeams(v, opp); newGame({ mode: 'net', net: { role: 'turns', side: v.me }, teams: ['on0', 'on1'], win: 'tds' }); TRACK.start(g.id); ui.netCode = null; ui.paused = null; ui.walkPend = ui.say = ui.dad = null; ui.run = ui.pb = null; ui.net = null; }
+  if (!same) { TRACK.end(false); turnTeams(v, opp); newGame({ mode: 'net', net: { role: 'turns', side: v.me }, teams: ['on0', 'on1'], win: 'tds', box: null }); TRACK.start(g.id); ui.netCode = null; ui.paused = null; ui.walkPend = ui.say = ui.dad = null; ui.run = ui.pb = null; ui.net = null; }
   const L = v.last; if (!L || L.turn <= ON.seen(g.id)) { turnSync(); return turnNext(); }
   if (L.play.missed != null) { ON.seen(g.id, L.turn); turnSync(); return g.status === 'done' ? turnNext() : turnMissed(L.play); }      // a missed turn: nothing to replay, just say what it cost
   const p = L.play, sc = p.after.score.slice(); if (p.result.type === 'td') sc[p.offense]--;      // the play to show: the field as it stood before it
@@ -3986,10 +4024,22 @@ function turnAfter() {                 // the replay has ended and been scored h
 }
 function turnNext() {                  // after a play, or on opening a game: it is over, or the plan is already in, or there is a down to plan
   const t = ui.turn, g = t.v.game;
-  if (g.status === 'done') { ui.phase = 'over'; return; }
+  if (g.status === 'done') { ui.phase = 'over'; turnBox(); return; }
   if (t.v.sent) return turnList(`Your plan is in. Waiting for ${t.opp.username}.`);
   ui.offForms = [g.forms.off]; ui.defForms = [g.forms.def]; ui.offPick = ui.defPick = 0; ui.offPlan = ui.defPlan = null; ui.run = ui.pb = ui.preview = null; ui.scrub = 0; ui.downs = g.turn;
   walkThen(() => netReveal(g.forms.off, g.forms.def));
+}
+function turnBox() {                  // the final stats: a phone only ever saw the plays it replayed, so ask the server for all of them and run each one again, a play at a time to keep the screen alive
+  const t = ui.turn; if (game.box || t.box) return; t.box = 'busy';
+  (async () => {
+    const B = newBox(), P = game.teams.map(id => teamPlayers(id));
+    for (const { play: p } of await ON.plays(t.id)) {
+      if (p.missed != null) continue;      // a missed turn: nobody ran a play
+      await new Promise(r => setTimeout(r)); if (ui.turn !== t) return;
+      const o = P[p.offense], d = P[1 - p.offense], run = runPlay(p.off, p.def, p.los, { lite: true, offTeam: o, defTeam: d }); run.result = p.result; tally(B, run, p.los, p.down, p.offense, o, d);
+    }
+    game.box = B; t.box = '';
+  })().catch(() => { t.box = 'err'; }).then(() => { if (ui.turn === t) updateUI(); });
 }
 function turnSend(plan) {              // Lock In: the plan goes to the server; if it was the second one in, the play comes straight back
   const t = ui.turn, from = ui.phase; waitFor('plan');
@@ -4048,7 +4098,7 @@ function probeSaved() {                // on the main menu: offer Rejoin only if
 }
 function netResync() {                 // host: the guest is back
   ui.paused = null;
-  if (ui.phase === 'play') ui.result = applyResult(ui.run.result);      // a play was mid-replay: it counts
+  if (ui.phase === 'play') ui.result = ruled(ui.run);      // a play was mid-replay: it counts
   NET.send({ t: 'start', game: netGame() });
   if (game.winner != null) { ui.phase = 'over'; ui.rematch = false; ui.overNote = ''; NET.send({ t: 'over', game: netGame() }); updateUI(); } else startDown();
 }
@@ -4075,7 +4125,7 @@ function netMsg(m) {
     else if (m.t === 'over') { Object.assign(game, m.game); ui.phase = 'over'; ui.rematch = false; ui.overNote = ''; netForget(); }
     else if (m.t === 'play') { if (ui.resultAt) ui.toSnap = Math.round(performance.now() - ui.resultAt); Object.assign(game, m.game); ui.offPlan = m.off; ui.defPlan = m.def; ui.run = unpackRun(m.run); showRun(); }
   }
-  if (m.t === 'forfeit') { game.winner = mine(); TRACK.end(false); NET.close(); netForget(); netNotice(`${tn(1 - mine())} quit.`, `You win by forfeit, ${tn(mine())}!`); }
+  if (m.t === 'forfeit') { game.winner = mine(); TRACK.end(false); NET.close(); netForget(); netNotice(`${tn(1 - mine())} quit.`, `You win by forfeit, ${tn(mine())}!`, false, true); }
   updateUI();
 }
 function netDrop(why) {
@@ -4085,10 +4135,10 @@ function netDrop(why) {
   if (ui.phase === 'over') { ui.rematch = false; ui.overNote = why === 'left' ? 'Your opponent left.' : 'Connection lost.'; return updateUI(); }
   if (!gone && isNet() && isHost()) { ui.paused = 'lost'; return updateUI(); }      // the room stays open: they may come back
   const back = !gone && isNet() && ui.netCode;
-  netNotice(gone ? 'Your opponent left.' : 'Connection lost.', back ? 'The host may still be there.' : why === 'timeout' ? "We haven't heard from the other phone in a while." : 'The game has ended.', back);
+  netNotice(gone ? 'Your opponent left.' : 'Connection lost.', back ? 'The host may still be there.' : why === 'timeout' ? "We haven't heard from the other phone in a while." : 'The game has ended.', back, gone && isNet());
 }
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target && e.target.id === 'code') { actions.netJoin(); updateUI(); } });
-function netNotice(title, sub, rejoin) { ui.paused = null; ui.phase = 'netmsg'; ui.netNote = { title, sub, rejoin }; updateUI(); }
+function netNotice(title, sub, rejoin, box) { ui.paused = null; ui.phase = 'netmsg'; ui.netNote = { title, sub, rejoin, box }; updateUI(); }      // box: the game is over, so show its stats
 document.addEventListener('pointerdown', e => {      // the draft stage: tap a player to pick him out (off him: nobody), tap the doorway for the rounds still to come. Anywhere a player is shown: hold for his card
   const at = (ids, xs, w, x) => ids.find((q, i) => Math.abs((xs ? xs[q] : w.g + (i + 0.5) * w.colW) - x) < w.colW / 2);
   if (e.target.id === 'dstage' && ui.ds && ui.ds.order) { const D = ui.ds, x = e.offsetX / D.k, y = e.offsetY / D.k, dr = D.door;
@@ -4561,6 +4611,26 @@ function thumb(f, isOff, col) {
   for (const p of f.pts) { const px = Math.round(p.x / W * 50) + 1, py = Math.round(isOff ? 6 + (ui.los - p.y) * 3.4 : 24 - (p.y - ui.los) * 1.55); R(x, px - 1, py - 1, 5, 5, PAL.k); R(x, px, py, 3, 3, col); }
   u = c.toDataURL(); THUMB.set(key, u); return u;
 }
+// the final stats, football style: the two teams side by side, or one team's players (passing, rushing, receiving, defense). '' when the game has none
+function boxHTML() {
+  const B = game.box, wait = isTurns() && ui.turn.box; if (!B) return wait ? `<div class="box">${T(wait === 'busy' ? 'Adding up the stats...' : 'The stats would not load.', { c: PAL.dim })}</div>` : '';
+  if (!B.t || !B.pl || !B.t.some(t => t.plays > 0)) return '';
+  const P = game.teams.map(id => teamPlayers(id)), tab = ui.boxOf === B ? ui.boxTab : 'both', fit = Math.floor(($('app').clientWidth - 130) / 24);      // fit: letters of a team name that fit on its tab
+  const tabs = row(btn('boxTab', 'Teams', { v: 'both', on: tab === 'both' }) + [0, 1].map(i => btn('boxTab', tn(i), { v: i, on: +tab === i, s: tn(i).length > fit ? 1 : 2 })).join(''), 'btabs');
+  if (tab === 'both') {
+    const [a, b] = [0, 1].map(i => boxTeam(B, i, P.map(q => q.map(p => p.id))));
+    const L = [['Total yards', x => x.yards], ['Passing yards', x => x.pass], ['Rushing yards', x => x.rush], ['Lost to sacks', x => x.lost], ['Completions', x => `${x.cmp}/${x.att}`], ['First downs', x => x.first], ['Plays', x => x.plays], ['Yards per play', x => x.avg.toFixed(1)],
+      ['Interceptions', x => x.ints], ['Sacks', x => x.sacks], ['Broken up', x => x.pd], ['Out of downs', x => x.downs]];
+    return `<div class="bscore">${tabs}<div class="bteam"><div class="nm">${[0, 1].map(i => `<span>${T(tn(i), { c: tcol(i) })}</span>`).join('')}</div>${L.map(([l, f]) => `<div><b>${T(f(a))}</b><span>${T(l, { c: PAL.dim })}</span><b>${T(f(b))}</b></div>`).join('')}</div></div>`;
+  }
+  const sd = +tab, id = game.teams[sd], v = (p, k) => (B.pl[p.id] || {})[k] | 0;
+  const part = (name, heads, has, cells) => { const L = P[sd].filter(has); return L.length ? `<div class="th"><span>${T(name, { c: PAL.glow })}</span>${heads.map(h => `<b>${T(h, { c: PAL.dim })}</b>`).join('')}</div>` + L.map(p => `<div><span><i>${sprImg(p, TEAMS[id], 1)}</i>${T(p.name, { c: tcol(sd) })}</span>${cells(p).map(x => `<b>${T(x)}</b>`).join('')}</div>`).join('') : ''; };
+  return `<div class="bscore">${tabs}<div class="bplay">`
+    + part('Passing', ['C/A', 'YDS', 'TD', 'INT'], p => v(p, 'att') || v(p, 'sk'), p => [`${v(p, 'cmp')}/${v(p, 'att')}`, v(p, 'py'), v(p, 'ptd'), v(p, 'int')])
+    + part('Rushing', ['CAR', 'YDS', 'TD', 'LNG'], p => v(p, 'car'), p => [v(p, 'car'), v(p, 'ry'), v(p, 'rtd'), v(p, 'rl')])
+    + part('Catching', ['REC', 'YDS', 'TD', 'LNG'], p => v(p, 'tgt'), p => [`${v(p, 'rec')}/${v(p, 'tgt')}`, v(p, 'cy'), v(p, 'ctd'), v(p, 'cl')])
+    + part('Defense', ['TKL', 'SCK', 'INT', 'BRK'], () => true, p => [v(p, 'tk'), v(p, 'ds'), v(p, 'di'), v(p, 'pd')]) + '</div></div>';
+}
 const row = (h, cls) => `<div class="row ${cls || ''}">${h}</div>`, gapT = (s, c) => `<span class="gap">${T(s, { c: c || PAL.dim })}</span>`;
 const lab = s => `<div class="lab">${T(s, { s: 1, c: PAL.dim })}</div>`, lab2 = (a, b) => b ? `<div class="lab lr"><span>${T(a, { s: 1, c: PAL.dim })}</span><span class="r">${T(b, { s: 1, c: PAL.dim })}</span></div>` : lab(a);      // the small label over a row of the planning panel
 const RIMG = new Map();
@@ -4722,6 +4792,7 @@ function updateUI() {
   $('pauseBtn').style.visibility = ['title', 'mantel', 'how', 'levels', 'over', 'net', 'pp', 'netmsg', 'on', ...TPH].includes(ph) ? 'hidden' : 'visible';
   const cvr = $('cover'), big = (s, c) => `<div class="box">${T(s, { s: 4, c: c || PAL.glow, sh: '#000' })}</div>`, par = (s, c) => `<div class="box">${T(s, { c: c || PAL.w })}</div>`;
   const card = (title, body) => `<div class="card"><div class="hd">${T(title, { c: PAL.glow })}</div>${body}</div>`, gear = (label, cls) => btn('settings', label, { cls, raw: I('gear') });
+  const bar = h => `<div class="bar">${h}</div>`;
   const N = ui.net, code = s => `<div class="box">${T(s, { s: 6, c: PAL.glow, sh: '#000' })}</div>`;
   if (ui.pbMenu) { const [sd, f] = bookCtx(), st = BOOK.get(sd, f, ui.pbMenu);
     setHTML(cvr, st ? big(st.name) + par(`${f} ${sd === 'off' ? 'offense' : 'defense'}`, PAL.dim) + btn('pbRename', 'Rename') + btn('pbStar', st.star ? 'Unstar' : 'Star (keeps it first)') + btn('pbDel', ui.pbArm === ui.pbMenu ? 'Sure? Tap to delete' : 'Delete', { cls: ui.pbArm === ui.pbMenu ? 'warn' : '' }) + btn('pbX', 'Done', { cls: 'go' }) : btn('pbX', 'Done', { cls: 'go' })); }
@@ -4730,7 +4801,7 @@ function updateUI() {
   else if (ui.paused === 'turns') setHTML(cvr, big('Paused') + par(`Against ${ui.turn.opp.username}. Nothing is lost if you step away.`, PAL.dim) + btn('resume', 'Back to the game', { cls: 'go' }) + btn('turnList', 'Your games') + gear('Settings') + btn('turnQuit', ui.on && ui.on.arm === 'turnQuit|undefined' ? 'Sure? You lose this game' : 'Forfeit', { cls: ui.on && ui.on.arm === 'turnQuit|undefined' ? 'warn' : '' }));
   else if (ph === 'on') setHTML(cvr, onHTML(big, par, card));
   else if (ui.paused === 'forfeit') setHTML(cvr, big('Quit this game?') + par(`${tn(1 - mine())} wins by forfeit.`, PAL.dim) + btn('quitYes', 'Yes, forfeit') + btn('quitNo', 'Keep playing', { cls: 'go' }));
-  else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));
+  else if (ph === 'netmsg') setHTML(cvr, big(ui.netNote.title) + par(ui.netNote.sub, PAL.dim) + (ui.netNote.box ? boxHTML() : '') + (ui.netNote.rejoin ? btn('rejoin', 'Rejoin', { cls: 'go' }) : '') + btn('netMenu', 'Back to menu', { cls: ui.netNote.rejoin ? '' : 'go' }));
   else if (ph === 'pp') setHTML(cvr, ppHTML(big, par, card));
   else if (ph === 'net') setHTML(cvr, N.view === 'menu' ? big('Play human') + card('Online', btn('hChal', 'Challenge a friend', { cls: 'go' }) + btn('hRand', 'Find random opponent', { cls: 'go' }) + (ON.id ? btn('turns', 'Your games') : ''))
       + card('Same phone', btn('ppView', 'Pass & play', { cls: 'go' })) + card('Text a game link', btn('netHost', 'Create game') + btn('netJoinView', 'Join game'))
@@ -4745,12 +4816,12 @@ function updateUI() {
   else if (ph === 'levels') setHTML(cvr, big('Quick play') + LEVELS.map((l, i) => i < (SET.unlocked || 1) ? btn('quick', l, { v: l, on: ui.level === l }) : btn('quick', `${l} - win on ${LEVELS[i - 1]} to unlock`, { v: l, dis: true })).join('') + localWinChoices(par, card) + btn('quickGo', 'Play', { cls: 'go' }));
   else if (ph === 'cover') setHTML(cvr, big(ui.cover.title) + par(ui.cover.sub, PAL.dim) + btn('coverGo', ui.cover.btn, { cls: 'go' }) + (ui.cover.skip ? btn('tutQuit', 'Skip tutorial') : ''));
   else if (ph === 'over' && game.tour) setHTML(cvr, (game.dinner ? big('DINNER!', PAL.red) : '') + big(game.winner === 0 ? 'You win!' : `${tn(game.winner)} win`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
-    + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out.', PAL.dim) + btn('tNext', 'Continue', { cls: 'go' }));
+    + par(game.winner === 0 ? (game.final ? 'The Turkey Bowl is yours!' : `On to the ${ROUNDN[(game.tround | 0) + 1].toLowerCase()}.`) : 'Knocked out.', PAL.dim) + boxHTML() + bar(btn('tNext', 'Continue', { cls: 'go' })));
   else if (ph === 'over' && isTurns()) { const g = ui.turn.v.game, m = mine(), w = g.winner, d = g.rated && g.delta ? g.delta[m] : null, nm = ui.turn.opp.username;
     setHTML(cvr, big(w == null ? 'A draw' : w === m ? 'You win!' : `${tn(w)} wins`, w == null ? PAL.glow : tcol(w)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`)
       + par(g.reason === 'forfeit' ? (w === m ? `${nm} forfeited.` : 'You forfeited.') : g.reason === 'timeout' ? (w === m ? `${nm} missed two turns in a row and surrendered.` : 'You missed two turns in a row and surrendered.') : g.reason === 'expired' ? 'Nobody played two turns running. A draw.' : g.reason === 'downs' ? 'All the downs are played.' : w === m ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim)
-      + (d == null ? '' : par(`Rating ${d < 0 ? '' : '+'}${d}`, PAL.glow)) + btn('turnList', 'Your games', { cls: 'go' }) + btn('menu', 'Menu')); }
-  else if (ph === 'over') setHTML(cvr, (ui.unlockedNow ? par(`${ui.unlockedNow[0].toUpperCase() + ui.unlockedNow.slice(1)} unlocked!`, PAL.glow) : '') + (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() ? (ui.overNote ? par(ui.overNote, PAL.glow) : ui.rematch ? par('Waiting for opponent...', PAL.glow) : btn('rematch', 'Rematch', { cls: 'go' })) : btn('again', 'Play again', { cls: 'go' })) + btn('menu', 'Menu'));
+      + (d == null ? '' : par(`Rating ${d < 0 ? '' : '+'}${d}`, PAL.glow)) + boxHTML() + bar(btn('turnList', 'Your games', { cls: 'go' }) + btn('menu', 'Menu'))); }
+  else if (ph === 'over') setHTML(cvr, (ui.unlockedNow ? par(`${ui.unlockedNow[0].toUpperCase() + ui.unlockedNow.slice(1)} unlocked!`, PAL.glow) : '') + (game.dinner ? big('DINNER!', PAL.red) + par('Grandma: ' + (ui.dinLine = ui.dinLine || pickLine('dinner').replace(/^DINNER! /, '')), PAL.glow) : '') + big(`${tn(game.winner)} wins!`, tcol(game.winner)) + par(`${tn(0)} ${game.score[0]} - ${game.score[1]} ${tn(1)}`) + par(game.mode === 'cpu' && game.winner === 0 ? 'You get the last slice of pie.' : 'Loser does the dishes.', PAL.dim) + (isNet() && (ui.overNote || ui.rematch) ? par(ui.overNote || 'Waiting for opponent...', PAL.glow) : '') + boxHTML() + bar((!isNet() ? btn('again', 'Play again', { cls: 'go' }) : ui.overNote || ui.rematch ? '' : btn('rematch', 'Rematch', { cls: 'go' })) + btn('menu', 'Menu')));
   else if (ph === 'tutAsk') setHTML(cvr, big('First time?') + par('Play one down on offense and one on defense, with tips. About two minutes.', PAL.dim) + btn('tutGo', 'Tutorial', { cls: 'go' }) + btn('tutSkip', 'Skip'));
   else if (ph === 'tutDone') setHTML(cvr, big("That's the tutorial") + par("You'll learn more when you play a real game. Good luck!", PAL.dim) + (ui.tutTo === 'tour' ? btn('tour', 'On to the Turkey Bowl', { cls: 'go' }) + btn('menu', 'Main menu') : btn('menu', 'Main menu', { cls: 'go' })));
   { const bk = ui.pbMenu ? null : ui.settings ? 'settingsX' : ui.paused ? null : ph === 'levels' ? 'menu' : ph === 'pp' ? 'friend' : ph === 'net' ? { menu: 'netMenu', join: 'netCancel' }[N.view] : ph === 'tSetup' ? 'menu' : ph === 'tQB' ? 'tSee' : ph === 'tEnd' ? 'tDone' : (ph === 'tDraft' && !(ui.tour && ui.tRev)) || ph === 'tBracket' ? 'menu' : null, bb = $('backBtn');      // one Back (or Menu), always top left
@@ -4759,6 +4830,7 @@ function updateUI() {
   $('pop').classList.toggle('show', !!ui.card); if (ui.card) { $('pcard').classList.toggle('team', ui.card.team != null); setHTML($('pcard'), cardHTML(ui.card)); }
   { const tv = TPH.includes(ph) && !ui.settings; $('tour').classList.toggle('show', tv); if (tv) setHTML($('tour'), tourHTML()); $('tour').classList.toggle('mid', ph === 'tSetup'); }
   cvr.classList.toggle('show', !!ui.paused || !!ui.settings || !!ui.pbMenu || ['cover', 'over', 'how', 'levels', 'net', 'pp', 'netmsg', 'on', 'tutAsk', 'tutDone'].includes(ph));
+  cvr.classList.toggle('end', !!cvr.querySelector('.bscore'));
   { const on = ph === 'on' && !ui.settings && !ui.paused; cvr.classList.toggle('on', on); cvr.classList.toggle('busy', on && !!ui.on.busy); }
   if (ph === 'net' && N.view === 'join' && $('code') && document.activeElement !== $('code')) $('code').focus();
   $('title').classList.toggle('show', (ph === 'title' || ph === 'mantel') && !ui.settings);
