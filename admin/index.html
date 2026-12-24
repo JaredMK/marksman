@@ -269,6 +269,9 @@ const GROUPS = [
     { k: 'clockMin', l: 'Game clock', h: 'Whoever is ahead when it runs out wins.', min: 3, max: 20, d: 15, u: 'min' },
     { k: 'runoff', l: 'Clock used between plays', h: 'Higher means fewer plays per game.', min: 0, max: 40, d: 35, u: 'sec' },
   ] },
+  { t: 'Daily drive', s: [
+    { k: 'daily', l: 'Daily drive', h: 'One drive a day from midfield, four downs, the same lineups and defense for everyone. Off takes it off the menu; a drive someone has already started can still be finished.', on: 1 },
+  ] },
   { t: 'During a game', s: [
     { k: 'liveThrow', l: 'Live throw', h: 'Lets players tap a receiver during the play to throw. Not used in online games.', on: 0 },
     { k: 'liveThrowPct', l: 'Live throw speed', h: 'How fast those plays run. 100 is full speed.', min: 50, max: 100, d: 75, u: '%', needs: 'liveThrow' },
