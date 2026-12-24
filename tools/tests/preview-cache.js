@@ -2,9 +2,9 @@
 // Also: the throw-time handle on the timeline carries its football.   node tools/tests/preview-cache.js
 const { open, act, autoPlay, sleep, done } = require('./lib.js'), assert = require('assert');
 (async () => {
-  const { browser, page, errors } = await open({}); let ok = true, msg = 'the preview is reused until the plan changes; the throw handle has its ball';
+  const { browser, page, errors } = await open({ seedStorage: { turkeybowl: '{"tutDone":true,"seenWish":true}' } }); let ok = true, msg = 'the preview is reused until the plan changes; the throw handle has its ball';
   try {
-    await autoPlay(page, () => BB.ui.phase === 'planOff', { maxSteps: 100 });
+    await autoPlay(page, () => BB.ui.phase === 'planOff', { maxSteps: 300 });      // a returning player's Quick Play (a first visit gets Coach's play already drawn)
     await act(page, 'preset', 'go'); await sleep(200);
     const fresh = () => page.evaluate(() => { const u = BB.ui, p = u.offPlan, o = { offTeam: BB.teamPlayers(BB.game.teams[BB.game.offense], 'off'), defTeam: BB.teamPlayers(BB.game.teams[1 - BB.game.offense], 'def'), preview: 'off', ghosts: u.defPlan.players.map(d => ({ x: d.x, y: d.y })) };
       return JSON.stringify(BB.runPlay(p, null, u.los, o)) === JSON.stringify(u.preview); });

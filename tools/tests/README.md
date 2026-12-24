@@ -15,6 +15,7 @@ Headless Chromium through Playwright (`require('playwright')`; elsewhere `npm i 
 | `node tools/tests/goal-line.js` | An end-zone catch scores before a same-step tackle; server-resolved plays keep the old ruling | ~2 s |
 | `node tools/tests/result-hold.js` | The result waits for the first Next of a game; "Last play" on the board; the Live throw hint | ~60 s |
 | `node tools/tests/refresh-audible.js` | Refresh and Audible: three entirely different lineups, once per side and drive; vs the computer, Pass & play, live (two pages), saved games and the admin limits. `SHOTS=dir` also writes screenshots | ~20 s |
+| `node tools/tests/daily.js` | Quick start, sharing and the daily drive: a first visit reaches a real play in two taps with Coach's play drawn; the daily drive is midfield, four downs, no first downs, the same lineups and defense for two players, kept after every play, one try a day; Share gives the words and a link; a shared link opens the drive; the admin switch hides it; link-preview tags. `SHOTS=dir` also writes screenshots | ~45 s |
 | `node tools/tests/admin.js` | The admin page over a made-up database: its numbers, naming a player, what Settings saves, and that its settings match the game's `RULES.SPEC`. `SHOTS=dir` also writes screenshots | ~5 s |
 | `node tools/tests/app-live.js` | The iPhone app's shell (`app/src/app.js`) in a browser: starts offline on its built-in game, picks up a newer page from the website on the next start, and falls back when that page is broken, not the game, needs a newer app, or the admin switch is off | ~60 s |
 | `node tools/tests/monkey.js [seed=7] [taps=600]` | Seeded random taps and drags across every screen except live online; no page errors | ~75 s |
@@ -24,3 +25,5 @@ Each prints `PASS` or `FAIL` and exits 0 or 1. Run both after any change to `pla
 `lib.js` also has `autoPlay(page, until)`, which presses the highlighted button and fills in whatever the plan still needs, and `fire(page, action, value)`, which runs an action the game normally takes from a tap on the field.
 
 The sim fingerprint: `node analysis/fingerprint.js` (about 70 s) must print the hash named in its first line.
+
+The link-preview pictures (`assets/share.png`, `assets/share-daily.png`) are drawn by `node tools/make-share.js` in the game's own pixel font.
