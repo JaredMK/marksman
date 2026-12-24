@@ -73,6 +73,7 @@ button.need{border-style:dashed;border-color:var(--glow);animation:blink 1s step
 button.need:disabled{opacity:1}
 button.go.pulse{animation:ready .9s steps(1) infinite}
 button.warn{background:var(--red);border-color:var(--red)}
+button.apl{display:flex;align-items:center;justify-content:center;gap:7px;background:#fff;border-color:#fff;color:#000;font:600 19px -apple-system,BlinkMacSystemFont,'Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:0}button.apl svg{width:17px;height:17px;fill:#000;margin-top:-3px}
 /* the QB's read slots: an empty dashed circle per slot, filled with the receiver's colours once picked */
 .slot{flex:none;min-height:0;padding:0;border:0;background:none;box-shadow:none;line-height:0}
 button.slot:disabled{opacity:1}
@@ -3868,6 +3869,7 @@ const actions = {
       await onGames();
     }, k === 'open' ? 'Opening the game...' : '');
   },
+  onReport(id) { if (!onArm('onReport|' + id)) return; onRun(async () => { await ON.rpc('report_username', { p_user: id }); ui.on.msg = 'Name reported. Thanks, we will look at it.'; }); },      // an offensive username: the server keeps who reported whom and the name as it was, for the admins
   qJoin() { ui.on.view = 'games'; onRun(qJoin); },
   qLeave() { onRun(async () => { await ON.rpc('queue_leave'); await onGames(); }); },
   pushOn() { const n = nativePush(); if (n) { n.postMessage({}); return; } onRun(async () => { await ON.pushOn(); ui.on.msg = 'Notifications are on.'; }); },      // the iOS app asks the phone itself, and answers through turkeyBowlPushToken or turkeyBowlPushStatus
@@ -4124,7 +4126,8 @@ function onHTML(big, par, card) {
   const o = ui.on, me = ON.me, v = o.view, hd = (s, c) => `<div class="hd">${T(s, { c: c || PAL.w })}</div>`, orow = h => row(h, 'orow');
   const inp = (id, hint, extra) => `<input class="oin" id="${id}" value="${esc($(id) ? $(id).value : o[id] || '')}" placeholder="${hint}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="${hint}" ${extra || ''}>`;
   const say = (o.busy ? par(o.busy, PAL.dim) : '') + (o.err ? par(o.err, '#ff9a8a') : o.msg ? par(o.msg, PAL.glow) : ''), back = btn('onBack', 'Back');
-  if (v === 'signin') return big('Play human') + par('Each player has 24 hours to make their play.', PAL.dim) + say + btn('onApple', 'Sign in with Apple', { cls: 'go' }) + back;      // Apple only: no email sign-in, so no mail service is needed
+  const report = p => btn('onReport', o.arm === 'onReport|' + p.id ? 'Send report?' : 'Report name', { v: p.id, cls: o.arm === 'onReport|' + p.id ? 'warn' : '' });
+  if (v === 'signin') return big('Play human') + par('Each player has 24 hours to make their play.', PAL.dim) + say + `<button data-a="onApple" class="apl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg><span>Sign in with Apple</span></button>` + back;      // Apple only: no email sign-in, so no mail service is needed. Apple's own look for this one button (white on a dark screen, its logo, the system font), not the game's
   if (v === 'name' || (v === 'profile' && me)) { const pf = v === 'profile';
     return big(pf ? me.username : 'Pick a name') + par(pf ? `Rating ${me.rating}. ${me.wins} won of ${me.games} rated games.` : 'Friends find you by it. 3 to 14 letters and numbers.', PAL.dim)
       + (pf && o.stats ? par([`Quick play: ${o.stats.quick.won} won of ${o.stats.quick.played}`, `Turkey Bowls won: ${o.stats.bowls}`, `Pass & play games: ${o.stats.pass}`, o.stats.live.played ? `Live games: ${o.stats.live.won} won of ${o.stats.live.played}` : ''].filter(Boolean).join('. ') + '.', PAL.dim) : '') + say + inp('oname', 'Name', 'maxlength="14"')
@@ -4134,7 +4137,7 @@ function onHTML(big, par, card) {
     return big('Your games') + par(`${me.username}, rating ${me.rating}`, PAL.dim) + say + (L && !G.length ? par('No games yet. Ask a friend, or play someone new.', PAL.dim) : '')
       + G.map(g => { const s = gState(g), sc = g.state.score, b = (k, label, go) => { const a = o.arm === `gDo|${k}:${g.id}`; return btn('gDo', a ? 'Sure?' : label, { v: `${k}:${g.id}`, cls: go ? 'go' : a ? 'warn' : '' }); };
           return card(`${g.opp.username} (${g.opp.rating})`, (g.status === 'invited' ? '' : hd(`You ${sc[g.me]} - ${sc[1 - g.me]}${g.rated ? ', rated' : ''}`)) + hd(s.t, s.mine ? PAL.glow : PAL.dim)
-            + (s.k === 'invite' ? row(b('accept', 'Accept', true) + b('decline', 'No thanks')) : s.k === 'asked' ? b('quit', 'Take it back') : s.k === 'watch' ? b('open', 'Watch', true) : s.k === 'play' ? row(b('open', 'Play', true) + b('quit', 'Forfeit')) : s.k === 'wait' ? b('quit', 'Forfeit') : '')); }).join('')
+            + (s.k === 'invite' ? row(b('accept', 'Accept', true) + b('decline', 'No thanks')) : s.k === 'asked' ? b('quit', 'Take it back') : s.k === 'watch' ? b('open', 'Watch', true) : s.k === 'play' ? row(b('open', 'Play', true) + b('quit', 'Forfeit')) : s.k === 'wait' ? b('quit', 'Forfeit') : '') + report(g.opp)); }).join('')
       + (L && L.queued ? card('Find random opponent', hd('Searching...', PAL.dim) + btn('qLeave', 'Stop searching')) : btn('qJoin', 'Find random opponent')) + orow(btn('onView', 'Challenge', { v: 'challenge' }) + btn('onView', 'Friends', { v: 'friends' }))
       + ((nativePush() || ON.pushOk()) && !ON.pushed ? btn('pushOn', 'Turn alerts on') : '') + orow(btn('onView', 'Profile', { v: 'profile' }) + btn('onBack', 'Back')); }
   if (v === 'challenge') { const F = (o.fr || { friends: [] }).friends.filter(f => f.status === 'accepted');      // a friend from the list, or anyone by username
@@ -4145,7 +4148,7 @@ function onHTML(big, par, card) {
   if (v === 'friends') { const F = o.fr || { friends: [], blocked: [] };
     return big('Friends') + say + inp('ofriend', 'A friend\'s name', 'maxlength="14"') + orow(btn('onAdd', 'Add', { cls: 'go' }) + btn('onInvite', 'Copy my link'))
       + F.friends.map((f, i) => { const b = (k, label, go) => { const a = o.arm === `fDo|${k}:${i}`; return btn('fDo', a ? 'Sure?' : label, { v: `${k}:${i}`, cls: go ? 'go' : a ? 'warn' : '' }); };
-          return card(`${f.username} (${f.rating})`, f.status === 'accepted' ? row(b('play', 'Challenge', true) + b('remove', 'Remove') + b('block', 'Block')) : f.incoming ? hd('Wants to be friends', PAL.glow) + row(b('accept', 'Accept', true) + b('decline', 'No') + b('block', 'Block')) : hd('Asked', PAL.dim) + b('remove', 'Take it back')); }).join('')
+          return card(`${f.username} (${f.rating})`, (f.status === 'accepted' ? row(b('play', 'Challenge', true) + b('remove', 'Remove') + b('block', 'Block')) : f.incoming ? hd('Wants to be friends', PAL.glow) + row(b('accept', 'Accept', true) + b('decline', 'No') + b('block', 'Block')) : hd('Asked', PAL.dim) + b('remove', 'Take it back')) + report(f)); }).join('')
       + (F.blocked.length ? par('Blocked', PAL.dim) + F.blocked.map((f, i) => card(f.username, btn('fDo', 'Unblock', { v: `unblock:${i}` }))).join('') : '') + btn('onView', 'Back', { v: 'games' }); }
   return big('Play by turns') + say + (o.busy ? '' : btn('turns', 'Try again', { cls: 'go' })) + back;
 }

@@ -10,6 +10,7 @@ Headless Chromium through Playwright (`require('playwright')`; elsewhere `npm i 
 | `node tools/tests/box-score.js` | The final stats: 3,840 plays add up, then the end screen after Quick Play, Pass & play, Turkey Bowl, live (two pages) and by turns (a stubbed server); a saved game keeps its stats. `SHOTS=dir` also writes screenshots | ~85 s |
 | `node tools/tests/save-and-analytics.js` | A saved game survives How to play, Pass & play asks before replacing it, and failed analytics sends back off | ~15 s |
 | `node tools/tests/forfeit-id.js` | Play by turns: the game tapped is the one forfeited, even if the list reorders before "Sure?" | ~5 s |
+| `node tools/tests/report-name.js` | Play by turns: Report name asks first, then sends that player's id; the sign-in button has Apple's look. `SHOTS=dir` also writes screenshots | ~5 s |
 | `node tools/tests/peer-load.js` | PeerJS (live rooms) is fetched only when a live room is wanted, once, again after a failed try, and from inside the iPhone app there | ~5 s |
 | `node tools/tests/preview-cache.js` | The planning preview is run again only when a plan or setting changes, and always matches a fresh run; the throw-time handle has its football | ~10 s |
 | `node tools/tests/goal-line.js` | An end-zone catch scores before a same-step tackle; server-resolved plays keep the old ruling | ~2 s |

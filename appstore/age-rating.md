@@ -7,8 +7,9 @@ Expected result: **4+**
 | Parental Controls | No |
 | Age Assurance | No |
 | Unrestricted Web Access | No |
-| User-Generated Content | No (plays are only seen by the opponent in that game; no profiles, posts or sharing) |
-| Messaging and Chat | No (online play sends only play calls and the score; there is no chat) |
+| User-Generated Content | No (Apple's definition is "broad distribution of content created by users". The only thing a player makes that another sees is a 3 to 14 character username, shown to opponents and friends) |
+| Messaging and Chat | No (no chat and no free text between players; games send only play calls and the score) |
+| Social Media | No (no feed) |
 | Advertising | No |
 | Profanity or Crude Humor | None |
 | Horror/Fear Themes | None |
@@ -26,6 +27,9 @@ Expected result: **4+**
 | Contests | None |
 | Gambling (real money) | No |
 | Loot Boxes | No |
-| Made for Kids | No (leave unchecked: it is a general-audience game, and Kids category rules forbid third-party analytics) |
+| Made for Kids | No (leave unchecked: a general-audience game, and Kids category rules forbid third-party analytics) |
 
-Note: the only borderline line is Grandma's bathroom-break quip "Too much cider" (a family Thanksgiving, no drinking shown). "None" for Alcohol keeps 4+; answering "Infrequent/Mild" would move the app to 13+.
+Notes
+- Checked 2026-12-24: the game's text has no bathroom or drinking joke any more (an older version had Grandma's "Too much cider"). If one comes back, Profanity or Crude Humor becomes Infrequent/Mild.
+- The age form and App Review guideline 1.2 are separate tests. For 1.2 the game has a name filter, Block, Report name and a contact address (support page).
+- Definitions: https://developer.apple.com/help/app-store-connect/reference/age-ratings
