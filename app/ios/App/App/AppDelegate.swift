@@ -51,12 +51,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        print("Push registration failed: \(error.localizedDescription)")
+        NativeBridge.shared.call("turkeyBowlPushStatus", ["Could not register this phone for notifications. Try again."])
     }
 
     // Show notifications while the game is open, too.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            DispatchQueue.main.async {
+                NativeBridge.shared.call("turkeyBowlOpenGames", [])
+            }
+        }
+        completionHandler()
     }
 }
