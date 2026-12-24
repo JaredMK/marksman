@@ -495,9 +495,10 @@ const CONFIG = {
     adaptCtx: 0.5,                         // a snap from the same down, distance or formation counts this much extra (each)
     adaptKeep: 24, adaptMin: 0.25,         // snaps remembered; how sure it must be before it goes looking for the counter
     filmPrior: 1.5, filmOther: 0.4,        // film: snaps of yours it takes to trust the film halfway; how much a snap from another formation counts
-    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2, film: 0.75, learn: 1, scout: 12 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search, film: how far it trusts your actual drawings run again (0 = never), learn: how hard its own results this game move its calls, scout: snaps of yours it takes into the next game on this device (0 = every game starts cold)
+    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2, film: 0.75, learn: 1, scout: 12, match: 1, rethrow: 2 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search, film: how far it trusts your actual drawings run again (0 = never), learn: how hard its own results this game move its calls, scout: snaps of yours it takes into the next game on this device (0 = every game starts cold)
     medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 2 },
     easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0,   counters: 0 },
+    matchDepth: 7, matchEdge: 0.03, liveAt: [1.2, 1.7], rethrowPrior: 1,      // against a Live thrower: how deep the zone in front of each receiver sits, how much better than its best playbook zone it rates those calls before trying them, and the moments it expects the ball to come out
     refreshGain: 1, audibleGain: 3, easyCall: 0.15,      // Refresh and Audible: what a new lineup must promise (points of scoring chance in the trained table) before the computer spends one; Easy just does it on this share of downs
   },
 };
@@ -1192,7 +1193,7 @@ const hands = r => (statOf(r, 'hands') - 50) / 50 * CONFIG.stats.hands;
 // No tap: he holds the ball (a rusher can still get him); at giveUp he tucks it and runs, as if Run had been tapped. The command is part of the plan, so the same plans and tap replay exactly
 function liveQB(s) {
   const Q = CONFIG.qb, q = s.qb, c = s.live.cmd;
-  { const o = {}; for (const r of s.reads) o[r.i] = throwWindow(s, r).x; (s.open = s.open || [])[s.step] = o; }      // how open each man looks right now: the rings on the field show it
+  if (!s.lite) { const o = {}; for (const r of s.reads) o[r.i] = throwWindow(s, r).x; (s.open = s.open || [])[s.step] = o; }      // how open each man looks right now: the rings on the field show it (nothing to draw in the computer's own trial runs, and working it out is most of the cost of a Live play)
   if (c && s.step >= c.step) {
     if (c.to === 'run') return tuck(s, false);
     const r = s.off[c.to]; if (r && r.path) { let near = 99; for (const d of s.def) if (d.stun <= 0 && !d.eng) near = Math.min(near, dist(d, q));
@@ -1717,6 +1718,22 @@ const AI = (() => {
     { id: 'allBlitz',  cat: 'blitz',    build(D) { for (const d of D) d.assign = blitz(); } },
   ];
   function defPlan(i, form, O, los, names) { const p = makeDefPlan(form, names); DEF_PLAYS[i].build(p.players, O, los); p.call = DEF_PLAYS[i].id; return p; }
+  // Calls kept for a Live thrower, who picks his man after the snap: a zone a few yards in front of each receiver, taken by the nearest defender, who sits there until the ball is in the air and then breaks on it.
+  // The spare defender plays deep in the middle, or comes. Not in the trained tables: planDefense rates them by trying them.
+  function matchUp(D, O, los, y, r, spare) {
+    const used = new Set();
+    for (let t = 1; t < O.length; t++) { let b = -1, bd = 1e9; D.forEach((d, i) => { const dd = dist(d, O[t]); if (!used.has(i) && dd < bd) { bd = dd; b = i; } }); if (b < 0) break; used.add(b); D[b].assign = zone(O[t].x, los + y, r); }
+    D.forEach((d, i) => { if (!used.has(i)) d.assign = spare(); });
+  }
+  const mid = (los, y, r) => zone(CONFIG.field.width / 2, los + y, r);
+  const LIVE_PLAYS = [
+    { id: 'matchDeep', build(D, O, los) { const K = CONFIG.ai; matchUp(D, O, los, K.matchDepth, 3, () => mid(los, K.freeDepth, K.freeRange)); } },
+    { id: 'matchWide', build(D, O, los) { const K = CONFIG.ai; matchUp(D, O, los, K.matchDepth, 4, () => mid(los, K.matchDepth + 8, 9)); } },
+    { id: 'matchRush', build(D, O, los) { matchUp(D, O, los, CONFIG.ai.matchDepth, 3, blitz); } },
+    { id: 'matchHigh', build(D, O, los) { const K = CONFIG.ai; matchUp(D, O, los, K.matchDepth + 2, 4, () => mid(los, K.matchDepth + 10, 9)); } },
+    { id: 'wall',      build(D, O, los) { const W = CONFIG.field.width; leftToRight(D, [0, 1, 2, 3]).forEach((i, k) => D[i].assign = zone(W * (1 + 2 * k) / 8, los + CONFIG.ai.matchDepth + 2, 4)); } },      // four across, no one deep
+  ];
+  function livePlan(k, form, O, los, names) { const p = makeDefPlan(form, names); LIVE_PLAYS[k].build(p.players, O, los); p.call = LIVE_PLAYS[k].id; return p; }
 
   // "random play": what a button-masher would draw. The baseline the trained AI has to beat.
   function randomOffense(form, los, names, rng) {
@@ -1888,6 +1905,13 @@ const AI = (() => {
     return i !== cur && q[i] - q[cur] >= CONFIG.ai.audibleGain ? i : -1;
   }
   const sim = (op, dp, c, rng) => valueOf(c.los, c.down, runPlay(op, dp, c.los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: c.offTeam, defTeam: c.defTeam }).result);
+  // a Live thrower chooses after the snap: against each coverage he is given the best of a few moments and every man out, not the throw he happened to make last time
+  function simLive(op, dp, c, rng) {
+    const seed = (rng() * 2 ** 31) | 0, P = op.players; let best = -1;
+    for (const t of CONFIG.ai.liveAt) for (let i = 1; i < P.length; i++) if (P[i].assign && P[i].assign.type === 'route')
+      best = Math.max(best, valueOf(c.los, c.down, runPlay(Object.assign({}, op, { live: { cmd: { step: Math.round(t / CONFIG.sim.dt), to: i } } }), dp, c.los, { seed, lite: true, offTeam: c.offTeam, defTeam: c.defTeam }).result));
+    return best < 0 ? sim(op, dp, c, rng) : best;
+  }
   // with drafted players on the field the trained table is only a starting point (it learned on the Quick Play teams), so more ideas get tried out in the sim, which does know the stats
   const statWide = c => (c.offTeam || []).concat(c.defTeam || []).some(p => p && p.s) ? CONFIG.ai.statCands : 0;
   // c: { level, los, down, form, defForm, names, defNames, mem, rng, offTeam, defTeam }
@@ -1927,21 +1951,23 @@ const AI = (() => {
     const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return plans[Math.floor(rng() * (plans.length - (L.noise >= 1 ? 1 : 0)))];   // easy never sends everyone
     // a Live thrower picks his man after the snap: man coverage and all-out rushes cannot hold up against that, so against one it stays in zones
-    const pool = L.film && livePasser(c.mem) ? plans.map((_, i) => i).filter(i => zoneCall(plans[i])) : plans.map((_, i) => i);
-    const cands = pool.sort((a, b) => q[a] - q[b]).slice(0, L.cands + statWide(c));
-    const film = filmOf(c.mem && c.mem.off, c.offForm.name, L.film, new Set(offs.filter(Boolean).map(offSig))), seen = () => replayOff(film.obs[draw(film.w, rng)], c.offForm, c.los, c.offNames);      // what they have actually drawn, run again from this formation
-    if (L.counters && (G.lam >= CONFIG.ai.adaptMin || film)) {   // they have a habit: make sure what stops it is on the table
+    const live = !!L.film && livePasser(c.mem), pool = live ? plans.map((_, i) => i).filter(i => zoneCall(plans[i])) : plans.map((_, i) => i);
+    if (live && L.match) { const best = Math.min(...pool.map(i => q[i])); LIVE_PLAYS.forEach((pl, k) => { pool.push(plans.length); plans.push(livePlan(k, c.form, O, c.los, c.names)); q.push(best - CONFIG.ai.matchEdge + learned(c.mem, 'def', pl.id, c.offForm.name, L.learn)); }); }
+    const cands = pool.sort((a, b) => q[a] - q[b]).slice(0, live && L.rethrow ? pool.length : L.cands + statWide(c));
+    const film = filmOf(c.mem && c.mem.off, c.offForm.name, L.film, new Set(live && L.rethrow ? [] : offs.filter(Boolean).map(offSig))), seen = () => replayOff(film.obs[draw(film.w, rng)], c.offForm, c.los, c.offNames);      // what they have actually drawn, run again from this formation (a Live thrower's playbook-shaped plays too: the model's quarterback works through his reads, and he does not)
+    const re = live && film ? L.rethrow | 0 : 0;      // against a Live thrower every call left in the pool is tried, against his own plays, with the throw chosen again each time
+    if (!re && L.counters && (G.lam >= CONFIG.ai.adaptMin || film)) {   // they have a habit: make sure what stops it is on the table
       const top = (film && film.lam >= 0.5 && replayOff(film.last, c.offForm, c.los, c.offNames)) || offs[argmax(guess)]; for (const [, i] of pool.map(i => [sim(top, plans[i], c, rng), i]).sort((a, b) => a[0] - b[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
-    const score = cands.map(i => L.prior * q[i]);
-    for (let m = 0; m < L.samples; m++) {
-      const op = (film && rng() < film.lam && seen()) || offs[draw(guess, rng)];
-      cands.forEach((i, k) => score[k] += sim(op, plans[i], c, rng));
+    const n = re || L.samples, prior = re ? CONFIG.ai.rethrowPrior : L.prior, score = cands.map(i => prior * q[i]);
+    for (let m = 0; m < n; m++) {
+      const op = (film && (re || rng() < film.lam) && seen()) || offs[draw(guess, rng)];
+      cands.forEach((i, k) => score[k] += re && op.live ? simLive(op, plans[i], c, rng) : sim(op, plans[i], c, rng));
     }
-    const s = score.map(v => v / (L.prior + L.samples));
+    const s = score.map(v => v / (prior + n));
     return plans[cands[L.temp ? draw(softmax(s, L.temp * sure, -1), rng) : argmax(s.map(v => -v))]];
   }
-  return { OFF_PLAYS, DEF_PLAYS, TIMING, offPlan, defPlan, randomOffense, randomDefense, sitKey, vKey, qOff, qDef, qForm, qTime, V, valueOf, pressLook,
+  return { OFF_PLAYS, DEF_PLAYS, LIVE_PLAYS, TIMING, offPlan, defPlan, livePlan, randomOffense, randomDefense, sitKey, vKey, qOff, qDef, qForm, qTime, V, valueOf, pressLook,
            softmax, draw, argmax, newMemory, classifyOff, classifyDef, observe, learn, carry, replayOff, replayDef, lean, offSig, defSig, pickFormation, wantsRefresh, pickAudible, planOffense, planDefense, clockMode, setPolicy(p) { POL = p; } };
 })();
 
