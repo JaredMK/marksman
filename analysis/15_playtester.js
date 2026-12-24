@@ -3,9 +3,13 @@
 // on offense, three routes, nobody blocks, and a Live throw at the best moment to the best man (the bot tries a grid of moments and men and keeps the best, which gains what the tester gained: about 9.5 yards a play).
 //
 //   node analysis/15_playtester.js play/index.html 48 hard mix oracle=1 zy=11 carry
-//   args: the page to test, games, level, then flags. mix: random routes. oracle=1: best-moment Live thrower. zy=11: depth of the bot's two zones.
-//   carry: the computer keeps its scouting from game to game, as it does on a phone. defOnly / offOnly: measure one side of the ball.
-// Before this change Hard lost 24 of 24 to this bot; after it, 25 of 48.
+//   args: the page to test, games, level, then flags. mix: random routes. oracle=1: best-moment Live thrower. jit=0.3: his tap lands up to 0.3 s early or late (misses about 1 throw in 4, as the tester does). zy=11: depth of the bot's two zones.
+//   hard.<setting>=<n>: one of CONFIG.ai.hard's numbers, changed for this run. carry: the computer keeps its scouting from game to game, as it does on a phone. defOnly / offOnly: measure one side of the ball.
+// Hard against this bot, in games won by Hard:
+//   before it kept the plays you draw (Dec 22):                          0 of 24
+//   keeping them, zones only against a Live thrower (Dec 23):            27 of 48 (56%); 33 of 48 with jit=0.15; 41 of 48 with jit=0.3
+//   a zone in front of each receiver, the throw chosen again (Dec 24):   122 of 192 (64%); 89 of 96 with jit=0.15; 91 of 96 with jit=0.3
+// The line under the result counts drives: against the best-moment thrower the bot scored on 94% of its drives before Dec 24 and on 86% after.
 'use strict';
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs');
@@ -48,6 +52,7 @@ function runLive(B, op, dp, los, opts, o) {
 function runOracle(B, op, dp, los, opts, o, down) {    // a thrower who has seen it all before: best of a grid of moments and men
   let best = null; const C = B.CONFIG;
   for (let t = 1.0; t <= 2.25; t += 0.25) for (const to of [1, 2, 3]) { op.live = { cmd: { step: Math.round(t / C.sim.dt), to } }; const r = B.runPlay(op, dp, los, opts), v = B.AI.valueOf(los, down, r.result); if (!best || v > best.v) best = { v, r, cmd: op.live.cmd }; }
+  if (o.jit) { op.live = { cmd: { step: Math.max(20, best.cmd.step + Math.round((o.rng() * 2 - 1) * o.jit / C.sim.dt)), to: best.cmd.to } }; return B.runPlay(op, dp, los, opts); }      // his hand is not exact: the tap lands up to jit seconds early or late
   op.live = { cmd: best.cmd }; return best.r;
 }
 function runProxy(B, op, dp, los, opts, o, down) {   // one look at the play with no throw, then the best-looking moments tried for real
@@ -63,7 +68,7 @@ function runProxy(B, op, dp, los, opts, o, down) {   // one look at the play wit
 }
 function playGame(B, level, rng, first, o, st) {
   const A = B.AI, g = B.game; B.newGame({ offense: first });
-  const mem = A.newMemory(o.carry ? st.scout : null); let downs = 0;                      // bot is side 0, computer side 1
+  const mem = A.newMemory(o.carry ? st.scout : null); let downs = 0; o.rng = rng;                      // bot is side 0, computer side 1
   const pref = ['Tight', 'Blitz look', 'Box'];
   while (g.winner == null && downs < 600) {
     const off = g.offense, los = g.los, down = g.down;
@@ -87,19 +92,22 @@ function playGame(B, level, rng, first, o, st) {
       const a = B.advance(los, down, r.result); st.cn++; st.cy += r.result.type === 'td' ? B.CONFIG.field.length - los : a.gain || 0; if (r.result.type === 'sack') st.cs++;
       st.calls[op.call] = st.calls[op.call] || [0, 0, 0]; st.calls[op.call][0]++; st.calls[op.call][1] += a.gain || 0; if (r.result.type === 'sack') st.calls[op.call][2]++;
     }
-    B.applyResult(r.result); downs++;
+    const sc = g.score[off]; B.applyResult(r.result); downs++;
+    if (g.score[off] > sc || g.offense !== off || g.winner != null) { st[off ? 'cd' : 'bd']++; if (g.score[off] > sc) st[off ? 'ct' : 'bt']++; }      // drives, and the ones that scored
   }
   if (A.carry) st.scout = A.carry(mem, level);
   return g.winner;
 }
 if (!isMainThread) {
-  const w = workerData, B = load(w.file), rng = B.rngMake(w.seed), st = { bn: 0, by: 0, bs: 0, bi: 0, cn: 0, cy: 0, cs: 0, calls: {}, bot: 0, games: 0 };
+  const w = workerData, B = load(w.file), rng = B.rngMake(w.seed); for (const k in w.o) if (k.startsWith('hard.')) B.CONFIG.ai.hard[k.slice(5)] = w.o[k];      // hard.rethrow=0 and the like: one of Hard's settings, for this run only
+  const st = { bn: 0, by: 0, bs: 0, bi: 0, cn: 0, cy: 0, cs: 0, calls: {}, bot: 0, games: 0, bd: 0, bt: 0, cd: 0, ct: 0 };
   for (let k = 0; k < w.games; k++) { if (playGame(B, w.level, rng, (k + w.k) % 2, w.o, st) === 0) st.bot++; st.games++; }
   parentPort.postMessage(st);
 } else (async () => {
   const [file, games = 40, level = 'hard', ...flags] = process.argv.slice(2), o = {}; for (const f of flags) { const [k, v] = f.split('='); o[k] = v == null ? 1 : +v; }
   const W = 4, t0 = Date.now(), res = await Promise.all(Array.from({ length: W }, (_, k) => new Promise((ok, no) => { const w = new Worker(__filename, { workerData: { file, games: Math.ceil(games / W), level, seed: 501 + k * 17 + (o.seed || 0), k, o } }); w.once('message', ok); w.once('error', no); })));
-  const S = res.reduce((a, r) => { for (const k of ['bn', 'by', 'bs', 'bi', 'cn', 'cy', 'cs', 'bot', 'games']) a[k] = (a[k] || 0) + r[k]; for (const c in r.calls) { a.calls[c] = a.calls[c] || [0, 0, 0]; r.calls[c].forEach((v, i) => a.calls[c][i] += v); } return a; }, { calls: {} });
+  const S = res.reduce((a, r) => { for (const k of ['bn', 'by', 'bs', 'bi', 'cn', 'cy', 'cs', 'bot', 'games', 'bd', 'bt', 'cd', 'ct']) a[k] = (a[k] || 0) + r[k]; for (const c in r.calls) { a.calls[c] = a.calls[c] || [0, 0, 0]; r.calls[c].forEach((v, i) => a.calls[c][i] += v); } return a; }, { calls: {} });
   console.log(`${file.split('/').slice(-3).join('/')} ${level} ${JSON.stringify(o)}: bot wins ${S.bot}/${S.games}; bot offense ${(S.by / S.bn).toFixed(1)} yds/play, sacked ${S.bs}/${S.bn}, int ${S.bi}; computer offense ${(S.cy / S.cn).toFixed(1)} yds/play, sacked ${S.cs}/${S.cn}  (${((Date.now() - t0) / 1000).toFixed(0)}s)`);
+  console.log(`  drives that scored: bot ${S.bt}/${S.bd}, computer ${S.ct}/${S.cd}`);
   console.log('  computer calls: ' + Object.entries(S.calls).sort((a, b) => b[1][0] - a[1][0]).map(([c, v]) => `${c} ${v[0]}x ${(v[1] / v[0]).toFixed(1)}y sk${v[2]}`).join(', '));
 })();
