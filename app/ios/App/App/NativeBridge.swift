@@ -8,14 +8,15 @@ import UserNotifications
 // The game page's native hooks (see play/index.html):
 //   - window.webkit.messageHandlers.appleSignIn.postMessage({}) runs Sign in with Apple here, then calls
 //     window.turkeyBowlAppleToken(identityToken, rawNonce) in the page.
-//   - The APNs device token goes to window.turkeyBowlPushToken(hex) (AppDelegate hands it to NativeBridge).
+//   - turkeyBowlRequestPush requests notification permission from the Your games screen.
+//   - AppDelegate sends registration results to turkeyBowlPushToken or turkeyBowlPushStatus
+//     and notification taps to turkeyBowlOpenGames.
 // Haptics, Preferences and the status bar stay with Capacitor's plugins (src/app.js).
 
 /// Hands JavaScript calls to the page, waiting until the game script has defined the function it calls.
 final class NativeBridge {
     static let shared = NativeBridge()
     weak var webView: WKWebView?
-    private var pushToken: String?
 
     /// Calls window[fn](...args) once it exists, checking every second for up to two minutes.
     func call(_ fn: String, _ args: [String], attempt: Int = 0) {
@@ -30,15 +31,22 @@ final class NativeBridge {
     }
 
     func setPushToken(_ hex: String) {
-        pushToken = hex
         call("turkeyBowlPushToken", [hex])
     }
 
     /// Permission for alerts, sounds and badges, then the APNs registration that gives a device token.
     func requestPush() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-            if let error = error { print("NativeBridge: push permission error: \(error)") }
-            if granted { DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() } }
+            DispatchQueue.main.async {
+                if granted {
+                    UIApplication.shared.registerForRemoteNotifications()
+                } else {
+                    let message = error == nil
+                        ? "Notifications are off. You can enable them in iPhone Settings."
+                        : "Could not request notification permission. Try again."
+                    self.call("turkeyBowlPushStatus", [message])
+                }
+            }
         }
     }
 
@@ -78,13 +86,19 @@ class GameViewController: CAPBridgeViewController, WKScriptMessageHandler,
         guard let webView = webView else { return }
         NativeBridge.shared.webView = webView
         let ucc = webView.configuration.userContentController
-        ucc.removeScriptMessageHandler(forName: "appleSignIn")
-        ucc.add(WeakMessageHandler(self), name: "appleSignIn")
+        for name in ["appleSignIn", "turkeyBowlRequestPush"] {
+            ucc.removeScriptMessageHandler(forName: name)
+            ucc.add(WeakMessageHandler(self), name: name)
+        }
     }
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "appleSignIn" else { return }
-        startAppleSignIn()
+        guard message.frameInfo.isMainFrame else { return }
+        switch message.name {
+        case "appleSignIn": startAppleSignIn()
+        case "turkeyBowlRequestPush": NativeBridge.shared.requestPush()
+        default: break
+        }
     }
 
     private func startAppleSignIn() {
@@ -113,7 +127,6 @@ class GameViewController: CAPBridgeViewController, WKScriptMessageHandler,
         }
         rawNonce = nil
         NativeBridge.shared.call("turkeyBowlAppleToken", [token, nonce])
-        NativeBridge.shared.requestPush()
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {

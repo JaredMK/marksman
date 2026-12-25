@@ -10,6 +10,7 @@ Headless Chromium through Playwright (`require('playwright')`; elsewhere `npm i 
 | `node tools/tests/box-score.js` | The final stats: 3,840 plays add up, then the end screen after Quick Play, Pass & play, Turkey Bowl, live (two pages) and by turns (a stubbed server); a saved game keeps its stats. `SHOTS=dir` also writes screenshots | ~85 s |
 | `node tools/tests/save-and-analytics.js` | A saved game survives How to play, Pass & play asks before replacing it, and failed analytics sends back off | ~15 s |
 | `node tools/tests/forfeit-id.js` | Play by turns: the game tapped is the one forfeited, even if the list reorders before "Sure?" | ~5 s |
+| `node tools/tests/report-name.js` | Play by turns: Report name asks first, then sends that player's id; the sign-in button has Apple's look. `SHOTS=dir` also writes screenshots | ~5 s |
 | `node tools/tests/peer-load.js` | PeerJS (live rooms) is fetched only when a live room is wanted, once, again after a failed try, and from inside the iPhone app there | ~5 s |
 | `node tools/tests/preview-cache.js` | The planning preview is run again only when a plan or setting changes, and always matches a fresh run; the throw-time handle has its football | ~10 s |
 | `node tools/tests/goal-line.js` | An end-zone catch scores before a same-step tackle; server-resolved plays keep the old ruling | ~2 s |
@@ -18,6 +19,7 @@ Headless Chromium through Playwright (`require('playwright')`; elsewhere `npm i 
 | `node tools/tests/daily.js` | Quick start, sharing and the daily drive: a first visit reaches a real play in two taps with Coach's play drawn; the daily drive is midfield, four downs, no first downs, the same lineups and defense for two players, kept after every play, one try a day; Share gives the words and a link; a shared link opens the drive; the admin switch hides it; link-preview tags. `SHOTS=dir` also writes screenshots | ~45 s |
 | `node tools/tests/admin.js` | The admin page over a made-up database: its numbers, naming a player, what Settings saves, and that its settings match the game's `RULES.SPEC`. `SHOTS=dir` also writes screenshots | ~5 s |
 | `node tools/tests/app-live.js` | The iPhone app's shell (`app/src/app.js`) in a browser: starts offline on its built-in game, picks up a newer page from the website on the next start, and falls back when that page is broken, not the game, needs a newer app, or the admin switch is off | ~60 s |
+| `node tools/tests/app-push.js` | The iPhone app's notification hooks: a tapped notification opens Play by turns from the title and waits during a game; "Turn alerts on" asks the phone when the app is there | ~15 s |
 | `node tools/tests/monkey.js [seed=7] [taps=600]` | Seeded random taps and drags across every screen except live online; no page errors | ~75 s |
 
 Each prints `PASS` or `FAIL` and exits 0 or 1. Run both after any change to `play/index.html`, together with the sim fingerprint.
