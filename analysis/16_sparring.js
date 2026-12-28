@@ -1,17 +1,29 @@
 // Sparring partners for the computer: bots that play the way real players do, so a computer level can be measured (and tuned) against them.
+// The bot is side 0, as a person is; the computer keeps its scouting from game to game, as it does on a phone.
 //
-//   node analysis/16_sparring.js play/index.html 96 hard tester            the play-tester's whole game, as logged Dec 24-27 2026 (see TESTER below)
-//   node analysis/16_sparring.js play/index.html 96 hard tester throw=oracle jit=0.3     the same man with a different model of his hand
-//   node analysis/16_sparring.js play/index.html 96 hard old:/tmp/main.html:hard        another build's computer on the other side
-//   node analysis/16_sparring.js play/index.html 96 hard reader                         a careful player who uses the QB's reads and the playbook's ideas
-//   flags: seed=<n>, hard.<setting>=<n> (one of CONFIG.ai.hard's numbers for this run), ai.<setting>=<n> (one of CONFIG.ai's), nocarry (every game starts with no scouting),
-//          defOnly / offOnly (measure one side of the ball), tds=<n> (touchdowns to win), W=<workers>, v (print every play of worker 0's first game)
+//   node analysis/16_sparring.js play/index.html 64 hard tester                       the play-tester's whole game, as logged Dec 24-27 2026 (see TESTER below)
+//   node analysis/16_sparring.js play/index.html 64 hard reader                       a careful player who uses the QB's reads and the playbook's ideas
+//   node analysis/16_sparring.js play/index.html 32 hard old:/tmp/main.html:hard      another build's computer on the other side
+//   flags: seed=<n>, defOnly / offOnly (measure one side of the ball), hard.<setting>=<n> (one of CONFIG.ai.hard's numbers for this run), ai.<setting>=<n> (one of CONFIG.ai's; a list as JSON),
+//          nocarry (every game starts with no scouting), tds=<n> (touchdowns to win), W=<workers>, v (print every play of worker 0's first game), think (how long the computer takes over a call: use W=1)
+//   the tester, changed: zones=over|safety|wide|fit|short|stand|odd (pin where his zones go), throw=ring (he watches the rings instead), jit=<s> (how far off his tap can be), adapt=0 (he never changes), hand=<yds>, temp=<n>
+//   wrongfilm (with zones=safety offOnly): the computer's film shows his zones short over the receivers while a safety really sits deep. Tests that its real results correct what its trial runs get wrong
+//   ceilings, to see how far there is to go: cheatO / cheatD (the computer is told his call), cheatM=<n> / cheatMD=<n> (it knows how he decides, not the dice; n of his likely calls)
 //
 // What the tester does (166 of his snaps on offense and 120 on defense, 11 games against Hard, after his page had updated):
 //   offense: Bunch if it is offered, then Trips. Three routes of his own (deep crossers and outs: BOOK below holds where each one ended), nobody blocks, a Live throw at 1.2 to 2.0 s
 //            (9.0 yards a play, 1 in 5 incomplete). Short yardage and from Bunch or Tight: the QB keeps it behind three blockers (6.6 a carry). At the goal line: two blockers and a quick out, thrown at 0.3 s.
-//   defense: Blitz look, Tight, Spread, Box, Umbrella, Overload, in that order of liking. The two men nearest the QB: one rushes, one plays man. The other two sit in a zone where they stand.
-//   Against the Hard of Dec 23 he scored on 27 of 34 drives and the computer on 15 of 28 (13 sacks in 120 plays, 10 of them on its deep shot).
+//   defense: Blitz look, Tight, Spread, Box, Umbrella, Overload, in that order of liking. The two men nearest the QB: one rushes, one plays man. The other two play zones, which he drags into place (see PLACE).
+//   Against the Hard of Dec 23 he won 9 of 11: he scored on 27 of 34 drives and the computer on 15 of 28 (13 sacks in 120 plays, every one on its deep shot).
+//   The bot is a little easier to score on than he is (that Hard scores on about 3 of 4 drives against it), so read these as comparisons between builds, not as forecasts.
+//
+// Hard against the tester, games won by Hard (64 games a seed), and the share of drives each side scores on:
+//   keeping the plays you draw (Dec 23):                                          47 of 128 (37%); Hard scores on 74% of its drives, the bot on 85%
+//   coverages for a Live thrower (Dec 24):                                        64 of 128 (50%); 75% and 73%
+//   studying the film: the knockouts, zones filed over receivers (Dec 28):        192 of 256 (75%); 83% and 58%
+// Dec 24 and Dec 28 against the others (64 games): reader 64 and 64; zones=odd 39 and 52; throw=ring 54 and 62; zones=stand 45 and 50.
+// wrongfilm (share of drives Hard scores on): Dec 24 77%; the knockout with nothing checking it 70%; with miss() 84%.
+// How far there is to go: cheatO 100% of drives, cheatM=6 89%; cheatD holds the bot to 19% of drives, cheatMD=3 to 46%.
 'use strict';
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs');
@@ -192,16 +204,6 @@ function playGame(B, level, rng, first, o, st, bot, log) {
             else v = A.valueOf(los, down, B.runPlay(q, c, los, sd).result); tot += v; }
           if (tot < bv) { bv = tot; dp = c; } }
       }
-      if (o.filmMD) {      // no cheating: the same thorough try-out, against replays of his filmed plays
-        const tg = B.lineToGain(los) - los, obs = (mem.off || []).filter(e => e.film), w = obs.map((e, k) => Math.pow(0.88, obs.length - 1 - k) * (e.form === of.name ? 1 : (o.other ?? 0.4)) * (e.tg == null || (e.tg <= 4) === (tg <= 4) ? 1 : (o.far ?? 0.25)));
-        const ord = obs.map((_, k) => k).sort((a, b) => w[b] - w[a]), ops = [];
-        for (let n = 0; n < ord.length && ops.length < o.filmMD; n++) { const q = A.replayOff(o.draw ? obs[A.draw(w, rng)] : obs[ord[n]], of, los); if (q) ops.push(q); }
-        if (ops.length) { const calls = A.DEF_PLAYS.map((_, i) => A.defPlan(i, df, of.pts, los)).concat((A.LIVE_PLAYS || []).map((_, k) => A.livePlan(k, df, of.pts, los))); let bv = 9e9;
-          for (const c of calls) { let tot = 0; for (const q of ops) { const sd = { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: ot, defTeam: dt }; let v = A.valueOf(los, down, B.runPlay(q, c, los, sd).result);
-              if (q.live && q.live.cmd && q.live.cmd.step > 30) { for (const t of [1.2, 1.5, 1.8]) for (const to of [1, 2, 3]) if (q.players[to].assign && q.players[to].assign.type === 'route') v = Math.max(v, A.valueOf(los, down, B.runPlay(Object.assign({}, q, { live: { cmd: { step: Math.round(t / B.CONFIG.sim.dt), to } } }), c, los, sd).result)); }
-              tot += v; }
-            if (tot < bv) { bv = tot; dp = c; } } }
-      }
       if (o.cheatD) {      // a ceiling: the computer is told his play, and takes whichever of its calls does best against it (his throw chosen again for each)
         const calls = A.DEF_PLAYS.map((_, i) => A.defPlan(i, df, of.pts, los)).concat((A.LIVE_PLAYS || []).map((_, k) => A.livePlan(k, df, of.pts, los))); let bv = 9;
         for (const c of calls) { let v = -1; if (op.live && !op.fixed) { for (const t of [1.2, 1.5, 1.8]) for (const to of [1, 2, 3]) v = Math.max(v, A.valueOf(los, down, B.runPlay(Object.assign({}, op, { live: { cmd: { step: Math.round(t / B.CONFIG.sim.dt), to } } }), c, los, so).result)); }
@@ -216,15 +218,15 @@ function playGame(B, level, rng, first, o, st, bot, log) {
       if (o.cheatM && bot.peek) { let bv = -1;      // a second ceiling: the computer knows how he decides (not the dice): the play that does best on average against a few of his likely coverages
         const ds = Array.from({ length: o.cheatM }, () => bot.peek(df, of, los));
         A.OFF_PLAYS.forEach((pl, i) => { for (const t of !pl.pass ? [1] : o.cheatT ? [A.argmax(A.qTime(pl.id, A.pressLook(df.pts, los)))] : [0, 1, 2]) { const c = A.offPlan(i, of, df.pts, los, undefined, t); if (!c) continue; let v = 0; for (const d of ds) v += A.valueOf(los, down, B.runPlay(c, d, los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: ot, defTeam: dt }).result); if (v > bv) { bv = v; op = c; } } }); }
-      if (o.filmM) {      // no cheating: the play that does best on average against a few of his filmed coverages, run again from today's lineups
-        const obs = (mem.def || []).filter(e => e.film), w = obs.map((e, k) => Math.pow(0.88, obs.length - 1 - k) * (e.form === df.name ? 1 : (o.other ?? 0.4))), ds = [];
-        for (let n = 0; n < o.filmM * 3 && ds.length < o.filmM && obs.length; n++) { const d = A.replayDef(obs[A.draw(w, rng)], df, of.pts, los); if (d) ds.push(d); }
-        if (ds.length) { let bv = -1; A.OFF_PLAYS.forEach((pl, i) => { const c = A.offPlan(i, of, df.pts, los, undefined, pl.pass ? A.argmax(A.qTime(pl.id, A.pressLook(df.pts, los))) : 1); if (!c) return; let v = 0; for (const d of ds) v += A.valueOf(los, down, B.runPlay(c, d, los, { seed: (rng() * 2 ** 31) | 0, lite: true, offTeam: ot, defTeam: dt }).result); if (v > bv) { bv = v; op = c; } }); }
-      }
       if (o.cheatO) { let bv = -1;      // a ceiling: the computer is told his coverage, and takes the best of its playbook (every timing) against it
         A.OFF_PLAYS.forEach((pl, i) => { for (const t of pl.pass ? [0, 1, 2] : [1]) { const c = A.offPlan(i, of, df.pts, los, undefined, t); if (!c) continue; const v = A.valueOf(los, down, B.runPlay(c, dp, los, so).result); if (v > bv) { bv = v; op = c; } } }); }
-      r = B.runPlay(op, dp, los, so);
-      A.observe(mem, 'def', dp, { los, down, off: op }); if (A.learn) A.learn(mem, op, dp, { los, down, cpuOff: true, result: r.result, run: r });
+      r = B.runPlay(op, dp, los, so); if (op.exp != null) st.studied++;
+      let shown = dp;
+      if (o.wrongfilm) {      // a test of the safety net: the computer's film shows his zones sitting short over the receivers, while he really keeps a safety deep. Its trial runs are then wrong about every deep throw; only its real results can tell it so
+        shown = JSON.parse(JSON.stringify(dp)); const used = new Set(dp.players.filter(d => d.assign.type === 'man').map(d => d.assign.target));
+        shown.players.forEach(d => { if (d.assign.type !== 'zone') return; let t = 0, bd = 1e9; for (let r = 1; r < of.pts.length; r++) { const dd = dist(of.pts[r], d); if (!used.has(r) && dd < bd) { bd = dd; t = r; } } used.add(t); if (t) d.assign = { type: 'zone', x: of.pts[t].x, y: los + 6, r: 5 }; });
+      }
+      A.observe(mem, 'def', shown, { los, down, off: op }); if (A.learn) A.learn(mem, op, dp, { los, down, cpuOff: true, result: r.result, run: r });
       if (bot.watch) { bot.watch('off', op, { los, down, run: r }); bot.learn(op, dp, { los, down, cpuOff: false, result: r.result, run: r }); }
     }
     const a = B.advance(los, down, r.result), ty = r.result.type, gain = ty === 'td' ? B.CONFIG.field.length - los : a.gain || 0;
@@ -249,7 +251,8 @@ if (!isMainThread) {
   for (const k in o) { if (k.startsWith('hard.')) B.CONFIG.ai.hard[k.slice(5)] = o[k]; else if (k.startsWith('ai.')) B.CONFIG.ai[k.slice(3)] = o[k]; }
   if (o.tds) B.CONFIG.rules.tdsToWin = o.tds;
   const [name, file, lvl] = w.opp.split(':'), bot = name === 'old' ? old(B, rng, o, file, lvl || 'hard') : OPP[name](B, rng, o);
-  const st = { b: { n: 0, y: 0 }, c: { n: 0, y: 0 }, calls: {}, forms: {}, tt: [], bot: 0, games: 0, bd: 0, bt: 0, cd: 0, ct: 0 };
+  const st = { b: { n: 0, y: 0 }, c: { n: 0, y: 0 }, calls: {}, forms: {}, tt: [], bot: 0, games: 0, bd: 0, bt: 0, cd: 0, ct: 0, studied: 0, thinkO: [], thinkD: [] };
+  if (o.think) for (const [k, f] of [['thinkO', 'planOffense'], ['thinkD', 'planDefense']]) { const g = B.AI[f]; B.AI[f] = c => { const t = performance.now(), r = g(c); st[k].push(performance.now() - t); return r; }; }      // how long the computer takes over each call (run with W=1 on a quiet machine)
   for (let k = 0; k < w.games; k++) { if (playGame(B, w.level, rng, (k + w.k) % 2, o, st, bot, o.v && !w.k && !k ? s => console.log(s) : null) === 0) st.bot++; st.games++; }
   delete st.scout; parentPort.postMessage(st);
 } else (async () => {
@@ -259,9 +262,11 @@ if (!isMainThread) {
   const S = res.reduce(add, {}), pc = (a, b) => b ? Math.round(100 * a / b) + '%' : '-', side = (s, d, t) => `${(s.y / s.n).toFixed(1)} yds/play, scored on ${t}/${d} drives (${pc(t, d)}), sacked ${s.sack || 0}, incomplete ${s.incomplete || 0}, intercepted ${s.int || 0}, in ${s.n} plays`;
   const cw = S.games - S.bot, se = Math.sqrt(cw * S.bot / S.games) / S.games;
   console.log(`${file.split('/').slice(-2).join('/')} ${level} v ${opp} ${JSON.stringify(o)}: computer wins ${cw}/${S.games} (${pc(cw, S.games)} +-${Math.round(100 * se)})  (${((Date.now() - t0) / 1000).toFixed(0)}s)`);
-  console.log(`  computer's offense: ${side(S.c, S.cd, S.ct)}`);
+  console.log(`  computer's offense: ${side(S.c, S.cd, S.ct)}` + (S.studied ? `; went by the film on ${S.studied}` : ''));
   console.log(`  bot's offense:      ${side(S.b, S.bd, S.bt)}`);
   const tt = (S.tt || []).filter(t => t >= 0).sort((a, b) => a - b); if (tt.length) console.log(`  bot's Live throws: ${tt.length}, at ${tt[tt.length >> 2].toFixed(2)} / ${tt[tt.length >> 1].toFixed(2)} / ${tt[(tt.length * 3) >> 2].toFixed(2)} s (quartiles); ran instead ${S.tt.length - tt.length}`);
+  const ms = a => { a = a.slice().sort((x, y) => x - y); return a.length ? `${Math.round(a.reduce((t, v) => t + v, 0) / a.length)} ms a call, 19 in 20 under ${Math.round(a[Math.floor(a.length * 0.95)])}, slowest ${Math.round(a[a.length - 1])} (${a.length} calls)` : '-'; };
+  if (o.think) console.log(`  computer thinks: offense ${ms(S.thinkO || [])}; defense ${ms(S.thinkD || [])}`);
   const tab = (T, f) => Object.entries(T).filter(([k]) => f(k)).sort((a, b) => b[1][0] - a[1][0]).map(([c, v]) => `${c} ${v[0]}x ${(v[1] / v[0]).toFixed(1)}y` + (v[2] ? ` sk${v[2]}` : '') + (v[3] ? ` inc${v[3]}` : '') + (v[4] ? ` td${v[4]}` : '')).join(', ');
   console.log('  computer calls:   ' + tab(S.calls, k => !k.startsWith('D:')));
   console.log('  computer defends: ' + tab(S.calls, k => k.startsWith('D:')));

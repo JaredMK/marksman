@@ -507,14 +507,15 @@ const CONFIG = {
     adaptCap: 0.65,                        // the most it will ever lean on your habits
     adaptDecay: 0.88,                      // each newer snap makes the older ones count this much less
     adaptCtx: 0.5,                         // a snap from the same down, distance or formation counts this much extra (each)
-    adaptKeep: 24, adaptMin: 0.25,         // snaps remembered; how sure it must be before it goes looking for the counter
+    adaptKeep: 24, adaptMin: 0.25,         // snaps its guess leans on; how sure it must be before it goes looking for the counter
+    filmKeep: 60,                          // snaps kept on film: enough to hold a few from each of your formations
     filmPrior: 1.5, filmOther: 0.4, filmOver: 2,      // film: snaps of yours it takes to trust the film halfway; how much a snap from another formation counts; a zone this close to a receiver's spot (side to side) is taken to be drawn over him
-    heedCap: 4, shortYds: 4, filmFar: 0.25,      // heedCap: see heed(). film: with this many yards to go or fewer it is short yardage, and a snap from the other kind of down counts this much
-    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2, film: 0.75, learn: 1, scout: 12, match: 1, rethrow: 2, study: 1 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search, film: how far it trusts your actual drawings run again (0 = never), learn: how hard its own results this game move its calls, scout: snaps of yours it takes into the next game on this device (0 = every game starts cold)
+    heedCap: 4, missPrior: 1.5, shortYds: 4, filmFar: 0.25,      // heedCap, missPrior: see heed() and miss(). film: with this many yards to go or fewer it is short yardage, and a snap from the other kind of down counts this much
+    hard:   { cands: 6, samples: 4, prior: 4, noise: 0,    temp: 0,   counters: 2, film: 0.75, learn: 1, scout: 40, match: 1, rethrow: 2, study: 1 },     // candidates searched, opponent plans sampled per candidate, weight of the trained value, random-call rate, counters to your habit added to the search, film: how far it trusts your actual drawings run again (0 = never), learn: how hard its own results this game move its calls, scout: snaps of yours it takes into the next game on this device (0 = every game starts cold)
     medium: { cands: 3, samples: 2, prior: 4, noise: 0.25, temp: 0.1, counters: 2 },
     easy:   { cands: 0, samples: 0, prior: 0, noise: 1,    temp: 0,   counters: 0 },
-    studyMin: 0.5, studyRounds: [[2, 6], [3, 2], [4, 1]],      // study (Hard, on offense): once this much of your defense is your own drawing, its plays go through a knockout against your filmed coverages: [snaps tried, plays kept] each round. hard.study is what the trained table still counts for
-    matchDepth: 7, matchEdge: 0.03, liveAt: [1.2, 1.7], rethrowPrior: 1, rethrowFilm: 3, rethrowKeep: 5,      // against a Live thrower: how deep the zone in front of each receiver sits, how much better than its best playbook zone it rates those calls before trying them, and the moments it expects the ball to come out
+    studyMin: 0.5, studyRounds: [[1, 6], [2, 2], [3, 1]],      // study (Hard, on offense): once this much of your defense is your own drawing, its plays go through a knockout against your filmed coverages: [snaps tried, plays kept] each round. hard.study is what the trained table still counts for
+    matchDepth: 7, matchEdge: 0.03, liveAt: [1.2, 1.7], rethrowPrior: 1, rethrowFilm: 3, rethrowKeep: 5,      // against a Live thrower: how deep the zone in front of each receiver sits, how much better than its best playbook zone it rates those calls before trying them, and the moments it expects the ball to come out; how many of your plays every call is tried against, and how many calls are then tried again with the throw chosen again
     refreshGain: 1, audibleGain: 3, easyCall: 0.15,      // Refresh and Audible: what a new lineup must promise (points of scoring chance in the trained table) before the computer spends one; Easy just does it on this share of downs
   },
 };
@@ -1797,7 +1798,7 @@ const AI = (() => {
   };
   function carry(mem, level) {                           // the scouting report for the next game: your latest snaps, and half of what its own calls were worth
     const n = (CONFIG.ai[level] || {}).scout | 0; if (!n || !mem) return null;
-    const half = t => { const o = {}; for (const k in t || {}) o[k] = [t[k][0] / 2, t[k][1] / 2]; return o; };
+    const half = t => { const o = {}; for (const k in t || {}) o[k] = t[k].map(v => v / 2); return o; };
     return { off: (mem.off || []).slice(-n), def: (mem.def || []).slice(-n), own: { off: half(mem.own && mem.own.off), def: half(mem.own && mem.own.def) } };
   }
   function classifyOff(plan, run, los) {
@@ -1826,12 +1827,12 @@ const AI = (() => {
     const o = side === 'off' ? { cat: classifyOff(plan, c.run, c.los), sig: offSig(plan), read: firstRead(plan) } : { cat: classifyDef(plan, c.los), sig: defSig(plan, c.los) };
     o.down = c.down >= 3 ? 2 : 1; o.dist = bucket(lineToGain(c.los) - c.los); o.tg = lineToGain(c.los) - c.los; o.form = plan.form; o.film = side === 'off' ? filmOff(plan, c.los) : filmDef(plan, c.los, c.off);
     if (!Array.isArray(mem[side])) mem[side] = [];
-    mem[side].push(o); if (mem[side].length > CONFIG.ai.adaptKeep) mem[side].shift();
+    mem[side].push(o); if (mem[side].length > Math.max(CONFIG.ai.adaptKeep, CONFIG.ai.filmKeep)) mem[side].shift();
   }
   // Blend the model's guess with what he has shown. Each remembered snap votes for the playbook calls it looks like (same shape; failing that, same first read; failing that, same type).
   // Recent snaps and ones from this down, distance and formation weigh more. Returns the new guess and lam, how far the AI is leaning on habit.
   function lean(plays, plans, probs, obs, c, side) {
-    const K = CONFIG.ai; if (!Array.isArray(obs) || !obs.length) return { p: probs, lam: 0 };
+    const K = CONFIG.ai; if (!Array.isArray(obs) || !obs.length) return { p: probs, lam: 0 }; obs = obs.slice(-K.adaptKeep);
     const F = plans.map((p, i) => p ? (side === 'off' ? { cat: plays[i].cat, sig: offSig(p), read: firstRead(p) } : { cat: plays[i].cat, sig: defSig(p, c.los) }) : null);
     const emp = probs.map(() => 0), pick = f => F.map((x, i) => x && f(x) ? i : -1).filter(i => i >= 0), downB = c.down >= 3 ? 2 : 1, dist = bucket(lineToGain(c.los) - c.los); let N = 0;
     obs.forEach((o, k) => {
@@ -1888,15 +1889,19 @@ const AI = (() => {
   // lam: how far to trust the film over the model = the share of their snaps that were their own drawings
   function filmOf(obs, form, cap, book, tg) {
     const K = CONFIG.ai; if (!cap || !Array.isArray(obs)) return null;
-    const idx = obs.map((o, k) => k).filter(k => obs[k].film), age = idx.map(k => Math.pow(K.adaptDecay, obs.length - 1 - k)), all = age.reduce((a, b) => a + b, 0), short = t => t <= K.shortYds;      // short yardage is its own game: snaps from the other side of that line count for less
-    const w = idx.map((k, n) => book.has(obs[k].sig) ? 0 : age[n] * (obs[k].form === form ? 1 : K.filmOther) * (tg == null || obs[k].tg == null || short(tg) === short(obs[k].tg) ? 1 : K.filmFar)), own = idx.reduce((t, k, n) => t + (w[n] ? age[n] : 0), 0);
+    const idx = obs.map((o, k) => k).filter(k => obs[k].film), age = idx.map(k => Math.pow(K.adaptDecay, obs.length - 1 - k)), all = age.reduce((a, b) => a + b, 0), short = t => t <= K.shortYds;
+    // how much each snap says about this one: full weight from this formation and this kind of down (short yardage is its own game), less from another formation or the other kind of down;
+    // and among snaps that are alike in both, each older one a little less (so what he did the last few times he was in this spot outweighs what he did a moment ago somewhere else)
+    const like = idx.map(k => (obs[k].form === form ? 2 : 0) + (tg == null || obs[k].tg == null || short(tg) === short(obs[k].tg) ? 1 : 0)), seenT = [0, 0, 0, 0], rank = []; for (let n = idx.length - 1; n >= 0; n--) rank[n] = seenT[like[n]]++;
+    const w = idx.map((k, n) => book.has(obs[k].sig) ? 0 : Math.pow(K.adaptDecay, rank[n]) * (like[n] & 2 ? 1 : K.filmOther) * (like[n] & 1 ? 1 : K.filmFar)), own = idx.reduce((t, k, n) => t + (w[n] ? age[n] : 0), 0);
     return own ? { obs: idx.map(k => obs[k]), w, last: idx.map(k => obs[k]).filter((o, n) => w[n]).pop(), lam: Math.min(cap, own / (all + K.filmPrior)) } : null;
   }
   // after every play against the computer: what its own call was worth this game, and (your Live throw comes after the snap) where and when you threw
   function learn(mem, off, def, c) {
     if (!mem) return; const mine = c.cpuOff ? off : def, side = c.cpuOff ? 'off' : 'def', v = valueOf(c.los, c.down, c.result) - V(c.los, c.down);
     const own = mem.own || (mem.own = { off: {}, def: {} });
-    for (const k of [mine.call, mine.call + '|' + (c.cpuOff ? def : off).form]) if (mine.call) { const e = own[side][k] || (own[side][k] = [0, 0]); e[0]++; e[1] = r3(e[1] + v); }
+    for (const k of [mine.call, mine.call + '|' + (c.cpuOff ? def : off).form]) if (mine.call) { const e = own[side][k] || (own[side][k] = [0, 0]); e[0]++; e[1] = r3(e[1] + v);
+      if (mine.exp != null) { e[2] = r3((e[2] || 0) + valueOf(c.los, c.down, c.result) - mine.exp); e[3] = (e[3] || 0) + 1; } }      // and, where its offense went by the film: how far the play fell short of (or beat) what its trial runs promised
     const last = !c.cpuOff && Array.isArray(mem.off) && mem.off[mem.off.length - 1];
     if (last && last.film && off.live) { last.film.cmd = off.live.cmd ? [off.live.cmd.step, off.live.cmd.to] : null; if (c.run) last.cat = classifyOff(off, c.run, c.los); }
   }
@@ -1905,6 +1910,9 @@ const AI = (() => {
   const learned = (mem, side, id, form, k) => { const o = mem && mem.own && mem.own[side]; if (!o || !k) return 0; const a = o[id] || [0, 0], b = o[id + '|' + form] || [0, 0], n = a[0] + b[0]; return n ? k * (a[1] + b[1]) / (n + 4) : 0; };
   // ... and, where it goes by the film (study, rethrow), as tries of their own: each call's real results against this coach, shifted to today's down and distance, count as up to heedCap tried plays (times learn)
   const heed = (mem, side, id, form, k, v0) => { const o = mem && mem.own && mem.own[side]; if (!o || !k) return [0, 0]; const a = o[id] || [0, 0], b = o[id + '|' + form] || [0, 0], n = a[0] + b[0]; return n ? [k * Math.min(n, CONFIG.ai.heedCap), clamp(v0 + (a[1] + b[1]) / n, 0, 1)] : [0, 0]; };
+  // its trial runs are only as good as its picture of your defense. miss: how far a play's real results have run from what its trials promised (against this formation counts double); every later trial of that play is marked by it.
+  // Offense only: on defense the same check cost stops (the pick of many trial runs always promises a little too much, so every call it had used looked worse than the ones it had not)
+  const miss = (mem, id, form, k) => { const o = mem && mem.own && mem.own.off; if (!o || !k) return 0; const a = o[id] || [], b = o[id + '|' + form] || [], n = (a[3] || 0) + (b[3] || 0); return n ? k * ((a[2] || 0) + (b[2] || 0)) / (n + CONFIG.ai.missPrior) : 0; };
   const livePasser = mem => { const p = (mem && Array.isArray(mem.off) ? mem.off : []).filter(o => o.film && o.film.pt === 'pass').slice(-6); return p.length >= 2 && p.filter(o => o.film.live).length * 2 >= p.length; };
   const zoneCall = plan => plan.players.every(d => !d.assign || d.assign.type !== 'man') && plan.players.filter(d => d.assign && d.assign.type === 'blitz').length <= 1;
 
@@ -1955,18 +1963,18 @@ const AI = (() => {
     if (L.noise >= 1 || rng() < L.noise * sure) return done(plans[avail[Math.floor(rng() * avail.length)]]);      // the surer it is of their habit, the less it wanders
     const cands = avail.sort((a, b) => q[b] - q[a]).slice(0, L.cands + statWide(c));
     const film = filmOf(c.mem && c.mem.def, c.defForm.name, L.film, new Set(defs.map(p => defSig(p, c.los))), lineToGain(c.los) - c.los), seen = () => replayDef(film.obs[draw(film.w, rng)], c.defForm, O, c.los, c.defNames);      // what they have actually drawn, run again from this formation
-    if (L.counters && (G.lam >= CONFIG.ai.adaptMin || film)) {   // they have a habit: make sure what beats it is on the table
-      const top = (film && film.lam >= 0.5 && replayDef(film.last, c.defForm, O, c.los, c.defNames)) || defs[argmax(guess)]; for (const [, i] of avail.map(i => [sim(plans[i], top, c, rng), i]).sort((a, b) => b[0] - a[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
-    }
     if (L.study && film && film.lam >= CONFIG.ai.studyMin) {      // a coach who draws his own coverages: go by the film. A knockout: every play against his most telling snaps, the best few against more of them, and again
       const reps = film.obs.map((o, k) => k).filter(k => film.w[k] > 0).sort((a, b) => film.w[b] - film.w[a]).slice(0, CONFIG.ai.studyRounds.reduce((t, r) => t + r[0], 0)).map(k => replayDef(film.obs[k], c.defForm, O, c.los, c.defNames)).filter(Boolean);
       const own = avail.map(i => heed(c.mem, 'off', OFF_PLAYS[i].id, c.defForm.name, L.learn, V(c.los, c.down)));
-      let live = avail.slice(), wt = own.map(h => L.study + h[0]), sc = live.map((i, k) => L.study * q0[i] + own[k][0] * own[k][1]), at = 0;
+      let live = avail.slice(), off = live.map(i => miss(c.mem, OFF_PLAYS[i].id, c.defForm.name, L.learn)), wt = own.map(h => L.study + h[0]), sc = live.map((i, k) => L.study * q0[i] + own[k][0] * own[k][1]), raw = live.map(() => 0), at = 0;
       for (const [more, keep] of CONFIG.ai.studyRounds) {
-        for (let m = 0; m < more && at < reps.length; m++, at++) live.forEach((i, k) => { sc[k] += sim(plans[i], reps[at], c, rng); wt[k]++; });
-        const ord = live.map((_, k) => k).sort((a, b) => sc[b] / wt[b] - sc[a] / wt[a]).slice(0, keep); live = ord.map(k => live[k]); sc = ord.map(k => sc[k]); wt = ord.map(k => wt[k]);
+        for (let m = 0; m < more && at < reps.length; m++, at++) live.forEach((i, k) => { const v = sim(plans[i], reps[at], c, rng); raw[k] += v; sc[k] += v + off[k]; wt[k]++; });
+        const ord = live.map((_, k) => k).sort((a, b) => sc[b] / wt[b] - sc[a] / wt[a]).slice(0, keep), take = a => ord.map(k => a[k]); live = take(live); sc = take(sc); wt = take(wt); raw = take(raw); off = take(off);
       }
-      if (at) return done(plans[live[0]]);
+      if (at) { const p = plans[live[0]]; p.exp = r3(raw[0] / at); return done(p); }
+    }
+    if (L.counters && (G.lam >= CONFIG.ai.adaptMin || film)) {   // they have a habit: make sure what beats it is on the table
+      const top = (film && film.lam >= 0.5 && replayDef(film.last, c.defForm, O, c.los, c.defNames)) || defs[argmax(guess)]; for (const [, i] of avail.map(i => [sim(plans[i], top, c, rng), i]).sort((a, b) => b[0] - a[0]).slice(0, L.counters)) if (!cands.includes(i)) cands.push(i);
     }
     const score = cands.map(i => L.prior * q[i]);
     for (let m = 0; m < L.samples; m++) {          // try each idea against a defense they might call
@@ -1986,8 +1994,9 @@ const AI = (() => {
     const oq = qOff(sit, c.offForm.name, c.form.name).map((v, i) => offs[i] ? v / 100 : -9);
     const G = lean(OFF_PLAYS, offs, softmax(oq, CONFIG.ai.modelTemp), c.mem && c.mem.off, { los: c.los, down: c.down, form: c.offForm.name }, 'off'), guess = G.p, sure = 1 - G.lam;
     if (L.noise >= 1 || rng() < L.noise * sure) return plans[Math.floor(rng() * (plans.length - (L.noise >= 1 ? 1 : 0)))];   // easy never sends everyone
-    // a Live thrower picks his man after the snap: man coverage and all-out rushes cannot hold up against that, so against one it stays in zones
-    const live = !!L.film && livePasser(c.mem), pool = live && !L.rethrow ? plans.map((_, i) => i).filter(i => zoneCall(plans[i])) : plans.map((_, i) => i);      // (once every call is tried against his own plays, with the throw chosen again, nothing has to be ruled out first)
+    // a Live thrower picks his man after the snap: man coverage and all-out rushes cannot hold up against that, so against one it stays in zones.
+    // Except at short yardage, once its calls are tried against his own plays (rethrow): there he keeps the ball or throws the quick out, and a man on the receiver or one more rusher is what stops those
+    const live = !!L.film && livePasser(c.mem), tight = !!L.rethrow && lineToGain(c.los) - c.los <= CONFIG.ai.shortYds, pool = live && !tight ? plans.map((_, i) => i).filter(i => zoneCall(plans[i])) : plans.map((_, i) => i);
     if (live && L.match) { const best = Math.min(...pool.map(i => q[i])), b0 = Math.min(...pool.map(i => q0[i])); LIVE_PLAYS.forEach((pl, k) => { pool.push(plans.length); plans.push(livePlan(k, c.form, O, c.los, c.names)); q.push(best - CONFIG.ai.matchEdge + learned(c.mem, 'def', pl.id, c.offForm.name, L.learn)); q0.push(b0 - CONFIG.ai.matchEdge); }); }
     const cands = pool.sort((a, b) => q[a] - q[b]).slice(0, live && L.rethrow ? pool.length : L.cands + statWide(c));
     const film = filmOf(c.mem && c.mem.off, c.offForm.name, L.film, new Set(live && L.rethrow ? [] : offs.filter(Boolean).map(offSig)), lineToGain(c.los) - c.los), seen = () => replayOff(film.obs[draw(film.w, rng)], c.offForm, c.los, c.offNames);      // what they have actually drawn, run again from this formation (a Live thrower's playbook-shaped plays too: the model's quarterback works through his reads, and he does not)
