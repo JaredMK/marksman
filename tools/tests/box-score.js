@@ -80,7 +80,7 @@ async function turns() {
 (async () => {
   const n = counting();
   await game('quick', async page => {      // real downs through the buttons, a reload in the middle, then on to the end
-    await act(page, 'levels'); await act(page, 'quickGo'); const downs = k => new Function(`return BB.ui.phase === 'result' && BB.game.box.t[0].plays + BB.game.box.t[1].plays >= ${k}`);
+    await act(page, 'levels'); await act(page, 'quick', 'easy'); const downs = k => new Function(`return BB.ui.phase === 'result' && BB.game.box.t[0].plays + BB.game.box.t[1].plays >= ${k}`);
     await L.autoPlay(page, downs(2)); const was = await page.evaluate(() => JSON.stringify(BB.game.box));
     await page.reload(); await act(page, 'saveGo'); assert.equal(await page.evaluate(() => JSON.stringify(BB.game.box)), was, 'a saved game keeps its stats');
     await L.autoPlay(page, downs(3)); await end(page);

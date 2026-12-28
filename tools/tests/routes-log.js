@@ -8,7 +8,7 @@ const config = [{ profile: 'live', version: 1, settings: { liveThrow: true } }];
   await page.route(/\/rest\/v1\/game_config/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(config) }));
   await page.route(/\/rest\/v1\/events/, r => { const b = JSON.parse(r.request().postData() || '[]'); plays.push(...[].concat(b).filter(e => e.type === 'play').map(e => e.data)); r.fulfill({ status: 201, body: '' }); });
   await page.reload(); await page.waitForFunction(() => window.BB && BB.ui); await sleep(500);
-  await act(page, 'levels'); await act(page, 'quickGo');
+  await act(page, 'levels'); await act(page, 'quick', 'easy');
   await autoPlay(page, () => BB.ui.phase === 'planOff' && BB.game.offense === 0);
   // one preset, one flipped preset, one drawn route, thrown Live
   const want = await page.evaluate(() => {

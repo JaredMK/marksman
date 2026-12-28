@@ -7,7 +7,7 @@ const L = require('./lib');
   const t = await L.open({ seedStorage: { turkeybowl: '{"tutDone":true,"seenWish":true}' } }), { page } = t, ph = () => page.evaluate(() => BB.ui.phase);
   await page.route(/game_config/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ profile: 'live', settings: { liveThrow: 1 }, version: 9 }]) }));
   await page.reload(); await page.waitForFunction(() => window.BB && BB.ui); await L.sleep(800);
-  await L.act(page, 'levels'); await L.act(page, 'quickGo'); await L.sleep(200); await L.act(page, 'wishSkip').catch(() => {});
+  await L.act(page, 'levels'); await L.act(page, 'quick', 'easy'); await L.sleep(200); await L.act(page, 'wishSkip').catch(() => {});
   await L.autoPlay(page, () => BB.ui.phase === 'result');
   assert.equal(await page.evaluate(() => BB.ui.autoAt), null, 'no countdown before the first Next');
   await L.sleep(4200); assert.equal(await ph(), 'result', 'still on the result after 4 s with no tap');

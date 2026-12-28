@@ -17,7 +17,7 @@ const all = [];
   // ---- a first visit: Play, then Hike!
   { const events = [], t = await L.open({ events: r => { try { events.push(...JSON.parse(r.request().postData() || '[]')); } catch (e) {} r.fulfill({ status: 201, body: '' }); } }), { page } = t; all.push(t);
     await L.sleep(500); await shot(page, 'first-title');
-    assert.deepEqual((await L.buttons(page)).filter(b => b !== 'pause'), ['quickStart*', 'daily', 'how'], 'first visit: Play, the daily drive and How to play');
+    assert.deepEqual((await L.buttons(page)).filter(b => b !== 'pause'), ['quickStart*', 'friend', 'how'], 'first visit: Play, Play a friend and How to play');
     await L.act(page, 'quickStart'); await L.sleep(700); await shot(page, 'first-play');
     assert.equal(await t.phase(), 'planOff', 'one tap: on the field with a play to run');
     assert.match(await tip(page), /COACH DREW THIS PLAY/);
@@ -90,7 +90,7 @@ const all = [];
   console.log('  shared:\n    ' + sh.text.split('\n').join('\n    ') + '\n    ' + sh.url);
   await L.act(A.page, 'menu'); await L.sleep(300); await shot(A.page, 'daily-menu-done');
   assert.deepEqual(await A.page.evaluate(() => [BB.game.daily, BB.game.noFirst]), [null, false], 'back on the menu no rule of the drive is left behind');
-  const menu = await L.buttons(A.page); assert.ok(menu.includes('daily') && menu.includes('dailyShare') && menu.includes('saveGo*'));
+  const menu = await L.buttons(A.page); assert.ok(menu.includes('daily') && menu.includes('saveGo*'));
   await L.act(A.page, 'daily'); await L.sleep(200); assert.equal((await L.buttons(A.page)).includes('dailyGo*'), false, 'still one try after coming back');
   // tomorrow: a new drive, dealt differently, and the streak goes on
   assert.notEqual(await A.page.evaluate(() => BB.daily.seed(1, 1, 0)), await A.page.evaluate(() => BB.daily.seed(2, 1, 0)));
@@ -100,7 +100,7 @@ const all = [];
 
   // ---- a finished Quick Play game can be shared too
   { const t = await L.open({ seedStorage: known }), { page } = t; all.push(t); await stubShare(page); await L.sleep(300);
-    await L.act(page, 'levels'); await L.act(page, 'quickGo'); await L.sleep(200); await L.act(page, 'wishSkip').catch(() => {}); await page.waitForFunction(() => /^form/.test(BB.ui.phase), null, { timeout: 20000 });
+    await L.act(page, 'levels'); await L.act(page, 'quick', 'easy'); await L.sleep(200); await L.act(page, 'wishSkip').catch(() => {}); await page.waitForFunction(() => /^form/.test(BB.ui.phase), null, { timeout: 20000 });
     await page.evaluate(() => { BB.game.score = [3, 1]; BB.game.winner = 0; BB.ui.phase = 'over'; BB.planChanged(true); }); await L.sleep(200); await shot(page, 'over-share');
     await L.act(page, 'share'); await L.sleep(100); const s = (await page.evaluate(() => window.__shared))[0];
     assert.equal(s.text, "Turkey Bowl '94: I beat the computer 3-1 on Easy. I get the last slice of pie."); assert.equal(s.url, L.ORIGIN + '/marksman/play/?ref=share');
