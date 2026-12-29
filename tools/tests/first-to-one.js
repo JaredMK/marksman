@@ -14,17 +14,19 @@ async function check(seedStorage, steps) {
 
 (async () => {
   await check(seed, async page => {
+    await act(page, 'settings');
+    assert.equal(await page.evaluate(() => BB.set.localWin), 'either');
+    await act(page, 'localWin');
+    await act(page, 'settingsX');
     await act(page, 'levels');
-    assert.equal(await page.locator('[data-a="localWin"].on').getAttribute('data-v'), 'either');
-    await act(page, 'localWin', 'one');
-    await act(page, 'quickGo');
+    await act(page, 'quick', 'easy');
     assert.equal(await page.evaluate(() => BB.game.win), 'one');
     assert.equal(await page.evaluate(() => BB.timed()), false);
 
     await page.reload();
     await act(page, 'friend');
     await act(page, 'ppView');
-    assert.equal(await page.locator('[data-a="localWin"].on').getAttribute('data-v'), 'one');
+    assert.equal(await page.evaluate(() => BB.set.localWin), 'one');
     await act(page, 'ppGo');
     assert.equal(await page.evaluate(() => BB.game.mode), 'pvp');
     assert.equal(await page.evaluate(() => BB.game.win), 'one');

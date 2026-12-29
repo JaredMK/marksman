@@ -18,6 +18,7 @@ const saved = JSON.stringify({ v: 1, at: 1, mode: 'cpu', game: {
   const savedGame = () => page.evaluate(k => localStorage.getItem(k), key);
   try {
     await page.locator('[data-a=saveGo]').waitFor();
+    await act(page, 'settings');
     await act(page, 'how');
     assert.equal(await savedGame(), saved, 'tutorial should preserve the saved game');
     await fire(page, 'tutQuit');

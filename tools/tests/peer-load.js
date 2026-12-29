@@ -1,4 +1,4 @@
-// PeerJS (live rooms) is fetched only when a live room is wanted: not at the title, once from Play human, again after a failed try,
+// PeerJS (live rooms) is fetched only when a live room is wanted: not at the title, once from Play a friend, again after a failed try,
 // from inside the iPhone app when the app runs the page, and never into a room that was given up while it loaded.   Run: node tools/tests/peer-load.js
 const { open, fire, sleep, done } = require('./lib.js');
 const STUB = `window.Peer = class { constructor(id) { (window.PEERS = window.PEERS || []).push(id); this.h = {}; setTimeout(() => this.h.open && this.h.open(), 20); } on(e, f) { this.h[e] = f; } connect() { return { on() {} }; } destroy() {} };`;
@@ -15,7 +15,7 @@ const js = { status: 200, contentType: 'text/javascript', headers: { 'access-con
   const end = async g => { errors.push(...g.errors); await g.browser.close(); };
   const cases = [async () => {
     const g = await start(r => r.fulfill(js)); ok(g.asked.length === 0, 'the title screen does not fetch PeerJS');
-    await fire(g.page, 'friend'); await sleep(300); ok(g.asked.length === 1 && /^https:\/\/unpkg\.com\//.test(g.asked[0]), 'Play human fetches it from unpkg');
+    await fire(g.page, 'friend'); await sleep(300); ok(g.asked.length === 1 && /^https:\/\/unpkg\.com\//.test(g.asked[0]), 'Play a friend fetches it from unpkg');
     await fire(g.page, 'netHost'); await sleep(300); const n = await g.net(); ok(n.peers === 1 && /^[A-Z]{4}$/.test(n.code || ''), 'Create game opens a room with a code'); ok(g.asked.length === 1, 'it is fetched once'); await end(g);
   }, async () => {
     const g = await start((r, n) => n < 3 ? r.abort() : r.fulfill(js)); await fire(g.page, 'friend'); await sleep(300);
