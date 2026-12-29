@@ -1,0 +1,6 @@
+# made by restore.py, build.py, mix.py and shoot.js
+out/*/*/f_*.png
+shots/
+final/
+edit/mix_raw.wav
+__pycache__/

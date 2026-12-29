@@ -1,0 +1,58 @@
+{
+ "as-hero": {
+  "first": 35,
+  "frames": 452
+ },
+ "as-def": {
+  "first": 32,
+  "frames": 590
+ },
+ "as-title": {
+  "first": 0,
+  "frames": 170
+ },
+ "as-draft": {
+  "first": 0,
+  "frames": 128
+ },
+ "as-wish": {
+  "first": 0,
+  "frames": 173
+ },
+ "as-g2": {
+  "first": 0,
+  "frames": 160
+ },
+ "as-legs": {
+  "first": 0,
+  "frames": 199
+ },
+ "rl-hero": {
+  "first": 35,
+  "frames": 452
+ },
+ "rl-def": {
+  "first": 32,
+  "frames": 590
+ },
+ "rl-title": {
+  "first": 0,
+  "frames": 170
+ },
+ "rl-draft": {
+  "first": 0,
+  "frames": 128
+ },
+ "rl-wish": {
+  "first": 0,
+  "frames": 173
+ },
+ "rl-g2": {
+  "first": 0,
+  "frames": 160
+ },
+ "rl-legs": {
+  "first": 0,
+  "frames": 199
+ }
+}
