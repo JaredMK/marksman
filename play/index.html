@@ -11,7 +11,6 @@
 <meta property="og:site_name" content="Turkey Bowl '94">
 <meta property="og:title" content="Turkey Bowl '94">
 <meta property="og:description" content="Call the plays. Out-guess your cousin. Free in your browser.">
-<meta property="og:url" content="https://jaredmk.github.io/marksman/play/">
 <meta property="og:image" content="https://jaredmk.github.io/marksman/assets/share.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -476,7 +475,8 @@ const CONFIG = {
              liveHit: 52,        // live throw: how near a receiver a tap must land, in screen pixels
              holdMs: 450, tossMs: 420,      // choosing the quarterback: the ball's flight
              swapR: 3.2, swapHintMs: 1300, feastMs: 1500, feastTick: 380 },      // swapping spots: how near a dragged player must be dropped (yards), one loop of the first-time hint; turkey legs: munching time, then one pip per tick     // Turkey Bowl: press and hold a player this long for his card       // Grandma's two-minute warning: up to the house, her line, back down    // px either side of the throw marker that still grabs it
-  net:     { pingMs: 3000, timeoutMs: 45000, joinMs: 15000, probeMs: 6000 },   // remote play: heartbeat, give-up time, how long to look for a room, how long to check a saved room is still open
+  net:     { pingMs: 3000, timeoutMs: 45000, joinMs: 15000, probeMs: 6000,   // remote play: heartbeat, give-up time, how long to reach the matchmaking server, how long to check a saved room is still open
+             tryMs: 9000, againMs: 2000, waitMs: 600000 },   // joining: one try at the host, the pause before the next, and how long to keep trying while the host is away
   cam: {                                   // the view: x/y = centre in yards, zoom 1 = the yard's width fills the screen
     ease: 6, zoomEase: 3.5,                // how quickly it pans and zooms toward where it wants to be (per second)
     padAhead: 9, padBehind: 6, near: 9,    // during a play it frames the ball, whoever matters and defenders this close to the ball, with this much grass upfield and behind
@@ -2513,7 +2513,14 @@ const NET = (() => {
     el.src = PEER; el.crossOrigin = 'anonymous'; el.onload = el.onerror = end; document.head.appendChild(el);
   });
   const NOPEER = 'Online play needs an internet connection (PeerJS did not load).';
-  let peer = null, link = null, ch = null, onMsg = null, onDown = null, alive = 0, hb = null, done = false, pending = null, hosting = false;
+  let peer = null, link = null, ch = null, onMsg = null, onDown = null, alive = 0, hb = null, done = false, pending = null, hosting = false, retry = null, back = null, awake = null, hid = 0, soon = false;
+  // A phone that switches to Messages to send the code loses its line to the matchmaking server, and with it the room. So the line is put back under the same
+  // code, for as long as this room (or this try at joining one) is wanted; the line between the two phones is a separate one and carries on meanwhile
+  function keepUp(p) { p.on('disconnected', () => { if (p !== peer) return; clearTimeout(back); back = setTimeout(() => { if (p === peer && p.opened && p.disconnected && !p.destroyed) try { p.reconnect(); } catch (e) {} }, soon ? 0 : N.againMs); soon = false; }); }
+  function screenOn() { try { if (navigator.wakeLock && !awake && !document.hidden) { awake = navigator.wakeLock.request('screen'); awake.then(l => l.addEventListener('release', () => { awake = null; }), () => { awake = null; }); } } catch (e) { awake = null; } }      // a phone that dims while waiting would drop out too
+  function screenOff() { const a = awake; awake = null; if (a) a.then(l => l.release()).catch(() => {}); }
+  document.addEventListener('visibilitychange', () => { if (!peer) return; if (document.hidden) { hid = Date.now(); return; }
+    screenOn(); if (hid && peer.opened && !peer.destroyed) { soon = true; if (!peer.disconnected) peer.disconnect(); else peer.emit('disconnected'); } hid = 0; });      // back on screen: the old line may look alive and not be, so always take a new one
   const stale = () => !link || Date.now() - alive > N.pingMs * 2.5;        // nobody on the line, or it has gone quiet: a (re)joining guest may take it
   const code4 = () => Array.from({ length: 4 }, () => ABC[Math.floor(Math.random() * ABC.length)]).join('');
   const errText = e => ({ 'browser-incompatible': "This browser can't do online play.", network: "Can't reach the matchmaking server. Check your connection.",
@@ -2534,15 +2541,16 @@ const NET = (() => {
       return; }
     if (!window.Peer) { const n = tries; load().then(ok => { if (n === tries) ok ? host(cb) : cb('error', NOPEER); }); return; }
     const code = code4();
-    peer = new Peer(PREFIX + code, { debug: 0 });
-    peer.on('open', () => cb('code', code));
+    const p = peer = new Peer(PREFIX + code, { debug: 0 }); keepUp(p); screenOn();
+    peer.on('open', () => { if (p !== peer || p.opened) return; p.opened = true; cb('code', code); });
     peer.on('connection', c => {
       const cur = () => !!link && link.c === c;            // ignore late events from a connection that has been replaced
       if (c.metadata && c.metadata.probe) { c.on('open', () => { c.send({ t: 'here', free: stale() }); setTimeout(() => c.close(), 800); }); return; }
       if (!stale()) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); }); return; }
       c.on('open', () => { c.on('data', m => cur() && rx(m)); c.on('close', () => cur() && drop('closed')); c.on('error', () => cur() && drop('error')); ready(d => c.send(d), () => c.close(), cb, c); });
     });
-    peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); peer = null; return host(cb); } if (link) drop('error'); else cb('error', errText(e)); });
+    peer.on('error', e => { if (p !== peer || p.opened) return;      // once the room is open, a lost line is put back (keepUp); the link to the guest reports its own trouble
+      if (e.type === 'unavailable-id') { p.destroy(); peer = null; return host(cb); } close(); cb('error', errText(e)); });
   }
   function probe(code, cb) {            // is that room still open, with a seat free? Answers once; never touches a live connection
     if (link || peer || ch) return cb(false);
@@ -2556,21 +2564,31 @@ const NET = (() => {
   function join(code, cb) {
     close(); done = false;
     const fail = msg => { if (!link) { close(); cb('error', msg); } };
-    pending = setTimeout(() => fail(`No game found with code ${code}.`), N.joinMs);
+    pending = setTimeout(() => fail(useBC ? `No game found with code ${code}.` : errText({ type: 'network' })), N.joinMs);
     if (useBC) { ch = new BroadcastChannel('tb-' + code);
       ch.onmessage = e => { const m = e.data; if (m.from !== 'host') return; if (m.welcome && !link) { clearTimeout(pending); ready(d => ch.postMessage({ from: 'guest', d }), () => ch.close(), cb); } else if (m.d) rx(m.d); };
       ch.postMessage({ from: 'guest', hello: 1 }); return; }
     if (!window.Peer) { const n = tries; load().then(ok => { if (n !== tries) return; if (ok) return join(code, cb); clearTimeout(pending); cb('error', NOPEER); }); return; }
-    peer = new Peer({ debug: 0 });
-    peer.on('open', () => {
-      const c = peer.connect(PREFIX + code, { reliable: true });
-      c.on('open', () => { clearTimeout(pending); c.on('data', m => m && m.t === 'full' ? fail('That game already has two players.') : rx(m)); c.on('close', () => drop('closed')); c.on('error', () => drop('error')); ready(d => c.send(d), () => c.close(), cb); });
-    });
-    peer.on('error', e => { if (link) drop('error'); else { clearTimeout(pending); fail(e.type === 'peer-unavailable' ? `No game found with code ${code}.` : errText(e)); } });
+    // The host may be away sending the code, so a room that does not answer is tried again until it does. cb('wait', 'away'): nobody has that code open now; 'slow': no answer from the host's phone
+    const p = peer = new Peer({ debug: 0 }), until = Date.now() + N.waitMs; let c = null, slow = 0; keepUp(p); screenOn();
+    const again = ms => { clearTimeout(retry); retry = setTimeout(attempt, ms); };
+    function attempt() {
+      if (p !== peer || link) return; if (Date.now() > until) return fail(`No game found with code ${code}.`);
+      if (c) { const o = c; c = null; try { o.close(); } catch (e) {} }
+      if (p.disconnected) return again(N.againMs);
+      const t = c = p.connect(PREFIX + code, { reliable: true }), cur = () => c === t && p === peer; if (!t) return again(N.againMs);
+      t.on('open', () => { if (!cur() || link) return; clearTimeout(retry); t.on('data', m => { if (cur()) m && m.t === 'full' ? full() : rx(m); }); t.on('close', () => cur() && drop('closed')); t.on('error', () => cur() && drop('error')); ready(d => t.send(d), () => t.close(), cb, t); });
+      clearTimeout(retry); retry = setTimeout(() => { if (++slow > 1) cb('wait', 'slow'); attempt(); }, N.tryMs);
+    }
+    const full = () => { close(); cb('error', 'That game already has two players.'); };
+    peer.on('open', () => { if (p !== peer || p.opened) return; p.opened = true; clearTimeout(pending); attempt(); });
+    peer.on('error', e => { if (p !== peer || link) return;
+      if (e.type === 'peer-unavailable') { slow = 0; cb('wait', 'away'); return again(N.againMs); }
+      if (!p.opened) { clearTimeout(pending); fail(errText(e)); } });
   }
   function send(m) { if (link) try { link.send(m); } catch (e) { drop('error'); } }
   function close() {                    // leave quietly (the other side hears 'bye')
-    tries++; const live = link && !done; clearInterval(hb); clearTimeout(pending); done = true; hosting = false;
+    tries++; const live = link && !done; clearInterval(hb); clearTimeout(pending); clearTimeout(retry); clearTimeout(back); screenOff(); done = true; hosting = false;
     if (link) { if (live) try { link.send({ t: 'bye' }); } catch (e) {} const l = link; setTimeout(() => { try { l.close(); } catch (e) {} }, 200); }
     link = null; if (ch) { const c = ch; c.onmessage = null; setTimeout(() => c.close(), 250); ch = null; } if (peer) { const p = peer; setTimeout(() => { try { p.destroy(); } catch (e) {} }, 300); peer = null; }
   }
@@ -2857,7 +2875,7 @@ const TRACK = (() => {
     drop() { gid = null; ended = true; },      // a game by turns is left open, not ended, when its player steps away
     tour(type, data) { ev(type, data, null); },      // tournament_start, draft_pick, tournament_game, turkey_leg, tournament_end (data carries tournament_id)
   };
-  ev('session_start', { screen: [screen.width, screen.height], shares: SET.shares | 0 }, null);      // shares: results shared from this device so far flush();
+  ev('session_start', { screen: [screen.width, screen.height], shares: SET.shares | 0, via: (/[?&](room|friend)=/.exec(location.search) || [])[1] }, null);      // shares: results shared from this device so far. via: opened from a game link (room) or a friend link (friend)
   return T;
 })();
 function waitFor(what) { ui.waitFrom = ui.phase; ui.waitWhat = what; ui.phase = 'wait'; updateUI(); }
@@ -4029,7 +4047,7 @@ const actions = {
     NET.host((evt, d) => {
       if (evt === 'open' && isNet() && isHost() && ui.phase !== 'net') return netResync();      // the guest found their way back mid-game
       if (ui.phase !== 'net') return;
-      if (evt === 'code') { ui.net.code = ui.netCode = d; ui.net.msg = 'Waiting for your friend to join...'; }
+      if (evt === 'code') { ui.net.code = ui.netCode = d; ui.net.msg = 'Send it, then come back here. The game starts when they join.'; }
       else if (evt === 'error') ui.net = { view: 'error', msg: d };
       else if (evt === 'open') { game.mode = 'net'; startMatch('net'); return; }
       updateUI(); });
@@ -4042,11 +4060,15 @@ const actions = {
     NET.on(netMsg, netDrop);
     NET.join(code, (evt, d) => { if (ui.phase !== 'net') return;
       if (evt === 'open') { ui.net.msg = 'Connected! Waiting for the host...'; ui.netCode = code; }
+      else if (evt === 'wait') ui.net.msg = d === 'away' ? "Your friend isn't on the game screen yet. Keep this open and you'll join when they are. Not working? Check the code." : 'Still trying. Is your friend on the game screen? If so, put both phones on the same Wi-Fi.';
       else if (evt === 'error') ui.net = { view: 'error', msg: d, code };
       updateUI(); });
   },
+  netSend() {      // the phone's share sheet: Messages opens on top of the game, so the room stays open
+    const n = ui.net, url = roomUrl(n.code); try { navigator.share({ text: `Play me in Turkey Bowl '94! Tap to join. Code: ${n.code}`, url }).catch(e => { if (!(e && e.name === 'AbortError') && ui.net === n) { actions.netCopy(); updateUI(); } }); } catch (e) { actions.netCopy(); }
+  },
   netCopy() {
-    const url = (window.TB_INVITE_BASE || location.href.split(/[?#]/)[0]) + '?room=' + ui.net.code, done = () => { ui.net.copied = true; updateUI(); };
+    const n = ui.net, url = roomUrl(n.code), done = () => { n.copied = true; updateUI(); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => { fallbackCopy(url); done(); });
     else { fallbackCopy(url); done(); }
   },
@@ -4365,6 +4387,7 @@ window.turkeyBowlAppleToken = (token, nonce) => { if (ui.phase !== 'on' || !ui.o
 window.turkeyBowlPushToken = token => ON.apns(String(token));      // the iOS app: this device's push token
 /* ---------- remote play: the host owns the game; the guest sends picks and plans, and replays what the host recorded ---------- */
 function fallbackCopy(text) { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); }
+const roomUrl = code => (window.TB_INVITE_BASE || location.href.split(/[?#]/)[0]) + '?room=' + code;
 function clearRoomParam() { if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 function netStart() {                  // host: (re)start the match and tell the guest
   TRACK.end(false); RULES.begin(); newGame({ mode: 'net', net: { role: 'host', side: 0 }, win: effWin(), cfg: RULES.cur, offense: Math.random() < 0.5 ? 0 : 1 }); TRACK.start();
@@ -5132,7 +5155,7 @@ function updateUI() {
   else if (ph === 'pp') setHTML(cvr, ppHTML(big, par, card));
   else if (ph === 'net') setHTML(cvr, N.view === 'menu' ? big('Play human') + card('Online', btn('hChal', 'Challenge a friend', { cls: 'go' }) + btn('hRand', 'Find random opponent', { cls: 'go' }) + (ON.id ? btn('turns', 'Your games') : ''))
       + card('Same phone', btn('ppView', 'Pass & play', { cls: 'go' })) + card('Text a game link', btn('netHost', 'Create game') + btn('netJoinView', 'Join game'))
-    : N.view === 'host' ? big('Your room') + (N.code ? code(N.code) + btn('netCopy', N.copied ? 'Link copied!' : 'Copy invite link', { cls: 'go' }) : '') + par(N.msg, PAL.dim) + btn('netCancel', 'Cancel')
+    : N.view === 'host' ? big('Your room') + (N.code ? code(N.code) + (typeof navigator.share === 'function' ? btn('netSend', 'Send invite', { cls: 'go' }) + btn('netCopy', N.copied ? 'Link copied!' : 'Copy link') : btn('netCopy', N.copied ? 'Link copied!' : 'Copy invite link', { cls: 'go' })) : '') + par(N.msg, PAL.dim) + btn('netCancel', 'Cancel')
     : N.view === 'join' ? big('Join a game') + par('Enter the 4-letter code.', PAL.dim) + `<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code">` + (N.msg ? par(N.msg, PAL.glow) : '') + btn('netJoin', 'Join', { cls: 'go' })
     : N.view === 'invite' ? big("You're invited") + code(N.code) + par('Tap to join the game.', PAL.dim) + btn('netJoin', 'Join game', { cls: 'go' }) + btn('netMenu', 'Menu')
     : N.view === 'joining' ? big('Joining') + code(N.code) + par(N.msg, PAL.dim) + btn('netCancel', 'Cancel')
